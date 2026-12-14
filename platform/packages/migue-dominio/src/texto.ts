@@ -123,6 +123,28 @@ export function interpolar(
 }
 
 /**
+ * Saca el punto final de un fragmento que va a entrar en una plantilla.
+ *
+ * La plantilla pone su propia puntuación. `retiro_foto_no_corresponde` dice
+ * «no llego a ver residuos: {detalle}.», y el modelo de visión devuelve una
+ * oración ya terminada en punto, así que el vecino leía «…sin residuos
+ * visibles..». Lo vio Daniel el 14 de diciembre de 2026.
+ *
+ * El criterio es que el texto del área manda la puntuación y lo interpolado es
+ * un fragmento: al revés, un área que quite el punto de la plantilla se queda
+ * sin ninguno. Devuelve null si no queda nada, para que el llamador pueda caer
+ * en su texto por defecto en lugar de interpolar un vacío.
+ */
+export function sinPuntoFinal(texto: string | null | undefined): string | null {
+  if (texto === null || texto === undefined) return null;
+  let limpio = texto.trim();
+  while (limpio.endsWith(".") || limpio.endsWith("…")) {
+    limpio = limpio.slice(0, -1).trim();
+  }
+  return limpio === "" ? null : limpio;
+}
+
+/**
  * Une una lista en castellano: «la foto y desde cuándo no pasa el camión».
  *
  * Vivía privada en `datos/catalogo.ts` y ahora también la necesita el aviso de

@@ -1,6 +1,13 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { contienePalabra, normalizar, primerTerminoPresente, recortar } from "./texto.ts";
+import {
+  contienePalabra,
+  interpolar,
+  normalizar,
+  primerTerminoPresente,
+  recortar,
+  sinPuntoFinal,
+} from "./texto.ts";
 
 describe("normalizar", () => {
   it("quita tildes y pasa a minúsculas", () => {
@@ -127,5 +134,38 @@ describe("recortar", () => {
     const r = recortar(largo, 50);
     assert.equal(r.length, 50);
     assert.ok(r.endsWith("…"));
+  });
+});
+
+describe("sinPuntoFinal", () => {
+  it("saca el punto que duplicaba el de la plantilla", () => {
+    // El caso real: el modelo de visión devolvió esto y el vecino leyó «..».
+    const delModelo = "la foto muestra una persona saludando desde un vehículo.";
+    assert.equal(
+      interpolar("no llego a ver residuos: {detalle}.", {
+        detalle: sinPuntoFinal(delModelo) ?? "",
+      }),
+      "no llego a ver residuos: la foto muestra una persona saludando desde un vehículo.",
+    );
+  });
+
+  it("deja intacto lo que ya viene sin punto", () => {
+    assert.equal(sinPuntoFinal("no se ven residuos"), "no se ven residuos");
+  });
+
+  it("saca también los puntos suspensivos y los espacios de atrás", () => {
+    assert.equal(sinPuntoFinal("no sé qué es…  "), "no sé qué es");
+    assert.equal(sinPuntoFinal("tampoco...."), "tampoco");
+  });
+
+  it("no toca los puntos del medio", () => {
+    assert.equal(sinPuntoFinal("hay 2.5 m3 de escombros."), "hay 2.5 m3 de escombros");
+  });
+
+  it("devuelve null cuando no queda nada, para que el llamador use su default", () => {
+    assert.equal(sinPuntoFinal(null), null);
+    assert.equal(sinPuntoFinal(undefined), null);
+    assert.equal(sinPuntoFinal("   "), null);
+    assert.equal(sinPuntoFinal("..."), null);
   });
 });

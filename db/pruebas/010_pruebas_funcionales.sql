@@ -2137,49 +2137,105 @@ end $$;
 \echo '   OK: la clave del aviso al asesor esta sembrada y es una lista'
 
 -- ---------------------------------------------------------------------------
--- 040 · un tramite cuenta para la encuesta de cierre; un fallback no
+-- 041 · a quien se le pregunta «pudiste resolver» y a quien no
 -- ---------------------------------------------------------------------------
--- La 031 exigia una respuesta de la cadena de conocimiento, y dejaba afuera
--- `flujo`: quien completaba un retiro nunca recibia la encuesta. Se prueban
--- las dos mitades, porque arreglarlo de mas seria igual de malo: preguntarle
--- a alguien a quien se le dijo que no se sabia.
+-- La 040 uso `origen = 'flujo'` como senal de «hubo algo que valorar» y fallo
+-- por los dos lados a la vez: el saludo TAMBIEN es `flujo` --asi que alcanzaba
+-- con mandar /start-- y un tramite completado ya tiene su propia encuesta
+-- (`seguimiento_tras_tramite`, al crear el ticket). La 041 cambio la senal por
+-- «quedo PARADA en un flujo». Se prueban los cuatro casos: cada uno falla
+-- distinto y los dos del medio son los que se vieron en produccion el 14 de
+-- diciembre de 2026.
 do $$
 declare
-  v_tramite uuid;
-  v_nosupo  uuid;
-  v_ids     uuid[];
+  v_parado   uuid;
+  v_completo uuid;
+  v_saludo   uuid;
+  v_nosupo   uuid;
+  v_ids      uuid[];
 begin
-  insert into public.conversaciones (canal, canal_usuario_id, nombre_usuario)
-  values ('telegram', 'enc-040-tramite', 'Vecino Prueba') returning id into v_tramite;
+  -- 1 · Quedo a la mitad de un tramite y no volvio. SI se le pregunta: es el
+  --     unico caso de flujo donde «pudiste resolver» aporta algo nuevo.
+  insert into public.conversaciones
+    (canal, canal_usuario_id, nombre_usuario, flujo_activo, paso_actual)
+  values ('telegram', 'enc-041-parado', 'Vecino Prueba', 'retiro_no_habitual', 'foto')
+  returning id into v_parado;
   insert into public.mensajes (conversacion_id, direccion, texto, origen_respuesta) values
-    (v_tramite, 'saliente', 'Por favor, enviame la foto', 'flujo');
+    (v_parado, 'saliente', 'Por favor, enviame la foto', 'flujo');
 
+  -- 2 · Tramite COMPLETADO: el orquestador limpio `flujo_activo` y ya le
+  --     pregunto «te resulto facil». NO se le pregunta de nuevo.
   insert into public.conversaciones (canal, canal_usuario_id, nombre_usuario)
-  values ('telegram', 'enc-040-nosupo', 'Vecino Prueba') returning id into v_nosupo;
+  values ('telegram', 'enc-041-completo', 'Vecino Prueba') returning id into v_completo;
+  insert into public.mensajes (conversacion_id, direccion, texto, origen_respuesta) values
+    (v_completo, 'saliente', 'Solicitud registrada', 'flujo');
+
+  -- 3 · Solo saludo. Es el caso que la 040 dejaba entrar, y el que recibio
+  --     «F B» a los ochenta y siete segundos de escribir /start.
+  insert into public.conversaciones (canal, canal_usuario_id, nombre_usuario)
+  values ('telegram', 'enc-041-saludo', 'Vecino Prueba') returning id into v_saludo;
+  insert into public.mensajes (conversacion_id, direccion, texto, origen_respuesta, intencion)
+  values (v_saludo, 'saliente', 'Hola, soy Migue Ambiente', 'flujo', 'saludo');
+
+  -- 4 · Se le dijo que no se sabia. NO se le pregunta: esa falla ya quedo en
+  --     `sin_respuesta` y el pulgar seria sal en la herida.
+  insert into public.conversaciones (canal, canal_usuario_id, nombre_usuario)
+  values ('telegram', 'enc-041-nosupo', 'Vecino Prueba') returning id into v_nosupo;
   insert into public.mensajes (conversacion_id, direccion, texto, origen_respuesta) values
     (v_nosupo, 'saliente', 'No tengo esa informacion', 'fallback');
 
-  -- Las dos quedan en silencio: se envejece la ultima actividad a proposito,
-  -- porque la funcion pide silencio y la prueba no puede esperar un minuto.
+  -- Las cuatro en silencio: se envejece la actividad a proposito, porque la
+  -- funcion pide silencio y la prueba no puede esperar veinte minutos.
   update public.conversaciones
-     set ultima_actividad_en = now() - interval '10 minutes'
-   where id in (v_tramite, v_nosupo);
+     set ultima_actividad_en = now() - interval '30 minutes'
+   where id in (v_parado, v_completo, v_saludo, v_nosupo);
 
   select array_agg(id) into v_ids
-    from public.conversaciones_para_encuestar(1, 50);
+    from public.conversaciones_para_encuestar(20, 50);
 
-  if not (v_tramite = any(coalesce(v_ids, '{}'))) then
-    raise exception 'la conversacion de TRAMITE tendria que entrar en la encuesta de cierre';
+  if not (v_parado = any(coalesce(v_ids, '{}'))) then
+    raise exception 'un tramite ABANDONADO a la mitad tendria que recibir la encuesta de cierre';
+  end if;
+
+  if v_completo = any(coalesce(v_ids, '{}')) then
+    raise exception 'un tramite COMPLETADO ya recibio seguimiento_tras_tramite: no va la de cierre';
+  end if;
+
+  if v_saludo = any(coalesce(v_ids, '{}')) then
+    raise exception 'a quien SOLO SALUDO no se le pregunta nada: era el agujero de la 040';
   end if;
 
   if v_nosupo = any(coalesce(v_ids, '{}')) then
     raise exception 'la conversacion de fallback NO tendria que recibir la encuesta';
   end if;
 
-  delete from public.mensajes where conversacion_id in (v_tramite, v_nosupo);
-  delete from public.conversaciones where id in (v_tramite, v_nosupo);
+  delete from public.mensajes where conversacion_id in (v_parado, v_completo, v_saludo, v_nosupo);
+  delete from public.conversaciones where id in (v_parado, v_completo, v_saludo, v_nosupo);
 end $$;
-\echo '   OK: un tramite entra en la encuesta de cierre y un fallback no'
+\echo '   OK: la encuesta de cierre entra al tramite abandonado y no al completado ni al saludo'
+
+-- ---------------------------------------------------------------------------
+-- 041 · los minutos de la encuesta ya no son 1
+-- ---------------------------------------------------------------------------
+-- Un minuto es menos de lo que tarda un vecino en encontrar una foto. No se
+-- fija el 20 exacto porque el area lo puede mover desde Reglas; se fija que no
+-- vuelva a quedar en un valor que interrumpe. El 0 sigue siendo valido: apaga
+-- la encuesta.
+do $$
+declare v_min int;
+begin
+  select (valor #>> '{}')::int into v_min
+    from public.configuracion where clave = 'encuesta_final_minutos';
+
+  if v_min is null then
+    raise exception 'falta la config encuesta_final_minutos';
+  end if;
+
+  if v_min > 0 and v_min < 5 then
+    raise exception 'encuesta_final_minutos en % interrumpe al vecino en medio del tramite', v_min;
+  end if;
+end $$;
+\echo '   OK: los minutos de la encuesta le dan tiempo a terminar un tramite'
 
 \echo '=============================================='
 \echo ' TODAS LAS PRUEBAS FUNCIONALES PASARON'
