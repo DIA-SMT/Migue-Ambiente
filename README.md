@@ -1,0 +1,158 @@
+# Migue Ambiente
+
+Bot de Telegram y panel de gestión para la **Secretaría de Ambiente y Desarrollo
+Sustentable** de San Miguel de Tucumán.
+
+El bot es [`@MigueAmbienteBot`](https://t.me/MigueAmbienteBot). Atiende consultas
+de vecinos sobre residuos, puntos verdes y recolección, y toma trámites —el más
+usado es el **retiro de residuos no habituales**, que incluye revisar la foto
+que manda el vecino y generar un ticket para el equipo.
+
+---
+
+## Dónde corre
+
+| Pieza | Dónde |
+|---|---|
+| Bot, worker y panel | VPS `195.35.42.168`, en `/srv/bots` |
+| Panel | **https://srv1915283.hstgr.cloud/** |
+| Base de datos, auth y archivos | Supabase hosteado (proyecto `zbudokglvsqgfvrxwesm`, São Paulo) |
+| Modelos de lenguaje | OpenRouter |
+
+La base **no** está en la VPS: es Supabase, y se usan tres de sus servicios
+—PostgREST, Auth y Storage—, no sólo Postgres. Eso es lo que hace que no sea
+trivial mudarla. Ver `infra/subir-otro-proyecto.md`.
+
+---
+
+## Cómo está organizado
+
+```
+platform/          monorepo pnpm: todo el código que corre
+  bots/migue-ambiente/   el bot de Telegram y su worker
+  packages/migue-dominio/ la lógica: flujos, orquestador, textos
+  packages/core/          piezas compartidas entre bots
+  panel/                  el panel de gestión (Next.js)
+  bots.json               registro de bots; genera ecosystem.config.cjs
+db/                migraciones SQL y sus pruebas
+infra/             deploy, diagnóstico y documentación de la VPS
+corpus/            documentos fuente que el bot indexa para responder
+marca/             logos, fotos y pautas de identidad
+```
+
+La lógica de conversación vive en `packages/migue-dominio`, separada del bot:
+los flujos son reductores puros que devuelven **efectos como datos**, y el bot
+los ejecuta. Por eso se pueden probar sin Telegram y sin base de datos.
+
+---
+
+## Arrancarlo local
+
+**Requisitos:** Node 22 o más nuevo (usa *type stripping* para correr `.ts`
+directamente) y pnpm 11.
+
+```bash
+cd platform
+pnpm install
+```
+
+Hace falta un `.env` con las credenciales. **No está en el repo y no debe
+estarlo**: `.gitignore` excluye todo `.env*`. Pedíselo a alguien del equipo por
+un gestor de contraseñas o un canal cifrado — nunca por chat. En
+`.env.example` está la lista de variables que se esperan.
+
+```bash
+# el bot
+cd platform/bots/migue-ambiente && pnpm dev
+
+# el worker (fotos y documentos), en otra terminal
+cd platform/bots/migue-ambiente && pnpm dev:worker
+
+# el panel, en http://localhost:3001
+cd platform/panel && pnpm dev
+```
+
+> Si cambiás una variable `NEXT_PUBLIC_*` del panel y no ves el cambio, no estás
+> loco: se incrustan al compilar y la caché de Turbopack las guarda. Borrá
+> `.next/cache` y recompilá. Está explicado en `infra/subir-otro-proyecto.md`.
+
+---
+
+## Pruebas
+
+```bash
+cd platform/packages/migue-dominio && pnpm test     # la logica de los flujos
+cd platform/bots/migue-ambiente    && pnpm test     # el bot
+cd platform/panel                  && pnpm typecheck
+```
+
+Las pruebas del esquema SQL corren aparte, contra una base descartable en la
+VPS. Verifican que las migraciones sean idempotentes, que una base vieja se
+pueda actualizar, y que las políticas de RLS realmente cierren:
+
+```bash
+cd db && bash pruebas/validar.sh
+```
+
+> **No filtres la salida de los tests con `grep`.** Ya pasó que un patrón mal
+> escrito escondiera una falla completa y diéramos por bueno algo roto.
+
+---
+
+## Base de datos
+
+Las migraciones están en `db/migraciones/`, numeradas y en orden. Se aplican
+concatenándolas y pegando el resultado en el editor SQL de Supabase:
+
+```bash
+cd db && bash generar_aplicar_todo.sh     # genera db/aplicar_todo.sql
+```
+
+Es idempotente: se puede volver a pegar entero sin romper nada. De hecho hay que
+hacerlo **después de restaurar un respaldo**, porque el respaldo puede traer
+valores de configuración anteriores a la última migración.
+
+Más detalle en [`db/README.md`](db/README.md).
+
+### Respaldos
+
+```bash
+cd platform/packages/migue-dominio
+node --env-file=../../../.env.local herramientas/respaldo.mjs
+```
+
+Escribe en `~/ambiente-respaldos/<fecha>`, **fuera del repositorio a propósito**:
+el volcado tiene nombres, teléfonos y conversaciones de vecinos. No lo muevas
+adentro del repo ni lo subas a ningún lado.
+
+`herramientas/restaurar.mjs` hace el camino inverso, hacia otro proyecto de
+Supabase. Ver [`herramientas/LEEME.md`](platform/packages/migue-dominio/herramientas/LEEME.md).
+
+---
+
+## Desplegar
+
+```bash
+bash infra/deploy.sh
+```
+
+Sincroniza el código, reconstruye el panel **en la VPS** (necesario porque las
+variables `NEXT_PUBLIC_*` se incrustan al compilar) y recarga sólo nuestros tres
+procesos sin cortar el servicio.
+
+La VPS es compartida con una veintena de proyectos de otros equipos del
+municipio. **Antes de tocar cualquier cosa ahí, leé
+[`infra/subir-otro-proyecto.md`](infra/subir-otro-proyecto.md)**: tiene las
+reglas de convivencia y las trampas que ya nos costaron tiempo.
+
+---
+
+## Para leer más
+
+| Dónde | Qué cuenta |
+|---|---|
+| [`infra/subir-otro-proyecto.md`](infra/subir-otro-proyecto.md) | la VPS: qué hay, qué no se toca, cómo sumar algo |
+| [`infra/README.md`](infra/README.md) | la infraestructura multibot y cómo se montó |
+| [`db/README.md`](db/README.md) | migraciones, convenciones y pruebas del esquema |
+| [`platform/packages/migue-dominio/README.md`](platform/packages/migue-dominio/README.md) | cómo están armados los flujos y el orquestador |
+| [`marca/LEEME.md`](marca/LEEME.md) | identidad visual del municipio |
