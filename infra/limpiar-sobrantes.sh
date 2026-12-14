@@ -96,7 +96,7 @@ es_ajena() {
 # Sólo las carpetas de código que viajan en el tar. node_modules, .next y logs
 # NO viajan, así que compararlos contra el manifiesto los borraría todos.
 CARPETAS=()
-for c in bots packages panel scripts; do
+for c in bots packages panel chat scripts; do
   [[ -d "$c" ]] && CARPETAS+=("$c")
 done
 [[ ${#CARPETAS[@]} -gt 0 ]] || { echo "    no hay carpetas de código"; exit 0; }

@@ -46,6 +46,15 @@ ssh_do() {
 echo "==> Verificando acceso a $VPS_USER@$VPS_HOST"
 ssh_do 'echo "    conectado a $(hostname)"'
 
+# `chat` es un nombre que se le puede ocurrir a cualquiera, y /srv/bots lo
+# compartimos. Si ya hay una carpeta con ese nombre y no es la nuestra, el tar le
+# escribiría encima y la limpieza le borraría el resto: lo mismo que pasó con
+# cimba. Se mira antes de subir nada.
+if ssh_do "test -e '$APP_ROOT/chat' && ! grep -q '\"@migue/chat\"' '$APP_ROOT/chat/package.json' 2>/dev/null"; then
+  echo "    $APP_ROOT/chat existe y NO es el chat de Migue. No se sube nada." >&2
+  exit 1
+fi
+
 echo "==> Subiendo platform/ -> $APP_ROOT"
 # Exclusiones deliberadas:
 #   .env, .env.*  credenciales. La copia de la VPS es la que vale, y un
@@ -119,23 +128,35 @@ if ssh_do "test -d '$APP_ROOT/panel' && test ! -e '$APP_ROOT/panel/.env'"; then
   fi
 fi
 
-# El panel es lo unico que necesita compilarse. Se hace aca y no en cada
-# arranque: `next start` sin un build previo falla, y PM2 lo reiniciaria en
+# El chat no lleva ningun secreto, asi que su .env se escribe aca con el valor de
+# siempre en vez de pedir que alguien lo cargue. Sólo si no existe: quien haya
+# cambiado el puerto en el servidor no tiene que volver a cambiarlo.
+if ssh_do "test -d '$APP_ROOT/chat' && test ! -e '$APP_ROOT/chat/.env'"; then
+  echo "==> Creando chat/.env"
+  ssh_do "echo 'CHAT_API_URL=http://127.0.0.1:3033' > '$APP_ROOT/chat/.env'"
+fi
+
+# El panel y el chat son lo unico que necesita compilarse. Se hace aca y no en
+# cada arranque: `next start` sin un build previo falla, y PM2 lo reiniciaria en
 # bucle igual que paso con el worker.
-if ssh_do "test -d '$APP_ROOT/panel'"; then
-  echo "==> Construyendo el panel"
+construir() {
+  local app="$1"
+  ssh_do "test -d '$APP_ROOT/$app'" || return 0
+  echo "==> Construyendo: $app"
   # El estado de salida se guarda ANTES de pasar la salida por `tail`. Con
   # `... build 2>&1 | tail -4`, el `if` evaluaba el estado de `tail`, que
   # siempre es 0: un build roto reportaba «build ok», el deploy seguia, y PM2
   # arrancaba `next start` sin build. Resultado: 502 en produccion.
-  if ssh_do "cd '$APP_ROOT' && pnpm --filter @migue/panel build > /tmp/build-panel.log 2>&1; estado=\$?; tail -6 /tmp/build-panel.log; exit \$estado"; then
+  if ssh_do "cd '$APP_ROOT' && pnpm --filter @migue/$app build > /tmp/build-$app.log 2>&1; estado=\$?; tail -6 /tmp/build-$app.log; exit \$estado"; then
     echo "    build ok"
   else
-    echo "    FALLO el build del panel. No se recarga nada para no dejarlo caido." >&2
-    ssh_do "grep -iE 'error|Error' /tmp/build-panel.log | head -5" >&2 || true
+    echo "    FALLO el build de $app. No se recarga nada para no dejarlo caido." >&2
+    ssh_do "grep -iE 'error|Error' /tmp/build-$app.log | head -5" >&2 || true
     exit 1
   fi
-fi
+}
+construir panel
+construir chat
 
 echo "==> Validando el registro"
 
@@ -149,7 +170,7 @@ echo "==> Validando el registro"
 #
 # Lo NUESTRO sigue frenando el deploy, que es para lo que se escribió el
 # chequeo: una vez el panel se desplegó sin build y nginx devolvía 502.
-PROPIOS="panel"
+PROPIOS="panel,chat"
 for d in "$PLATFORM_DIR"/bots/*/; do
   [[ -d "$d" ]] || continue
   PROPIOS="$PROPIOS,$(basename "$d")"

@@ -176,6 +176,91 @@ alta allá — que es exactamente el bug que apareció la primera vez. El
 `bots.json` local sólo se usa como semilla en el primer deploy, cuando la VPS
 todavía no tiene registro.
 
+## Publicar el chat web
+
+El chat es una página pública (`platform/chat`) que habla con el bot. Publicarla
+y mandar gente ahí son pasos **separados**: hasta el 5, `@MigueAmbienteBot`
+sigue conversando como siempre.
+
+Hace falta la clave `~/.ssh/multibot_vps` en la máquina desde la que se corre
+esto, y haber leído [subir-otro-proyecto.md](subir-otro-proyecto.md): la VPS la
+comparte medio municipio. La «foto de antes» de su Paso 0 sirve acá también.
+
+**La dirección.** Para empezar alcanza con `migue-chat.195-35-42-168.sslip.io`,
+que resuelve sola a esta VPS. Para pasar a una del municipio hace falta un
+registro A a `195.35.42.168`, repetir el paso 3 con ese `--dominio` y cambiar
+`CHAT_URL`.
+
+**1 · El texto de la invitación.** Pegar `db/migraciones/042_el_chat_web.sql` en
+el editor SQL de Supabase y ejecutar. Sin esto el paso 5 no tiene efecto: el bot
+lo avisa en el log y sigue conversando.
+
+**2 · El deploy.** Sube y compila la página, que todavía no se ve desde afuera.
+Como siempre, también actualiza el bot y el panel:
+
+```bash
+bash infra/deploy.sh --install
+```
+
+**3 · La página.** Revisa la dirección y los puertos antes de tocar nada,
+registra `migue-chat` en PM2, crea su sitio de nginx y pide el certificado:
+
+```bash
+bash infra/chat.sh --dominio migue-chat.195-35-42-168.sslip.io --correo alguien@ejemplo.gob.ar
+```
+
+**4 · Encender el chat en el bot y probarlo.** En `/srv/bots/.secrets/migue.env`:
+
+```
+CHAT_URL=https://migue-chat.195-35-42-168.sslip.io
+```
+
+```bash
+pm2 reload migue-ambiente --update-env
+```
+
+Acá es la primera vez que la página habla con la IA y la base de verdad. Abrirla
+desde un celular y hacer un pedido completo, **con foto**, y comprobar que
+aparece en el panel. Los pedidos de prueba quedan guardados: avisar al área.
+
+**5 · Mandar a la gente.** Recién con el paso 4 bien, en el mismo archivo:
+
+```
+CHAT_INVITAR_DESDE=telegram
+```
+
+y el mismo `pm2 reload`. Escribirle a `@MigueAmbienteBot`: tiene que contestar
+con el botón «Abrir el chat». Los que estaban en medio de un pedido en Telegram
+lo tienen que empezar de nuevo en la página, así que conviene hacerlo en un
+horario tranquilo.
+
+**Para volver atrás**, vaciar `CHAT_INVITAR_DESDE` y recargar: Telegram vuelve a
+conversar. La página puede quedar publicada.
+
+Si algo no anda:
+
+| Qué se ve | Qué es |
+|---|---|
+| La página carga y dice que no hay conexión | El bot no atiende: falta `CHAT_URL` o no se recargó. `pm2 logs migue-ambiente` tiene que decir «chat web encendido» |
+| Telegram sigue conversando después del paso 5 | El motivo está en `pm2 logs migue-ambiente`, al arrancar |
+| `chat.sh` dice que un puerto está ocupado | Lo tomó otro equipo. Ver abajo |
+
+### Los puertos del chat
+
+Usa dos, los dos en `127.0.0.1`: el **3033** (el bot le contesta a la página) y
+el **3034** (la página). Se eligieron porque el 2026-12-14 el rango 3000-3032
+estaba casi lleno. El 3033 no figura en `bots.json`, porque es del mismo proceso
+que Telegram.
+
+Si alguno ya no está libre, `sudo ss -tlnp` dice cuál sí, y se cambia en:
+
+- el del bot: `CHAT_API_PUERTO` en `.secrets/migue.env` **y** `CHAT_API_URL` en
+  `/srv/bots/chat/.env`, y otro `deploy.sh`, porque la página lo lee al compilar;
+- el de la página: `args` y `port` de `migue-chat` en `platform/bots.json`.
+
+Ojo con lo mismo el día que se encienda WhatsApp: el 3002 de su webhook figura
+hoy entre los ocupados.
+
 ## Decisiones que vale aclarar
 
 - **PM2 y no systemd por bot**: `pm2 reload` recarga sin downtime, agrupa los
