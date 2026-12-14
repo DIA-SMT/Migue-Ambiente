@@ -7,6 +7,8 @@ export {
   type Resultado,
 } from "./orquestador.ts";
 
+export { presentacion, invitacionAlChat } from "./presentacion.ts";
+
 export {
   almacenEnMemoria,
   almacenRedis,

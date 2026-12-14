@@ -1,0 +1,155 @@
+@import "tailwindcss";
+
+/*
+ * La regla es la misma del panel: los nombres dicen para qué SIRVE el color, y
+ * por eso pueden cambiar con el tema.
+ *
+ * De WhatsApp salen la estructura y las superficies: el lienzo con dibujos, la
+ * burbuja verde claro, las tildes celestes. De la marca, lo que firma: la barra
+ * es el verde de Ambiente, la acción es el azul del municipio y la letra es
+ * Poppins.
+ */
+:root {
+  --barra: #114532;
+  --barra-suave: #b9d6c8;
+  --vivo: #1f8a5b;
+  --accion: #005ce6;
+
+  --lienzo: #efeae2;
+  --dibujo: rgb(84 70 48 / 0.13);
+  --mia: #d9fdd3;
+  --suya: #ffffff;
+  --tinta: #111b21;
+  --tenue: #5b6a73;
+  --linea: rgb(17 27 33 / 0.1);
+  --leido: #1f9fd6;
+  --campo: #ffffff;
+  --papel: #ffffff;
+  --realce: rgb(17 27 33 / 0.05);
+  --aviso: #ffeecd;
+  --aviso-tinta: #54491f;
+  --alerta: #b8322b;
+  --sombra-burbuja: 0 1px 0.5px rgb(11 20 26 / 0.13);
+  color-scheme: light;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --barra: #0c2b20;
+    --barra-suave: #9dbdae;
+    --vivo: #2e9e6b;
+    --accion: #6fb1ff;
+
+    --lienzo: #0b141a;
+    --dibujo: rgb(190 214 200 / 0.07);
+    --mia: #0f4d3a;
+    --suya: #202c33;
+    --tinta: #e9edef;
+    --tenue: #a3b1b9;
+    --linea: rgb(233 237 239 / 0.12);
+    --leido: #53bdeb;
+      --campo: #2a3942;
+    --papel: #1b262d;
+    --realce: rgb(233 237 239 / 0.07);
+    --aviso: #2b2a1c;
+    --aviso-tinta: #e6d9a8;
+    --alerta: #ff9d94;
+    color-scheme: dark;
+  }
+}
+
+@theme inline {
+  --color-barra: var(--barra);
+  --color-barra-suave: var(--barra-suave);
+  --color-vivo: var(--vivo);
+  --color-accion: var(--accion);
+  --color-lienzo: var(--lienzo);
+  --color-mia: var(--mia);
+  --color-suya: var(--suya);
+  --color-tinta: var(--tinta);
+  --color-tenue: var(--tenue);
+  --color-linea: var(--linea);
+  --color-leido: var(--leido);
+  --color-campo: var(--campo);
+  --color-papel: var(--papel);
+  --color-realce: var(--realce);
+  --color-aviso: var(--aviso);
+  --color-aviso-tinta: var(--aviso-tinta);
+  --color-alerta: var(--alerta);
+  --shadow-burbuja: var(--sombra-burbuja);
+  --font-sans: var(--font-poppins), "Segoe UI", system-ui, sans-serif;
+
+  --animate-entra: entra 0.18s ease-out both;
+  --animate-sube: sube 0.22s cubic-bezier(0.2, 0.8, 0.3, 1) both;
+  --animate-late: late 1.2s ease-in-out infinite;
+
+  @keyframes entra {
+    from {
+      opacity: 0;
+      transform: translateY(6px) scale(0.98);
+    }
+  }
+  @keyframes sube {
+    from {
+      opacity: 0;
+      transform: translateY(24px);
+    }
+  }
+  @keyframes late {
+    0%,
+    60%,
+    100% {
+      opacity: 0.35;
+      transform: translateY(0);
+    }
+    30% {
+      opacity: 1;
+      transform: translateY(-3px);
+    }
+  }
+}
+
+@layer base {
+  html,
+  body {
+    height: 100%;
+    overflow: hidden;
+    /* Sin esto, tirar hacia abajo en el teléfono recarga la página en medio de
+       un pedido. */
+    overscroll-behavior: none;
+    background: var(--lienzo);
+    color: var(--tinta);
+    -webkit-tap-highlight-color: transparent;
+  }
+  button:not(:disabled) {
+    cursor: pointer;
+  }
+  :focus-visible {
+    outline: 2px solid var(--accion);
+    outline-offset: 2px;
+  }
+  dialog::backdrop {
+    background: rgb(11 20 26 / 0.55);
+  }
+}
+
+/* El dibujo va como máscara y no como imagen: así es un solo archivo y el color
+   lo pone cada tema. */
+.fondo-dibujado::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: var(--dibujo);
+  mask: url("/fondo.svg") repeat;
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
+  }
+}

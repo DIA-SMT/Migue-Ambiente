@@ -126,6 +126,11 @@ const TEXTOS = new Map<string, string>([
     "consulta_invitacion",
     "Dale, escribime tu consulta y te busco la información. Puede ser sobre horarios de recolección, Puntos Verdes, reciclado o cualquier otro tema de Ambiente.",
   ],
+  // Lo que se contesta en WhatsApp cuando la atención pasa en el chat web (041).
+  [
+    "invitacion_al_chat",
+    "¡Hola! Soy Migue Ambiente 🌱\n\nTe atiendo en nuestro chat web: ahí podés hacer consultas, pedir un retiro o avisar que no pasó el camión.\n\nTocá el botón y empezamos.",
+  ],
   // Los tres del voto (022). Los dos últimos son opcionales: vaciarlos desde el
   // panel apaga la respuesta de Migue al voto sin dejar de registrarlo.
   ["seguimiento_tras_responder", "¿Te sirvió esta respuesta?"],

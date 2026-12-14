@@ -21,6 +21,7 @@ import {
 import { createLogger } from "@bots/core";
 import { descargarDeTelegram } from "./canal/telegram/descargar.ts";
 import { descargarDeWhatsApp } from "./canal/whatsapp/descargar.ts";
+import { descargarDeWeb } from "./canal/web/fotos.ts";
 import type { MediaDescargada } from "./canal/media.ts";
 
 const log = createLogger("vision");
@@ -37,11 +38,13 @@ export function crearAnalizadorDeFotos(opciones: {
   /** Inyectables para las pruebas; por defecto, los reales. */
   readonly descargarTelegram?: typeof descargarDeTelegram;
   readonly descargarWhatsApp?: typeof descargarDeWhatsApp;
+  readonly descargarWeb?: typeof descargarDeWeb;
   readonly evaluar?: typeof evaluarFotoReal;
   readonly obtenerCatalogo?: typeof obtenerCatalogoReal;
 }): Puertos["analizarFoto"] {
   const descargarTelegram = opciones.descargarTelegram ?? descargarDeTelegram;
   const descargarWhatsApp = opciones.descargarWhatsApp ?? descargarDeWhatsApp;
+  const descargarWeb = opciones.descargarWeb ?? descargarDeWeb;
   const evaluar = opciones.evaluar ?? evaluarFotoReal;
   const obtenerCatalogo = opciones.obtenerCatalogo ?? obtenerCatalogoReal;
 
@@ -62,6 +65,7 @@ export function crearAnalizadorDeFotos(opciones: {
         versionApi: opciones.whatsapp.versionApi,
       });
     }
+    if (canal === "web") return descargarWeb(referencia);
     log.warn({ canal }, "no sé bajar fotos de este canal");
     return null;
   }

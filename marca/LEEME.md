@@ -84,6 +84,10 @@ De esta carpeta salen tres archivos que el panel sirve desde
 | `logos/logo-dia.png` | `public/marca/dia-sobre-oscuro.png` | Crédito «Desarrollado por» al pie de la barra |
 | `fotos/migue-ambiente-fondo.png` | `public/marca/migue.webp` | Portada del panel |
 
+El chat web (`platform/chat`) usa sólo `logos/muni.png`, en la pestaña y como foto
+de perfil. El personaje de Migue no va ahí a propósito: de cara al vecino se
+prefirió algo más serio.
+
 Los archivos que sirve el panel se **generan** a partir de estos: se recortan,
 se escalan y en el caso del logo de la DIA se le aclara el texto gris, que sobre
 el verde profundo de la barra quedaba en 3,2:1 de contraste. No se editan a

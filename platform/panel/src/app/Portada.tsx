@@ -59,6 +59,7 @@ function plural(n: number, uno: string, muchos: string): string {
 const NOMBRE_DE_CANAL: Record<string, string> = {
   telegram: "Telegram",
   whatsapp: "WhatsApp",
+  web: "Chat web",
 };
 
 interface Pendiente {

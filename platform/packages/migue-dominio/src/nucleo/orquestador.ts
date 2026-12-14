@@ -57,6 +57,7 @@ import {
   type OpcionRespuesta,
 } from "../mensajeria.ts";
 import { almacenEnMemoria, claveDeEstado, type AlmacenEstado } from "./almacen.ts";
+import { presentacion } from "./presentacion.ts";
 import type { DefinicionFlujo, Efecto, EstadoFlujo, NombreFlujo } from "../flujos/tipos.ts";
 import type { Respuesta } from "../conocimiento/responder.ts";
 import type { EntranteRegistrado, OrigenRespuesta, TrazaMensaje } from "../datos/conversaciones.ts";
@@ -616,10 +617,7 @@ export async function procesarMensaje(
       // no encaja, ve el menú una segunda vez. Es preferible a mandarlo a otro
       // número por un error de clasificación.
       return await responderCon(
-        [
-          decir(leerTexto(catalogo, "bienvenida"), "texto"),
-          preguntar(leerTexto(catalogo, "menu_principal"), OPCIONES_MENU),
-        ],
+        presentacion(catalogo),
         { conversacionId: conversacion.id, origenRespuesta: "flujo", flujoActivo: null, efectos: [] },
         { ...trazaRouter, origenRespuesta: "flujo" },
         puertos,

@@ -16,12 +16,18 @@ import { normalizarMensaje, normalizarSeleccion } from "./normalizar.ts";
 import { renderizar } from "./renderizar.ts";
 import { crearLimiteDeFrecuencia } from "../limite.ts";
 import { AVISO_FRECUENCIA, DISCULPA_ERROR } from "../comun.ts";
+import { crearInvitador, type EnlaceAlChat } from "../invitacion.ts";
 
 const log = createLogger("telegram");
 
 export interface OpcionesAdaptador {
   readonly token: string;
   readonly puertos: Puertos;
+  /**
+   * Si está, Telegram deja de conversar y contesta siempre con un botón que abre
+   * el chat web. Igual que en WhatsApp.
+   */
+  readonly enlaceAlChat?: EnlaceAlChat | undefined;
 }
 
 export function crearBot(opciones: OpcionesAdaptador): Bot {
@@ -31,6 +37,16 @@ export function crearBot(opciones: OpcionesAdaptador): Bot {
   // (bots.json), así que un Map alcanza y evita un viaje a Redis por mensaje.
   // Instancia propia del canal: la cubeta de WhatsApp es otra.
   const limite = crearLimiteDeFrecuencia();
+
+  const invitar =
+    opciones.enlaceAlChat === undefined
+      ? null
+      : crearInvitador({
+          enlaceAlChat: opciones.enlaceAlChat,
+          puertos: opciones.puertos,
+          log,
+          traza: (error) => ({ err: descripcionDeError(error) }),
+        });
 
   // El handler sólo necesita `reply` y `replyWithChatAction`, que están en el
   // Context base. Tiparlo con el contexto estrecho de cada filtro obligaría a
@@ -50,6 +66,15 @@ export function crearBot(opciones: OpcionesAdaptador): Bot {
     // tardar tres o cuatro segundos, y sin señal el vecino asume que el mensaje
     // no llegó y vuelve a escribir.
     await ctx.replyWithChatAction("typing").catch(() => undefined);
+
+    if (invitar !== null) {
+      await invitar(entrante, {
+        boton: (texto, etiqueta, url) =>
+          ctx.reply(texto, { reply_markup: { inline_keyboard: [[{ text: etiqueta, url }]] } }),
+        texto: (texto) => ctx.reply(texto),
+      });
+      return;
+    }
 
     const inicio = Date.now();
     try {

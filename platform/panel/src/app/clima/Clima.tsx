@@ -18,7 +18,11 @@ export interface VotoConContexto {
   conversaciones: { nombre_usuario: string | null; canal: string } | null;
 }
 
-const CANALES: Record<string, string> = { telegram: "Telegram", whatsapp: "WhatsApp" };
+const CANALES: Record<string, string> = {
+  telegram: "Telegram",
+  whatsapp: "WhatsApp",
+  web: "Chat web",
+};
 
 /**
  * La lista de votos.

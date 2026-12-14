@@ -56,6 +56,13 @@ export type EnvioWhatsApp =
       readonly texto: string;
       readonly boton: string;
       readonly filas: readonly FilaDeLista[];
+    }
+  /** Un botón que abre una página. No vuelve como mensaje: no tiene id. */
+  | {
+      readonly tipo: "enlace";
+      readonly texto: string;
+      readonly boton: string;
+      readonly url: string;
     };
 
 /** Largo en code points, que es como cuenta Meta. */

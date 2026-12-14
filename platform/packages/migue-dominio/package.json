@@ -9,7 +9,8 @@
     ".": "./src/index.ts",
     "./reglas": "./src/reglas/index.ts",
     "./ingesta": "./src/ingesta/index.ts",
-    "./compartido": "./src/compartido.ts"
+    "./compartido": "./src/compartido.ts",
+    "./demo": "./src/demo.ts"
   },
   "scripts": {
     "test": "node --test",

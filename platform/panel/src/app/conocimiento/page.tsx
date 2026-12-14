@@ -22,7 +22,7 @@ const GRUPOS: { rotulo: string; explicacion: string; claves: string[] }[] = [
   {
     rotulo: "Primer contacto",
     explicacion: "Lo primero que ve alguien que le escribe a Migue.",
-    claves: ["bienvenida", "menu_principal"],
+    claves: ["bienvenida", "menu_principal", "invitacion_al_chat"],
   },
   {
     rotulo: "Retiro de residuos no habituales",
