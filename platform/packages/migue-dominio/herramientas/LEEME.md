@@ -89,3 +89,52 @@ se apropia del buffer que recibe. Los dos se escribieron para encontrar bugs
 concretos y se dejan porque el problema puede volver al cambiar de versión de
 `pdfjs`.
 
+
+## `respaldo.mjs` y `restaurar.mjs`
+
+Se llevan y traen un proyecto entero de Supabase: tablas, archivos del Storage
+y la lista de cuentas del Auth. **No necesitan el tablero de Supabase**: les
+alcanza con la URL y la clave de servicio. Para eso existen — el día que nadie
+encuentre el proyecto en el dashboard, los datos se siguen pudiendo sacar.
+
+```bash
+node --env-file=../../../.env.local herramientas/respaldo.mjs
+```
+
+Escribe en `~/ambiente-respaldos/<fecha>`, **fuera del repo a propósito**: el
+volcado trae nombres, teléfonos y conversaciones de vecinos reales, y eso en un
+git de un municipio es un problema de datos personales esperando pasar.
+
+Verifica lo que escribe: después de bajar cada tabla la vuelve a contar contra
+la base y falla si no coincide. Un respaldo que miente es peor que no tener
+respaldo, porque se descubre el día que hace falta.
+
+Para restaurar, primero se pega `db/aplicar_todo.sql` en el SQL Editor del
+proyecto nuevo, y después:
+
+```bash
+DESTINO_URL=https://xxxx.supabase.co DESTINO_SERVICE_KEY=eyJ... \
+  node herramientas/restaurar.mjs ~/ambiente-respaldos/2026-12-14-12-51-11
+#   ensayo; agregar --aplicar para que escriba
+```
+
+El destino va por variables propias y no por `SUPABASE_URL` para que sea
+imposible restaurar encima del origen por tener el `.env` equivocado cargado.
+Además compara los dos `ref` y se niega si son el mismo.
+
+Dos cosas que hace y conviene saber:
+
+- **Restaura en orden de llaves foráneas**, no alfabético: documentos antes que
+  fragmentos, la charla antes que sus mensajes. Si alguna vez se agrega una
+  tabla y nadie toca esa lista, avisa en lugar de saltearla en silencio.
+- **Remapea los uid de las personas.** Los `auth.users` del proyecto nuevo
+  tienen ids distintos, así que busca cada cuenta por correo y cambia
+  `personal_panel.usuario_id`, `personal_panel.creado_por`,
+  `alertas_asesor.atendida_por`, `sin_respuesta.revisada_por` y
+  `documentos.subido_por`. Un uid sin equivalente queda en `null`: un dato que
+  miente sobre quién hizo algo es peor que un dato ausente.
+
+Lo que **no** hace, a propósito: crear las cuentas del panel. Las contraseñas no
+se exportan, así que las cuentas se crean en el tablero del proyecto nuevo y
+cada persona elige la suya. Hasta que existan, `personal_panel` queda sin
+restaurar y el script lo dice.
