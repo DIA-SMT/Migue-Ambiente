@@ -106,6 +106,55 @@ if (viejos.length > 0) {
   for (const f of faltanCuentas) console.log("  ! falta crear en el tablero: " + f);
 }
 
+/**
+ * Tablas que las migraciones siembran con un `id` generado al vuelo, y que
+ * además tienen un único sobre el nombre.
+ *
+ * Son el caso más traicionero de la restauración. La semilla crea «olor a gas»
+ * con un uuid nuevo; el respaldo trae «olor a gas» con el uuid viejo. El upsert
+ * va por clave primaria, no la encuentra, intenta insertar, y choca contra el
+ * único de `nombre`. En `respuestas_fijas`, donde no hay único, es peor: entra
+ * igual y quedan DOS filas que dicen lo mismo, sin que nada avise.
+ *
+ * Para estas tablas la semilla no es la verdad: el respaldo sí, porque salió de
+ * la base donde el área las editó. Se vacían antes de escribir.
+ *
+ * Las que tienen clave natural --configuracion y textos_bot por `clave`,
+ * limites_volumen por `categoria`, personal_panel por `usuario_id`-- no entran
+ * acá: ahí el upsert encuentra la fila y la pisa, que es lo correcto.
+ *
+ * El valor es la columna de clave primaria, que se usa para armar un borrado
+ * que alcance a todas las filas (`not <pk> is null`, y una pk nunca es null).
+ */
+const TABLAS_SEMBRADAS = {
+  faqs: "id",
+  respuestas_fijas: "id",
+  reglas_exclusion: "id",
+  puntos_verdes: "id",
+  zonas_recoleccion: "id",
+};
+
+/**
+ * Columnas que Postgres calcula solo (`generated always as`). Mandarlas en el
+ * insert es un error, no un detalle: PostgREST responde «cannot insert a
+ * non-DEFAULT value into column». Se sacan del envío y la base las recalcula,
+ * que es exactamente lo que tiene que pasar.
+ */
+const COLUMNAS_GENERADAS = {
+  faqs: ["busqueda"],
+  fragmentos: ["busqueda"],
+};
+
+function sinGeneradas(tabla, filas, extra = []) {
+  const fuera = new Set([...(COLUMNAS_GENERADAS[tabla] ?? []), ...extra]);
+  if (fuera.size === 0) return filas;
+  return filas.map((f) => {
+    const copia = { ...f };
+    for (const c of fuera) delete copia[c];
+    return copia;
+  });
+}
+
 /** Cambia los uid viejos por los nuevos, allí donde una fila guarde uno. */
 const COLUMNAS_UID = {
   personal_panel: ["usuario_id", "creado_por"],
@@ -150,9 +199,19 @@ for (const tabla of [...ORDEN.filter((t) => enManifiesto.includes(t)), ...sinOrd
   const crudas = leer(tabla);
   if (crudas.length === 0) { console.log("  " + tabla.padEnd(22) + "vacía"); continue; }
 
-  if (tabla === "personal_panel" && faltanCuentas.length > 0) {
-    console.log("  " + tabla.padEnd(22) + "SALTEADA — primero creá las cuentas que faltan");
-    continue;
+  // `personal_panel` entra con las que SE PUEDEN mapear, no todo o nada: sin su
+  // fila en el padrón, una cuenta que sí existe en el Auth no puede usar el
+  // panel igual, porque la RLS se apoya en el padrón y no en el Auth.
+  if (tabla === "personal_panel") {
+    const puede = crudas.filter((f) => mapaUid.has(f.usuario_id));
+    const noPuede = crudas.length - puede.length;
+    if (puede.length === 0) {
+      console.log("  " + tabla.padEnd(22) + "ninguna cuenta existe todavía en el Auth del destino");
+      continue;
+    }
+    if (noPuede > 0) console.log("  " + tabla.padEnd(22) + "van " + puede.length + " de " + crudas.length + "; falta crear " + noPuede + " cuenta(s)");
+    crudas.length = 0;
+    crudas.push(...puede);
   }
 
   const { filas, cambios, huerfanos } = remapear(tabla, crudas);
@@ -166,17 +225,40 @@ for (const tabla of [...ORDEN.filter((t) => enManifiesto.includes(t)), ...sinOrd
 
   // De a 500: un lote enorme puede pasarse del tamaño de petición y el error
   // que devuelve no dice cuál fue la fila.
-  for (let i = 0; i < filas.length; i += 500) {
-    const lote = filas.slice(i, i + 500);
-    const { error } = await sb.from(tabla).upsert(lote, { defaultToNull: false });
+  // Vaciar ANTES de escribir, sólo si el respaldo tiene con qué llenarla: así
+  // nunca queda una tabla vacía por un respaldo incompleto.
+  const pk = TABLAS_SEMBRADAS[tabla];
+  if (pk !== undefined && filas.length > 0) {
+    const { error } = await sb.from(tabla).delete().not(pk, "is", null);
     if (error) {
-      console.error("  ✗ " + tabla + " (filas " + i + "-" + (i + lote.length) + "): " + error.message);
+      console.error("  ✗ no pude limpiar la semilla de " + tabla + ": " + error.message);
+      process.exit(1);
+    }
+  }
+
+  const extra = [];
+  for (let i = 0; i < filas.length; i += 500) {
+    const lote = () => sinGeneradas(tabla, filas.slice(i, i + 500), extra);
+    let { error } = await sb.from(tabla).upsert(lote(), { defaultToNull: false });
+
+    // Red por si aparece una columna generada que no está en la lista: la base
+    // dice cuál es, se saca y se reintenta. Avisa fuerte en vez de arreglarlo
+    // calladito, porque lo correcto es agregarla a COLUMNAS_GENERADAS.
+    const m = error?.message?.match(/non-DEFAULT value into column "([^"]+)"/);
+    if (m) {
+      extra.push(m[1]);
+      console.log("  ! " + tabla + "." + m[1] + " es generada y no estaba en la lista; la saco. Agregala a COLUMNAS_GENERADAS.");
+      ({ error } = await sb.from(tabla).upsert(lote(), { defaultToNull: false }));
+    }
+
+    if (error) {
+      console.error("  ✗ " + tabla + " (filas " + i + "-" + (i + lote().length) + "): " + error.message);
       process.exit(1);
     }
   }
   const { count } = await sb.from(tabla).select("*", { head: true, count: "exact" });
-  const ok = count >= filas.length;
-  console.log("  " + (ok ? "✓ " : "✗ ") + tabla.padEnd(20) + String(filas.length).padStart(5) + " filas → la base dice " + count + nota);
+  const ok = count === filas.length;
+  console.log("  " + (ok ? "✓ " : "✗ ") + tabla.padEnd(20) + String(filas.length).padStart(5) + " filas → la base dice " + count + (ok ? "" : "  ← NO COINCIDE") + nota);
   total += filas.length;
 }
 
@@ -205,6 +287,14 @@ for (const [bucket, info] of Object.entries(manifiesto.storage ?? {})) {
 console.log("");
 console.log("=".repeat(60));
 console.log((aplicar ? "restauradas " : "se restaurarían ") + total + " filas");
+if (aplicar) {
+  console.log("");
+  console.log("OJO: si el respaldo es anterior a alguna migración, su `configuracion`");
+  console.log("pisa lo que esa migración había dejado. Pasó el 14/12/2026: el respaldo");
+  console.log("devolvió encuesta_final_minutos a 1 después de que la 041 la pusiera en 20.");
+  console.log("Volvé a pegar db/aplicar_todo.sql en el SQL Editor: es idempotente y");
+  console.log("reafirma los valores de los que las migraciones tienen opinión.");
+}
 if (faltanCuentas.length > 0) {
   console.log("");
   console.log("PENDIENTE: creá estas cuentas en Authentication → Users del proyecto nuevo,");
