@@ -1,10 +1,19 @@
 -- ===========================================================================
 -- SOLO PARA PRUEBAS LOCALES — no se aplica en Supabase.
 --
--- Réplica de las dos tablas que ya existen en Supabase (creadas por el bot
--- anterior en ManyChat), reconstruida a partir de los datos observados vía
--- PostgREST. Permite validar la migración 005 (que las ALTERa) en un Postgres
--- local antes de tocar producción.
+-- Las dos tablas heredadas del bot anterior (ManyChat) ahora las crea la
+-- migración 000, que es la única fuente de verdad de su forma. Este archivo
+-- sobrevive por UNA razón: las filas de prueba del final, que las migraciones
+-- que hacen UPDATE necesitan para tener algo que tocar.
+--
+-- Los `create table if not exists` de abajo quedan como red: el arnés lo
+-- aplica DESPUÉS de las migraciones, así que a esta altura ya no hacen nada.
+--
+-- Hasta diciembre de 2026 este archivo se aplicaba ANTES que las migraciones, y
+-- eso tapaba el hueco que se cobró una factura: `aplicar_todo.sql` decía ser el
+-- esquema completo y no creaba `tickets`, así que en un proyecto de Supabase
+-- nuevo fallaba con `relation "public.tickets" does not exist`. La muleta
+-- escondía exactamente lo que el arnés tenía que encontrar.
 -- ===========================================================================
 
 create table if not exists public.tickets (

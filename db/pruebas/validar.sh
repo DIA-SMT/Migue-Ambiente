@@ -37,7 +37,7 @@ ssh_do "cd /tmp/dbtest
   for pasada in 1 2 3; do
     printf '    pasada %s: ' \$pasada
     fallos=0
-    for f in pruebas/000_stub_tablas_legado.sql migraciones/*.sql; do
+    for f in migraciones/*.sql pruebas/000_stub_tablas_legado.sql; do
       # El estado que importa es el de psql. Filtrar NOTICE con grep acá
       # rompería la detección: grep devuelve 1 cuando no queda ninguna línea.
       if out=\$(sudo -u postgres psql -v ON_ERROR_STOP=1 -q -d $DB -f \"\$f\" 2>&1); then
