@@ -361,14 +361,21 @@ export const GRUPOS_DE_REGLAS: readonly GrupoDeReglas[] = [
         queHace:
           "Minutos de silencio tras los que Migue manda la encuesta de cierre, con los dos " +
           "pulgares. Se pregunta UNA vez por conversación: si el vecino ya votó, no vuelve a " +
-          "preguntar. Y nunca a alguien que sólo saludó y se fue.",
+          "preguntar. Y sólo a quien tiene algo que contestar: el que recibió una respuesta " +
+          "de la base de conocimiento o una derivación, y el que quedó parado a la mitad de " +
+          "un trámite y no volvió. No a quien sólo saludó, no a quien recibió un «no sé», y " +
+          "no a quien COMPLETÓ un trámite: a ése ya se le preguntó «¿te resultó fácil?» " +
+          "cuando se creó el ticket.",
         tipo: "entero",
         minimo: 0,
         maximo: 1440,
         unidad: "minutos",
         siSeRompe:
-          "En 0 se apaga la encuesta de cierre. Muy bajo molesta: alguien que tarda dos minutos " +
-          "en escribir la dirección no terminó la charla y va a recibir la pregunta en el medio.",
+          "En 0 se apaga la encuesta de cierre. Muy bajo molesta, y no es teórico: estuvo en " +
+          "1 hasta diciembre de 2026, y un vecino que estaba buscando la foto de sus " +
+          "escombros recibió «¿pudiste resolver lo que necesitabas?» a los 67 segundos, en " +
+          "el medio del pedido. El reloj corre desde el último mensaje de la charla, incluso " +
+          "si ese mensaje lo mandó Migue: por debajo de 5 el bot se interrumpe a sí mismo.",
       },
       {
         clave: "exclusiones_durante_flujo",

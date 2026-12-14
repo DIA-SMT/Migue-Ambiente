@@ -25,7 +25,7 @@ import {
 } from "../reglas/volumen.ts";
 import { calcularVencimiento, describirPlazo, formatearFechaLocal } from "../reglas/sla.ts";
 import { configSla, describirPuntosVerdes, leerConfig, leerTexto, tieneTexto } from "../datos/catalogo.ts";
-import { interpolar } from "../texto.ts";
+import { interpolar, sinPuntoFinal } from "../texto.ts";
 import { decir, preguntar, textoEfectivo, tieneImagen } from "../mensajeria.ts";
 import type { CategoriaFoto, EstadoVeredicto } from "../mensajeria.ts";
 import type { ContextoFlujo, DatosFlujo, DefinicionFlujo, Transicion } from "./tipos.ts";
@@ -167,7 +167,7 @@ export const flujoRetiroNoHabitual: DefinicionFlujo = {
             datos: { texto: acumulado, fotoObjetada: true },
             mensaje: decir(
               interpolar(leerTexto(ctx.catalogo, "retiro_foto_no_corresponde"), {
-                detalle: v.detalle ?? "no llego a distinguir residuos en la imagen",
+                detalle: sinPuntoFinal(v.detalle) ?? "no llego a distinguir residuos en la imagen",
               }),
               "imagen",
             ),

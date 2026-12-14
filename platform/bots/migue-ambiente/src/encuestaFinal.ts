@@ -55,7 +55,7 @@ export async function barrerEncuestas(
   whatsapp: ConfigWhatsApp | null = null,
 ): Promise<number> {
   const catalogo = await obtenerCatalogo();
-  const minutos = Number(leerConfig(catalogo, "encuesta_final_minutos", 1));
+  const minutos = Number(leerConfig(catalogo, "encuesta_final_minutos", 20));
 
   // Vaciar el texto desde el panel apaga la encuesta sin deploy, igual que las
   // otras dos. Poner los minutos en 0 hace lo mismo.
