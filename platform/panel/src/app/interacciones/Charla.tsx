@@ -7,7 +7,7 @@ import {
   type Conversacion,
   type MensajeTranscripto,
 } from "@/lib/tipos";
-import { leerTranscripcion } from "./acciones";
+import { fotosDeLaCharla, leerTranscripcion } from "./acciones";
 
 /**
  * La charla completa, como la vio el vecino.
@@ -53,18 +53,32 @@ export function Charla({
 }) {
   const [mensajes, setMensajes] = useState<MensajeTranscripto[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // id del mensaje → URL firmada de su foto. Llega después de los mensajes: la
+  // charla se lee igual mientras tanto, con «adjuntó imagen» donde va la foto.
+  const [fotos, setFotos] = useState<Record<string, string>>({});
+  const [grande, setGrande] = useState<string | null>(null);
 
   useEffect(() => {
     let vigente = true;
     setMensajes(null);
     setError(null);
+    setFotos({});
+    setGrande(null);
     void leerTranscripcion(conversacion.id).then((r) => {
       // Si mientras cargaba se abrió otra charla, esta respuesta ya no
       // corresponde: escribirla mostraría los mensajes de una conversación
       // dentro de la ficha de otra.
       if (!vigente) return;
-      if (r.ok) setMensajes(r.mensajes);
-      else setError(r.mensaje);
+      if (!r.ok) {
+        setError(r.mensaje);
+        return;
+      }
+      setMensajes(r.mensajes);
+      if (r.mensajes.some((m) => m.media_tipo === "imagen")) {
+        void fotosDeLaCharla(conversacion.id).then((f) => {
+          if (vigente) setFotos(f);
+        });
+      }
     });
     return () => {
       vigente = false;
@@ -107,16 +121,40 @@ export function Charla({
                     dejaba al que lee la charla sin entender qué pasó ahí; «tocó
                     una opción» es lo mismo que dice la lista para el mismo caso.
                     Un saliente sin texto sí es raro y se sigue diciendo. */}
+                {/* Una foto sola tampoco trae texto, y no es una opción tocada:
+                    ahí habla la foto de abajo. */}
                 {m.texto ??
-                  (m.direccion === "entrante" ? (
+                  (m.media_tipo ? null : m.direccion === "entrante" ? (
                     <em className="ayuda">tocó una opción</em>
                   ) : (
                     <em className="ayuda">(sin texto)</em>
                   ))}
-                {m.media_tipo && (
-                  <div className="sub-fila" style={{ marginTop: 4 }}>
-                    adjuntó {m.media_tipo}
-                  </div>
+                {m.media_tipo && fotos[m.id] ? (
+                  // Tocarla la agranda ahí mismo, y no en otra pestaña: las
+                  // fotos de Telegram quedaron guardadas como text/plain, y
+                  // abiertas solas el navegador las muestra como texto. Dentro
+                  // de un <img> se ven bien. Si la URL falla, vuelve al texto.
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={fotos[m.id]}
+                    alt="Foto que mandó el vecino"
+                    title={grande === m.id ? "Achicar" : "Ver en grande"}
+                    className={`foto-de-charla${grande === m.id ? " grande" : ""}`}
+                    onClick={() => setGrande((g) => (g === m.id ? null : m.id))}
+                    onError={() =>
+                      setFotos((actuales) => {
+                        const resto = { ...actuales };
+                        delete resto[m.id];
+                        return resto;
+                      })
+                    }
+                  />
+                ) : (
+                  m.media_tipo && (
+                    <div className="sub-fila" style={{ marginTop: 4 }}>
+                      adjuntó {m.media_tipo}
+                    </div>
+                  )
                 )}
               </div>
 
