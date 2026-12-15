@@ -1,19 +1,22 @@
 import Image from "next/image";
 
 /**
- * El isotipo del municipio sobre blanco, como la foto de una cuenta oficial.
+ * La cara de Migue, recortada del mismo dibujo que saluda en la portada del panel.
  *
- * Va el escudo y no el personaje de Migue: es lo primero que mira un vecino para
- * saber si el enlace que le llegó es de verdad de la Municipalidad.
+ * Sale de `marca/fotos/migue-ambiente-fondo.png`: la cabeza con el sombrero
+ * entero, a 336 px para que el avatar grande de «Sobre este chat» (112 px) se vea
+ * nítido en pantallas 3x. El fondo es transparente, por eso el blanco detrás.
+ *
+ * Lo que dice que el enlace es de verdad de la Municipalidad lo siguen diciendo
+ * el escudo de la pestaña y el aviso fijo arriba de la charla.
  */
 export function Avatar({ lado }: { readonly lado: number }) {
   return (
     <span
-      className="grid shrink-0 place-items-center rounded-full bg-white ring-1 ring-black/5"
+      className="block shrink-0 overflow-hidden rounded-full bg-white ring-1 ring-black/5"
       style={{ width: lado, height: lado }}
     >
-      {/* Al 72 %: más grande, las puntas de las hojas tocan el borde. */}
-      <Image src="/marca/muni.png" alt="" width={lado} height={lado} priority className="size-[72%]" />
+      <Image src="/marca/migue.webp" alt="" width={lado} height={lado} priority className="size-full object-cover" />
     </span>
   );
 }

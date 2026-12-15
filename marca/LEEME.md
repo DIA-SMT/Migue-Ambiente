@@ -84,9 +84,17 @@ De esta carpeta salen tres archivos que el panel sirve desde
 | `logos/logo-dia.png` | `public/marca/dia-sobre-oscuro.png` | Crédito «Desarrollado por» al pie de la barra |
 | `fotos/migue-ambiente-fondo.png` | `public/marca/migue.webp` | Portada del panel |
 
-El chat web (`platform/chat`) usa sólo `logos/muni.png`, en la pestaña y como foto
-de perfil. El personaje de Migue no va ahí a propósito: de cara al vecino se
-prefirió algo más serio.
+El chat web (`platform/chat`) toma dos:
+
+| De acá | Va a | Dónde se ve |
+|---|---|---|
+| `logos/muni.png` | `src/app/icon.png`, `apple-icon.png` | Pestaña del navegador |
+| `fotos/migue-ambiente-fondo.png` | `public/marca/migue.webp` | Foto de perfil, en la barra y en «Sobre este chat» |
+
+La foto de perfil es sólo la cabeza con el sombrero entero: el cuadrado de 440 px
+que arranca en (360, 0) del original, llevado a 336 × 336. Hasta el 14 de
+diciembre de 2026 iba el escudo; se cambió por la cara de Migue, la misma del
+panel.
 
 Los archivos que sirve el panel se **generan** a partir de estos: se recortan,
 se escalan y en el caso del logo de la DIA se le aclara el texto gris, que sobre
