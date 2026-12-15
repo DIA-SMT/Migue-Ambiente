@@ -1287,6 +1287,22 @@ dl.ficha dd {
   border-radius: 14px 14px 4px 14px;
 }
 
+/* La foto que mandó el vecino, dentro de su burbuja. Con tope de alto: una foto
+   vertical del celular a todo el ancho ocuparía la pantalla entera y empujaría
+   el resto de la charla fuera de la vista. En grande se ve tocándola. */
+.foto-de-charla {
+  display: block;
+  max-width: 100%;
+  max-height: 260px;
+  margin-top: 6px;
+  border-radius: 10px;
+  cursor: zoom-in;
+}
+.foto-de-charla.grande {
+  max-height: none;
+  cursor: zoom-out;
+}
+
 /* La traza: de dónde salió la respuesta, con qué confianza. Es lo que convierte
    «Migue contestó mal» en «Migue contestó con un fragmento del Plan Rector»,
    que es lo accionable. Va chica porque se lee sólo cuando algo falló. */
