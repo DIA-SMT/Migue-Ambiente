@@ -33,6 +33,7 @@ import {
 import { renderizar } from "./canal/telegram/renderizar.ts";
 import { renderizar as renderizarWhatsApp } from "./canal/whatsapp/renderizar.ts";
 import { enviarMensaje, trazaDeError, type ConfigWhatsApp } from "./canal/whatsapp/cliente.ts";
+import type { CanalWeb } from "./canal/web/adaptador.ts";
 import type { Bot } from "grammy";
 
 const log = createLogger("encuesta");
@@ -53,6 +54,7 @@ const POR_BARRIDO = 20;
 export async function barrerEncuestas(
   bot: Bot,
   whatsapp: ConfigWhatsApp | null = null,
+  web: Pick<CanalWeb, "dejarEnBuzon"> | null = null,
 ): Promise<number> {
   const catalogo = await obtenerCatalogo();
   const minutos = Number(leerConfig(catalogo, "encuesta_final_minutos", 20));
@@ -73,7 +75,15 @@ export async function barrerEncuestas(
     // últimas 24 hs, y la encuesta dispara a minutos del último mensaje. Si un
     // borde la excediera, Meta contesta 131047 (re-engagement), se loguea y
     // esa encuesta se pierde — el lado correcto para equivocarse.
-    if (c.canal !== "telegram" && !(c.canal === "whatsapp" && whatsapp !== null)) continue;
+    //
+    // En el chat web no hay a quién llamar: la pregunta queda en el buzón y la
+    // página la muestra cuando pregunta por novedades. Si el vecino ya cerró, la
+    // encuentra al volver, o vence sola en un día.
+    const hayEntrega =
+      c.canal === "telegram" ||
+      (c.canal === "whatsapp" && whatsapp !== null) ||
+      (c.canal === "web" && web !== null);
+    if (!hayEntrega) continue;
 
     // El candado va ANTES del envío. Ver `marcarEncuestaEnviada`: marcando
     // después, la ventana entre mandar y marcar alcanza para que el vecino
@@ -94,6 +104,8 @@ export async function barrerEncuestas(
             link_preview_options: { is_disabled: true },
           });
         }
+      } else if (c.canal === "web") {
+        await web!.dejarEnBuzon(c.canalUsuarioId, pregunta);
       } else {
         for (const envio of renderizarWhatsApp(pregunta)) {
           await enviarMensaje(whatsapp!, c.canalUsuarioId, envio);
@@ -116,11 +128,15 @@ export async function barrerEncuestas(
 }
 
 /** Arranca el barrido periódico. Devuelve cómo detenerlo. */
-export function arrancarEncuestas(bot: Bot, whatsapp: ConfigWhatsApp | null = null): () => void {
+export function arrancarEncuestas(
+  bot: Bot,
+  whatsapp: ConfigWhatsApp | null = null,
+  web: Pick<CanalWeb, "dejarEnBuzon"> | null = null,
+): () => void {
   const t = setInterval(() => {
     // El barrido no puede tumbar el bot: si la base no responde, se anota y se
     // reintenta en treinta segundos.
-    barrerEncuestas(bot, whatsapp).catch((error) => {
+    barrerEncuestas(bot, whatsapp, web).catch((error) => {
       log.warn({ err: descripcionDeError(error) }, "falló el barrido de encuestas");
     });
   }, CADA_MS);

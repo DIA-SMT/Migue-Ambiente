@@ -10,7 +10,13 @@
  * escribiendo» → procesarMensaje → renderizar y enviar EN ORDEN → log con las
  * mismas claves que Telegram, para que el monitoreo no distinga canales.
  */
-import { procesarMensaje, descripcionDeError, type Puertos } from "@migue/dominio";
+import {
+  descripcionDeError,
+  invitacionAlChat,
+  procesarMensaje,
+  type MensajeEntrante,
+  type Puertos,
+} from "@migue/dominio";
 import { createLogger } from "@bots/core";
 import type { Entrega } from "./webhook.ts";
 import { normalizarMensaje } from "./normalizar.ts";
@@ -23,12 +29,18 @@ import {
 } from "./cliente.ts";
 import { crearLimiteDeFrecuencia } from "../limite.ts";
 import { AVISO_FRECUENCIA, DISCULPA_ERROR } from "../comun.ts";
+import { crearInvitador, type EnlaceAlChat } from "../invitacion.ts";
 
 const log = createLogger("whatsapp");
 
 export interface OpcionesAdaptadorWhatsApp {
   readonly config: ConfigWhatsApp;
   readonly puertos: Puertos;
+  /**
+   * Si está, WhatsApp deja de conversar y contesta siempre con un botón que abre
+   * el chat web. Devuelve el enlace personal de este vecino.
+   */
+  readonly enlaceAlChat?: EnlaceAlChat | undefined;
   /** Inyectables para las pruebas; por defecto, los reales (patrón vision.ts). */
   readonly enviar?: typeof enviarMensaje;
   readonly marcarLeido?: typeof marcarLeidoYEscribiendo;
@@ -59,6 +71,11 @@ export function crearAdaptadorWhatsApp(opciones: OpcionesAdaptadorWhatsApp): Ada
     );
   }
 
+  const invitar =
+    opciones.enlaceAlChat === undefined
+      ? null
+      : crearInvitador({ enlaceAlChat: opciones.enlaceAlChat, puertos, log, traza: trazaDeError });
+
   async function alLlegar(entrega: Entrega): Promise<void> {
     // Secuencial: el orden del sobre se respeta, igual que Telegram procesa
     // sus updates de a uno.
@@ -81,6 +98,15 @@ export function crearAdaptadorWhatsApp(opciones: OpcionesAdaptadorWhatsApp): Ada
       // Leído + «escribiendo…» en una sola llamada: el equivalente del
       // replyWithChatAction de Telegram. Jamás bloquea una respuesta.
       await marcarLeido(config, crudo.id).catch(() => undefined);
+
+      if (invitar !== null) {
+        await invitar(entrante, {
+          boton: (texto, boton, url) =>
+            enviar(config, usuario, { tipo: "enlace", texto, boton, url }),
+          texto: (texto) => enviar(config, usuario, { tipo: "texto", texto }),
+        });
+        continue;
+      }
 
       const inicio = Date.now();
       try {

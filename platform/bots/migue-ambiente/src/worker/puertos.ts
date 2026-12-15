@@ -7,6 +7,7 @@
 import { createLogger } from "@bots/core";
 import { descargarDeTelegram, MediaVencidaError } from "../canal/telegram/descargar.ts";
 import { descargarDeWhatsApp } from "../canal/whatsapp/descargar.ts";
+import { descargarDeWeb } from "../canal/web/fotos.ts";
 import type { MediaDescargada } from "../canal/media.ts";
 import { obtenerCliente } from "@migue/dominio";
 import {
@@ -175,6 +176,8 @@ export function crearPuertos(): PuertosIngesta {
         if (!token) throw new Error("falta WHATSAPP_TOKEN para bajar archivos de WhatsApp");
         const versionApi = process.env["WHATSAPP_API_VERSION"]?.trim() || undefined;
         bajar = () => descargarDeWhatsApp(referencia, { token, versionApi });
+      } else if (canal === "web") {
+        bajar = () => descargarDeWeb(referencia);
       }
 
       if (bajar === null) {

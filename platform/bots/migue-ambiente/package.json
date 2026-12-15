@@ -11,6 +11,7 @@
     "typecheck": "tsc --noEmit",
     "test": "node --test",
     "start:worker": "node --env-file=.env src/worker/index.ts",
+    "demo:chat": "node --env-file-if-exists=../../../.env --env-file-if-exists=../../../.env.local --watch src/demo.ts",
     "dev:worker": "node --env-file=.env --watch src/worker/index.ts"
   },
   "dependencies": {

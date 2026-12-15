@@ -10,6 +10,7 @@ import {
   getRedis,
   installShutdownHandlers,
   int,
+  list,
   onShutdown,
   requireEnv,
   startHttpServer,
@@ -30,14 +31,19 @@ import {
   registrarVoto,
   comentarVoto,
   responderConsulta,
+  tieneTexto,
   verificarConexion,
   type Persistencia,
   type Puertos,
 } from "@migue/dominio";
+import { canalesQueInvitan } from "./canal/invitacion.ts";
 import { crearBot } from "./canal/telegram/adaptador.ts";
 import { rutasDelWebhook } from "./canal/whatsapp/webhook.ts";
 import { crearAdaptadorWhatsApp } from "./canal/whatsapp/adaptador.ts";
 import type { ConfigWhatsApp } from "./canal/whatsapp/cliente.ts";
+import { crearCanalWeb, type CanalWeb } from "./canal/web/adaptador.ts";
+import { crearSesiones } from "./canal/web/sesiones.ts";
+import { fotosEnStorage, MAXIMO_BYTES_FOTO } from "./canal/web/fotos.ts";
 import { arrancarEncuestas } from "./encuestaFinal.ts";
 import { crearAnalizadorDeFotos } from "./vision.ts";
 
@@ -136,7 +142,46 @@ async function main(): Promise<void> {
     ahora: () => new Date(),
   };
 
-  const bot = crearBot({ token: env.TELEGRAM_BOT_TOKEN, puertos });
+  // El chat web. CHAT_URL lo enciende; vacía, todo sigue como antes. Encenderlo
+  // no cambia nada en Telegram ni en WhatsApp: eso lo decide CHAT_INVITAR_DESDE,
+  // más abajo.
+  //
+  // Puerto propio y no una ruta más en el del webhook: acá entran fotos de varios
+  // megas, y el tope de tamaño es uno por servidor.
+  const urlChat = process.env["CHAT_URL"]?.trim() ?? "";
+  let canalWeb: CanalWeb | null = null;
+  if (urlChat !== "") {
+    const canal = crearCanalWeb({
+      url: urlChat,
+      puertos,
+      redis: getRedis(),
+      sesiones: crearSesiones(getRedis()),
+      fotos: fotosEnStorage,
+    });
+    onShutdown("chat web", () => canal.detener());
+    await startHttpServer({
+      port: int("CHAT_API_PUERTO", 3033),
+      routes: canal.rutas,
+      maxBodyBytes: MAXIMO_BYTES_FOTO,
+    });
+    canalWeb = canal;
+    log.info({ url: urlChat }, "chat web encendido");
+  }
+
+  const invitaciones = canalesQueInvitan(list("CHAT_INVITAR_DESDE"), {
+    chatEncendido: canalWeb !== null,
+    hayTexto: tieneTexto(catalogo, "invitacion_al_chat"),
+  });
+  for (const aviso of invitaciones.avisos) log.error(aviso);
+  if (invitaciones.canales.size > 0) {
+    log.info({ canales: [...invitaciones.canales] }, "estos canales sólo invitan al chat web");
+  }
+
+  const bot = crearBot({
+    token: env.TELEGRAM_BOT_TOKEN,
+    puertos,
+    enlaceAlChat: invitaciones.canales.has("telegram") ? canalWeb?.enlacePara : undefined,
+  });
 
   const yo = await bot.api.getMe();
   log.info({ usuario: `@${yo.username}`, id: yo.id }, "bot identificado");
@@ -145,7 +190,11 @@ async function main(): Promise<void> {
   // bots.json, igual que el límite de frecuencia: dos procesos peleando por el
   // 3002 y el segundo no arranca.
   if (configWhatsApp !== null) {
-    const adaptador = crearAdaptadorWhatsApp({ config: configWhatsApp, puertos });
+    const adaptador = crearAdaptadorWhatsApp({
+      config: configWhatsApp,
+      puertos,
+      enlaceAlChat: invitaciones.canales.has("whatsapp") ? canalWeb?.enlacePara : undefined,
+    });
     onShutdown("whatsapp", () => adaptador.detener());
 
     const ruta = process.env["WHATSAPP_WEBHOOK_RUTA"]?.trim() || "/hooks/whatsapp";
@@ -175,7 +224,7 @@ async function main(): Promise<void> {
   // ANTES de abrir el polling y se registra su cierre en el mismo orden que el
   // de Telegram, por el mismo motivo: que no quede un intervalo vivo si algo
   // falla entre medio.
-  const detenerEncuestas = arrancarEncuestas(bot, configWhatsApp);
+  const detenerEncuestas = arrancarEncuestas(bot, configWhatsApp, canalWeb);
   onShutdown("encuestas", () => detenerEncuestas());
 
   onShutdown("telegram", () => bot.stop());

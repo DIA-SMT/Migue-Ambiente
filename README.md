@@ -1,6 +1,6 @@
 # Migue Ambiente
 
-Bot de Telegram y panel de gestión para la **Secretaría de Ambiente y Desarrollo
+Bot de Telegram, chat web y panel de gestión para la **Secretaría de Ambiente y Desarrollo
 Sustentable** de San Miguel de Tucumán.
 
 El bot es [`@MigueAmbienteBot`](https://t.me/MigueAmbienteBot). Atiende consultas
@@ -15,6 +15,7 @@ que manda el vecino y generar un ticket para el equipo.
 | Pieza | Dónde |
 |---|---|
 | Bot, worker y panel | VPS `195.35.42.168`, en `/srv/bots` |
+| Chat web | listo para publicar: ver [`infra/README.md`](infra/README.md#publicar-el-chat-web) |
 | Panel | **https://srv1915283.hstgr.cloud/** |
 | Base de datos, auth y archivos | Supabase hosteado (proyecto `zbudokglvsqgfvrxwesm`, São Paulo) |
 | Modelos de lenguaje | OpenRouter |
@@ -33,6 +34,7 @@ platform/          monorepo pnpm: todo el código que corre
   packages/migue-dominio/ la lógica: flujos, orquestador, textos
   packages/core/          piezas compartidas entre bots
   panel/                  el panel de gestión (Next.js)
+  chat/                   el chat web: la página pública que abre el vecino (Next.js)
   bots.json               registro de bots; genera ecosystem.config.cjs
 db/                migraciones SQL y sus pruebas
 infra/             deploy, diagnóstico y documentación de la VPS
@@ -72,6 +74,20 @@ cd platform/bots/migue-ambiente && pnpm dev:worker
 cd platform/panel && pnpm dev
 ```
 
+El chat web se puede probar **sin ninguna credencial**, con respuestas de mentira
+y sin guardar nada:
+
+```bash
+# el bot de demostración
+cd platform/bots/migue-ambiente && pnpm demo:chat
+
+# la página, en http://localhost:3034
+cd platform/chat && pnpm dev
+```
+
+Con el token de un bot **de prueba** en `TELEGRAM_TOKEN_PRUEBA` se prueba también
+la entrada desde Telegram. Nunca el de producción: le sacaría los mensajes.
+
 > Si cambiás una variable `NEXT_PUBLIC_*` del panel y no ves el cambio, no estás
 > loco: se incrustan al compilar y la caché de Turbopack las guarda. Borrá
 > `.next/cache` y recompilá. Está explicado en `infra/subir-otro-proyecto.md`.
@@ -84,6 +100,7 @@ cd platform/panel && pnpm dev
 cd platform/packages/migue-dominio && pnpm test     # la logica de los flujos
 cd platform/bots/migue-ambiente    && pnpm test     # el bot
 cd platform/panel                  && pnpm typecheck
+cd platform/chat                   && pnpm typecheck
 ```
 
 Las pruebas del esquema SQL corren aparte, contra una base descartable en la
@@ -136,9 +153,9 @@ Supabase. Ver [`herramientas/LEEME.md`](platform/packages/migue-dominio/herramie
 bash infra/deploy.sh
 ```
 
-Sincroniza el código, reconstruye el panel **en la VPS** (necesario porque las
-variables `NEXT_PUBLIC_*` se incrustan al compilar) y recarga sólo nuestros tres
-procesos sin cortar el servicio.
+Sincroniza el código, reconstruye el panel y el chat **en la VPS** (necesario
+porque su configuración se incrusta al compilar) y recarga sólo nuestros procesos
+sin cortar el servicio.
 
 La VPS es compartida con una veintena de proyectos de otros equipos del
 municipio. **Antes de tocar cualquier cosa ahí, leé

@@ -49,6 +49,18 @@
       "env": {}
     },
     {
+      "name": "migue-chat",
+      "base": ".",
+      "dir": "chat",
+      "entry": "node_modules/next/dist/bin/next",
+      "args": "start -p 3034 -H 127.0.0.1",
+      "enabled": true,
+      "instances": 1,
+      "port": 3034,
+      "maxMemory": "400M",
+      "env": {}
+    },
+    {
       "name": "template",
       "dir": "_template",
       "entry": "src/index.js",

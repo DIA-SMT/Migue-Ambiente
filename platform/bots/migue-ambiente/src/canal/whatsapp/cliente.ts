@@ -95,6 +95,20 @@ export function cuerpoDeEnvio(destinatario: string, envio: EnvioWhatsApp): Recor
         },
       };
 
+    case "enlace":
+      return {
+        ...base,
+        type: "interactive",
+        interactive: {
+          type: "cta_url",
+          body: { text: envio.texto },
+          action: {
+            name: "cta_url",
+            parameters: { display_text: envio.boton, url: envio.url },
+          },
+        },
+      };
+
     case "lista":
       return {
         ...base,

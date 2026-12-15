@@ -4,6 +4,7 @@
  *
  *   node scripts/botctl.mjs list
  *   node scripts/botctl.mjs new <nombre> [--port 3001] [--webhook]
+ *   node scripts/botctl.mjs registrar <archivo.json>
  *   node scripts/botctl.mjs doctor
  *
  * Solo usa modulos nativos de Node, asi corre incluso antes del pnpm install.
@@ -195,6 +196,44 @@ Siguientes pasos:
   console.log();
 }
 
+// ------------------------------- registrar ---------------------------------
+/**
+ * Suma al registro un proceso cuya carpeta ya está.
+ *
+ * `new` crea un bot desde la plantilla. Esto es para lo que llega por deploy ya
+ * escrito —el chat web—: el `bots.json` del servidor no lo pisa nadie, así que
+ * la entrada nueva hay que sumarla allá. Recibe un archivo y no el JSON suelto
+ * porque viaja por ssh, y las comillas anidadas son una fuente de errores.
+ *
+ * Si el nombre ya está no toca nada: lo que haya en el servidor es lo que vale.
+ */
+function cmdRegistrar(argv) {
+  if (!argv[0]) die("uso: botctl registrar <archivo.json>");
+  let entrada;
+  try {
+    entrada = JSON.parse(fs.readFileSync(argv[0], "utf8"));
+  } catch (err) {
+    die(`no pude leer ${argv[0]}: ${err.message}`);
+  }
+  for (const campo of ["name", "dir", "entry"]) {
+    if (typeof entrada[campo] !== "string" || entrada[campo] === "") die(`falta "${campo}"`);
+  }
+
+  const registry = readRegistry();
+  if (registry.bots.some((b) => b.name === entrada.name)) {
+    return ok(`${entrada.name} ya estaba registrado; no se toca`);
+  }
+  const vecino = entrada.port && registry.bots.find((b) => b.port === entrada.port);
+  if (vecino) die(`el puerto ${entrada.port} ya es de "${vecino.name}"`);
+  if (!fs.existsSync(path.join(dirDeProceso(entrada), entrada.entry))) {
+    die(`no existe ${path.join(dirDeProceso(entrada), entrada.entry)}`);
+  }
+
+  registry.bots.push(entrada);
+  writeRegistry(registry);
+  ok(`${entrada.name} registrado${entrada.port ? ` (puerto ${entrada.port})` : ""}`);
+}
+
 // ----------------------------------- rm ------------------------------------
 function cmdRm(argv) {
   const nombre = argv[0];
@@ -384,6 +423,7 @@ const [comando, ...argv] = process.argv.slice(2);
 switch (comando) {
   case "list": cmdList(); break;
   case "new": cmdNew(argv); break;
+  case "registrar": cmdRegistrar(argv); break;
   case "rm": cmdRm(argv); break;
   case "doctor": await cmdDoctor(argv); break;
   case "nombres": cmdNombres(argv); break;
@@ -392,6 +432,7 @@ switch (comando) {
 
   list                                  estado de todos los bots
   new <nombre> [--port N] [--webhook]   crear un bot desde la plantilla
+  registrar <archivo.json>              sumar un proceso cuya carpeta ya esta
   rm <nombre> [--purge]                 dar de baja un bot
   nombres [--propios <dirs>]            los nombres de PM2 habilitados, uno
                                         por linea; con --propios, solo los de

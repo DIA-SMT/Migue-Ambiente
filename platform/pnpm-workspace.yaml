@@ -2,3 +2,4 @@ packages:
   - "packages/*"
   - "bots/*"
   - "panel"
+  - "chat"
