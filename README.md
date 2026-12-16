@@ -1,12 +1,19 @@
 # Migue Ambiente
 
-Bot de Telegram, chat web y panel de gestión para la **Secretaría de Ambiente y Desarrollo
+Bot para vecinos y panel de gestión para la **Secretaría de Ambiente y Desarrollo
 Sustentable** de San Miguel de Tucumán.
 
-El bot es [`@MigueAmbienteBot`](https://t.me/MigueAmbienteBot). Atiende consultas
+El bot es [`@MigueAmbienteBot`](https://t.me/MigueAmbienteBot) en Telegram y
+también atiende en un **chat web**. El canal de **WhatsApp** está escrito y se
+enciende cargando sus cuatro credenciales (ver
+[`docs/arquitectura.md`](docs/arquitectura.md#los-procesos)). Atiende consultas
 de vecinos sobre residuos, puntos verdes y recolección, y toma trámites —el más
 usado es el **retiro de residuos no habituales**, que incluye revisar la foto
 que manda el vecino y generar un ticket para el equipo.
+
+> **¿Primera vez en el repo?** Empezá por [`docs/arquitectura.md`](docs/arquitectura.md):
+> qué procesos corren, por dónde pasa un mensaje, dónde queda cada dato y un
+> glosario de las palabras que se usan en el código.
 
 ---
 
@@ -14,8 +21,8 @@ que manda el vecino y generar un ticket para el equipo.
 
 | Pieza | Dónde |
 |---|---|
-| Bot, worker y panel | VPS `195.35.42.168`, en `/srv/bots` |
-| Chat web | listo para publicar: ver [`infra/README.md`](infra/README.md#publicar-el-chat-web) |
+| Bot, worker, panel y chat web | VPS `195.35.42.168`, en `/srv/bots` |
+| Chat web | **https://migue-chat.195-35-42-168.sslip.io**, en producción desde el 15/12/2026. Cómo se publicó y cómo se vuelve atrás: [`infra/README.md`](infra/README.md#publicar-el-chat-web) |
 | Panel | **https://srv1915283.hstgr.cloud/** |
 | Base de datos, auth y archivos | Supabase hosteado (proyecto `zbudokglvsqgfvrxwesm`, São Paulo) |
 | Modelos de lenguaje | OpenRouter |
@@ -30,17 +37,21 @@ trivial mudarla. Ver `infra/subir-otro-proyecto.md`.
 
 ```
 platform/          monorepo pnpm: todo el código que corre
-  bots/migue-ambiente/   el bot de Telegram y su worker
+  bots/migue-ambiente/   el bot (Telegram, WhatsApp y la API del chat web) y su worker
   packages/migue-dominio/ la lógica: flujos, orquestador, textos
   packages/core/          piezas compartidas entre bots
   panel/                  el panel de gestión (Next.js)
   chat/                   el chat web: la página pública que abre el vecino (Next.js)
-  bots.json               registro de bots; genera ecosystem.config.cjs
+  bots.json               registro de procesos; genera ecosystem.config.cjs
 db/                migraciones SQL y sus pruebas
+docs/              documentación transversal: arquitectura y glosario
 infra/             deploy, diagnóstico y documentación de la VPS
-corpus/            documentos fuente que el bot indexa para responder
 marca/             logos, fotos y pautas de identidad
 ```
+
+Los documentos que el bot indexa para responder **no están en el repo**: se
+suben desde el panel y viven en Supabase Storage. Si tenés una carpeta
+`corpus/` local con los PDFs originales, `.gitignore` la deja afuera a propósito.
 
 La lógica de conversación vive en `packages/migue-dominio`, separada del bot:
 los flujos son reductores puros que devuelven **efectos como datos**, y el bot
@@ -168,6 +179,7 @@ reglas de convivencia y las trampas que ya nos costaron tiempo.
 
 | Dónde | Qué cuenta |
 |---|---|
+| [`docs/arquitectura.md`](docs/arquitectura.md) | el mapa: procesos, el camino de un mensaje, las tablas y el glosario |
 | [`infra/subir-otro-proyecto.md`](infra/subir-otro-proyecto.md) | la VPS: qué hay, qué no se toca, cómo sumar algo |
 | [`infra/README.md`](infra/README.md) | la infraestructura multibot y cómo se montó |
 | [`db/README.md`](db/README.md) | migraciones, convenciones y pruebas del esquema |

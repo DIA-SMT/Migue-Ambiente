@@ -1,0 +1,438 @@
+# Cómo está armado Migue Ambiente
+
+El mapa para quien llega nuevo: qué procesos corren, por dónde pasa un mensaje
+de un vecino, dónde queda cada dato y qué quiere decir cada palabra que se usa
+en el código. No reemplaza a los README de cada carpeta: les dice dónde entrar.
+
+> Verificado contra el código el 16/12/2026 (commit `e2a655d`). Si cambiás algo
+> de lo que se cuenta acá —un proceso, un canal, una tabla, el orden de
+> resolución—, actualizá esta página en el mismo PR.
+
+---
+
+## En una imagen
+
+```mermaid
+flowchart LR
+  vecino(["Vecino"])
+  personal(["Personal del área"])
+
+  subgraph vps["VPS compartida · PM2 detrás de nginx"]
+    chat["migue-chat<br/>Next.js :3034"]
+    bot["migue-ambiente<br/>canales + @migue/dominio"]
+    worker["migue-worker<br/>cola de trabajos"]
+    panel["migue-panel<br/>Next.js :3001"]
+    redis[("Redis<br/>estado de flujo<br/>sesiones del chat")]
+  end
+
+  subgraph supabase["Supabase · São Paulo"]
+    pg[("Postgres + RLS")]
+    st[("Storage<br/>documentos · media")]
+    auth["Auth"]
+  end
+
+  tg["Telegram"]
+  wa["WhatsApp Cloud API"]
+  or["OpenRouter<br/>router · respuesta · visión"]
+
+  vecino --> tg
+  vecino --> wa
+  vecino -->|navegador| chat
+  tg <-->|long polling| bot
+  wa -->|"webhook :3002"| bot
+  chat -->|"/api/chat/* → :3033"| bot
+  bot <--> redis
+  bot -->|service_role| pg
+  bot --> st
+  bot --> or
+  worker -->|service_role| pg
+  worker <--> st
+  personal --> panel
+  panel --> auth
+  panel -->|"clave anon + RLS"| pg
+  panel --> st
+```
+
+Tres cosas para retener de la imagen:
+
+- **Hay un solo cerebro.** Telegram, WhatsApp y el chat web entran al mismo
+  proceso y terminan en la misma función, `procesarMensaje`. Los canales sólo
+  traducen.
+- **La base no está en la VPS.** Es Supabase, y se usan su Postgres, su Auth y su
+  Storage. Ver [`infra/subir-otro-proyecto.md`](../infra/subir-otro-proyecto.md).
+- **Hay dos niveles de acceso a la base.** El bot y el worker usan la clave
+  `service_role`, que pasa por encima de RLS. El panel usa la clave anónima más
+  la sesión de la persona, y RLS decide qué ve. El chat no tiene ninguna clave.
+
+---
+
+## Los procesos
+
+Los cuatro están registrados en [`platform/bots.json`](../platform/bots.json), que
+genera la configuración de PM2. Todos con `instances: 1`; más abajo está por qué.
+
+| Proceso PM2 | Código | Qué hace | Escucha en | Credenciales |
+|---|---|---|---|---|
+| `migue-ambiente` | [`bots/migue-ambiente/src/index.ts`](../platform/bots/migue-ambiente/src/index.ts) | Atiende los tres canales y corre la encuesta de cierre | `:3033` API del chat (si `CHAT_URL`) · `:3002` webhook de WhatsApp (si está encendido) | `service_role`, Telegram, OpenRouter, WhatsApp |
+| `migue-worker` | [`bots/migue-ambiente/src/worker/index.ts`](../platform/bots/migue-ambiente/src/worker/index.ts) | Indexa documentos y archiva fotos | nada: consulta la cola | `service_role`, tokens de canal para bajar fotos |
+| `migue-panel` | [`platform/panel`](../platform/panel) | El panel de gestión del área | `:3001` | clave anónima + Supabase Auth |
+| `migue-chat` | [`platform/chat`](../platform/chat) | La página pública del chat | `:3034` | ninguna |
+
+Todos los puertos escuchan sólo en `127.0.0.1`. Lo que llega de afuera entra por
+nginx. La VPS la comparten una veintena de proyectos de otros equipos: antes de
+tocar algo ahí, leé [`infra/subir-otro-proyecto.md`](../infra/subir-otro-proyecto.md).
+
+**Por qué `instances: 1`.** El límite de frecuencia por vecino vive en la memoria
+del proceso ([`canal/limite.ts`](../platform/bots/migue-ambiente/src/canal/limite.ts)),
+y los puertos `3002` y `3033` los puede tomar un solo proceso. Con dos
+instancias, la segunda no arranca y el límite se parte en dos.
+
+**Los canales se encienden con variables**, todas en el `.env` del bot (la
+lista completa está en [`.env.example`](../.env.example)):
+
+| Canal | Se enciende con | Si falta |
+|---|---|---|
+| Telegram | `TELEGRAM_BOT_TOKEN` | el bot no arranca |
+| WhatsApp | las cuatro `WHATSAPP_*`: `APP_SECRET`, `VERIFY_TOKEN`, `TOKEN`, `PHONE_NUMBER_ID` | el canal queda apagado; con algunas sí y otras no, avisa fuerte en el log |
+| Chat web | `CHAT_URL` | el chat queda apagado |
+| Invitación al chat | `CHAT_INVITAR_DESDE=telegram,whatsapp` | los canales conversan normalmente |
+
+Un canal que **invita** deja de conversar: a todo lo que el vecino escriba le
+contesta con un botón que abre el chat web, con un enlace sólo suyo
+([`canal/invitacion.ts`](../platform/bots/migue-ambiente/src/canal/invitacion.ts)).
+
+---
+
+## El camino de un mensaje
+
+```mermaid
+flowchart TD
+  entra["El canal recibe y normaliza<br/>a un MensajeEntrante"] --> dup{"¿Reintento ya visto?"}
+  dup -->|sí| fin0["No hace nada"]
+  dup -->|no| exc{"1 · ¿Coincide una regla<br/>de exclusión?"}
+  exc -->|sí| deriva["Deriva al organismo que corresponde<br/>(gas, agua, alumbrado…)"]
+  exc -->|no| voto{"2 · ¿Tocó un botón de voto?"}
+  voto -->|sí| registra["Registra el voto"]
+  voto -->|no| flujo{"3 · ¿Hay un trámite a medias?"}
+  flujo -->|sí| sigue["Avanza el flujo"]
+  flujo -->|no| router["4 · El router clasifica"]
+  router --> tramite["Empieza un trámite"]
+  router --> conoc["5 · Busca en el conocimiento"]
+  router --> otros["Saludo, despedida,<br/>pedido de asesor, menú"]
+  conoc --> responde["Responde"]
+  conoc --> nosabe["Admite que no sabe<br/>y lo anota en sin_respuesta"]
+```
+
+Paso a paso, con el archivo donde vive cada cosa:
+
+1. **El canal recibe y traduce.** Cada canal tiene un `normalizar.ts` que
+   convierte lo que llega en un `MensajeEntrante` igual para todos
+   ([`mensajeria.ts`](../platform/packages/migue-dominio/src/mensajeria.ts)), y
+   pasa por el límite de frecuencia. Telegram pregunta por mensajes nuevos (*long
+   polling*); WhatsApp recibe un POST de Meta por cada mensaje, contesta 200 y
+   recién después procesa
+   ([`whatsapp/webhook.ts`](../platform/bots/migue-ambiente/src/canal/whatsapp/webhook.ts));
+   el chat web recibe el turno por HTTP.
+2. **El orquestador decide.** `procesarMensaje`
+   ([`nucleo/orquestador.ts`](../platform/packages/migue-dominio/src/nucleo/orquestador.ts))
+   trae el catálogo, abre o retoma la conversación, guarda el mensaje y descarta
+   los reintentos (mismo id de mensaje del canal, ver la migración 035). Después
+   resuelve en el orden de la figura. **El orden es la política**: un «hay olor
+   a gas» en medio de un pedido de escombros se deriva en el acto, no al terminar
+   el pedido.
+3. **Los flujos devuelven efectos como datos.** Un trámite es un reductor puro
+   ([`flujos/motor.ts`](../platform/packages/migue-dominio/src/flujos/motor.ts)):
+   recibe el estado y el mensaje, y devuelve el próximo paso, los mensajes y una
+   lista de efectos —«crear este ticket», «guardar esta foto»—. El estado del
+   flujo se guarda en Redis
+   ([`nucleo/almacen.ts`](../platform/packages/migue-dominio/src/nucleo/almacen.ts)).
+4. **Los efectos se aplican en serie.**
+   [`datos/efectos.ts`](../platform/packages/migue-dominio/src/datos/efectos.ts)
+   es el único lugar donde la lógica pura se vuelve escritura. Un efecto que
+   falla no corta la conversación: el vecino ya recibió su confirmación, y el
+   fallo queda registrado para revisarlo.
+5. **El canal entrega.** Cada canal tiene un `renderizar.ts` que traduce los
+   `MensajeSaliente` a botones de Telegram, listas de WhatsApp o burbujas del
+   chat. Cada saliente queda guardado en `mensajes` con su traza: intención,
+   origen de la respuesta, modelo, tokens, costo y latencia.
+
+Gracias a esa separación, el bucle completo —incluida la creación de tickets—
+se prueba sin Telegram, sin Redis y sin base: los tests usan los puertos falsos
+de [`nucleo/_puertos.ts`](../platform/packages/migue-dominio/src/nucleo/_puertos.ts).
+
+### Las consultas libres
+
+- **El router** ([`ia/router.ts`](../platform/packages/migue-dominio/src/ia/router.ts))
+  primero prueba atajos sin modelo (`/start`, un saludo, una despedida, un
+  pedido de hablar con una persona) y, si no alcanza, le pregunta al modelo de
+  `modelo_router`. Con la intención y la
+  confianza, `decidir()` elige qué hacer.
+- **El conocimiento** ([`conocimiento/`](../platform/packages/migue-dominio/src/conocimiento))
+  busca con la función `buscar_conocimiento` de la base (texto completo en
+  español sin tildes, más tolerancia a errores de tipeo) en una escala de
+  confianza:
+  1. **respuesta fija**: el texto exacto que escribió el área, enviado sin pasar
+     por el modelo;
+  2. **FAQ**: una respuesta escrita por una persona, que el modelo adapta;
+  3. **fragmento de documento**: el modelo sintetiza, y ahí es donde se puede
+     equivocar.
+- **Ante la duda, no responder.** El modelo de `modelo_respuesta` devuelve un
+  JSON con un campo explícito para decir que no puede responder. Lo que no se
+  supo contestar queda en `sin_respuesta`, que en el panel es la lista de
+  trabajo para escribir FAQs.
+- **El menú, una vez.** Si el vecino insiste con algo que sigue sin encajar, se
+  lo deriva a Migue, el asistente general del municipio (`enlace_migue`). Ver la
+  migración 026.
+
+### Los trámites
+
+| Flujo | Archivo | Genera | Mira la foto en el paso |
+|---|---|---|---|
+| `retiro_no_habitual` | [`retiroNoHabitual.ts`](../platform/packages/migue-dominio/src/flujos/retiroNoHabitual.ts) | ticket «Pedido No Habitual» | `foto` |
+| `reclamo_recoleccion` | [`reclamoRecoleccion.ts`](../platform/packages/migue-dominio/src/flujos/reclamoRecoleccion.ts) | ticket «Falta de Recolección» | `diagnostico`, `ubicacion` |
+| `reclamo_basural` | [`reclamoBasural.ts`](../platform/packages/migue-dominio/src/flujos/reclamoBasural.ts) | ticket «Basural o Volcadero» | `ubicacion`, `foto` |
+| `programa_educa`, `programa_transforma`, `programa_separa` | [`programas.ts`](../platform/packages/migue-dominio/src/flujos/programas.ts) | solicitud en `program_requests` | — |
+
+Las reglas que usan los flujos —cantidades, volumen, plazos, direcciones,
+ubicación de Google Maps— están en
+[`reglas/`](../platform/packages/migue-dominio/src/reglas), y sus decisiones
+están explicadas en el
+[README del dominio](../platform/packages/migue-dominio/README.md).
+
+### Las fotos
+
+Hay dos momentos distintos, y conviene no confundirlos:
+
+1. **Durante el turno, el bot mira la foto.** Si el paso lo justifica (ver la
+   tabla), [`vision.ts`](../platform/bots/migue-ambiente/src/vision.ts) baja los
+   bytes del canal y se los pasa al modelo de `modelo_vision`. El veredicto queda
+   en el ticket. Nunca bloquea: si algo falla, el veredicto es `no_evaluada` y el
+   trámite sigue. Vaciar `modelo_vision` en el panel apaga la visión.
+2. **Después, el worker la archiva.** El efecto `guardar_media` encola un trabajo
+   `descargar_media`, que va antes que los documentos porque hay un vecino del
+   otro lado. El worker baja la foto, la guarda en el bucket `media`, en la
+   carpeta del trámite, y la enlaza en el ticket.
+
+En Telegram y en WhatsApp la foto vive en sus servidores y guardamos una
+referencia. En el chat web el canal somos nosotros: la foto se sube primero a
+`media/entrada-web/`
+([`canal/web/fotos.ts`](../platform/bots/migue-ambiente/src/canal/web/fotos.ts)).
+
+### La encuesta de cierre
+
+Cuando una charla se apaga, el bot le pregunta al vecino una sola vez si le
+sirvió. No es un temporizador por conversación, que se perdería en cada
+reinicio: es un barrido periódico que consulta la base
+([`encuestaFinal.ts`](../platform/bots/migue-ambiente/src/encuestaFinal.ts) para
+la entrega, [`encuestaCierre.ts`](../platform/packages/migue-dominio/src/encuestaCierre.ts)
+para el contenido). Los votos van a `valoraciones`, y el primero que toca el
+vecino es el que cuenta (migración 029).
+
+---
+
+## Documentos: del panel al buscador
+
+```mermaid
+sequenceDiagram
+  participant P as Panel
+  participant S as Storage
+  participant DB as Postgres
+  participant W as Worker
+  P->>S: sube el PDF al bucket documentos
+  P->>DB: inserta en documentos y en trabajos
+  loop cada pocos segundos
+    W->>DB: tomar_trabajo()
+  end
+  W->>S: baja el archivo
+  W->>W: extrae el texto y lo parte en fragmentos
+  W->>DB: reemplazar_fragmentos()
+  W->>DB: terminar_trabajo()
+```
+
+- La cola es la tabla `trabajos`. La toma usa `FOR UPDATE SKIP LOCKED`, así dos
+  workers nunca agarran el mismo trabajo (migración 006).
+- Tipos de trabajo: `ingestar_documento`, `reindexar_documento`,
+  `borrar_documento`, `reindexar_todo` y `descargar_media`
+  ([`ingesta/procesar.ts`](../platform/packages/migue-dominio/src/ingesta/procesar.ts)).
+- El worker no abre ningún puerto. Es un proceso aparte para que extraer un PDF
+  largo no demore los mensajes de los vecinos.
+- Si un trabajo queda colgado, `recuperar_trabajos_colgados` lo devuelve a la
+  cola.
+
+---
+
+## El chat web
+
+```
+navegador ──► migue-chat (:3034) ──/api/chat/*──► migue-ambiente (:3033)
+```
+
+- **La página no tiene credenciales**: ni siquiera sabe que existe Supabase.
+  Reenvía `/api/chat/*` al bot ([`chat/next.config.mjs`](../platform/chat/next.config.mjs)),
+  así la cookie es de un solo sitio y el puerto del bot no sale de la máquina.
+- **Cuatro rutas**, en [`canal/web/adaptador.ts`](../platform/bots/migue-ambiente/src/canal/web/adaptador.ts):
+  `sesion` (abre la charla), `mensaje` (un turno), `foto` (sube una imagen) y
+  `novedades` (lo que Migue dijo sin que le preguntaran, como la encuesta).
+- **Enlace no es sesión** ([`canal/web/sesiones.ts`](../platform/bots/migue-ambiente/src/canal/web/sesiones.ts)).
+  El *enlace* es el código al azar que viaja en el botón de invitación: le
+  presta al chat el nombre y el teléfono del vecino, que quedan en Redis y nunca
+  en la URL. La *sesión* es la cookie del navegador. Si alguien reenvía el
+  enlace, quien lo abra tiene su propia charla y no entra al pedido a medias del
+  vecino.
+- **Se prueba sin credenciales**: `pnpm demo:chat` levanta el canal web real sobre
+  puertos en memoria ([`demo.ts`](../platform/bots/migue-ambiente/src/demo.ts)).
+
+---
+
+## El panel
+
+Next.js 16. **El control de acceso es RLS, no el código del panel.** Las
+políticas exigen `es_personal_panel()` —estar en la tabla `personal_panel`— y
+`es_admin_panel()` para administrar al personal. El
+[`proxy.ts`](../platform/panel/src/proxy.ts) sólo manda al login a quien no tiene
+sesión: es comodidad, no seguridad. La clave `service_role` no existe en este
+paquete.
+
+| Grupo | Pantalla | Ruta | Para qué |
+|---|---|---|---|
+| Lo que Migue sabe | Documentos | `/documentos` | Subir PDFs y documentos; ver su indexado |
+| | Conocimiento | `/conocimiento` | Lo que no supo contestar, FAQs, respuestas fijas y textos del bot |
+| | Reglas | `/reglas` | Configuración, exclusiones, límites, Puntos Verdes y zonas |
+| El día a día | Clima | `/clima` | Los votos del vecino, con la respuesta que valoró al lado |
+| | Interacciones | `/interacciones` | Cada consulta, con la charla completa desplegable |
+| | Pedidos de asesor | `/alertas` | Vecinos que pidieron hablar con una persona |
+| | Pedidos y reclamos | `/casos` | Tickets y solicitudes, con la foto y su veredicto |
+| | Métricas | `/metricas` | A cuánta gente atendió, cómo resolvió, qué documentos usó, costo y velocidad |
+| Administración | Personal | `/personal` | Quién entra al panel |
+
+Además: `/ingresar` (login), `/salud` (para el monitoreo) y `/conversaciones`,
+que sólo redirige a Interacciones para no romper enlaces viejos.
+
+Un cambio en el panel llega al bot en menos de un minuto sin reiniciar nada: el
+bot cachea el catálogo 60 segundos.
+
+---
+
+## Dónde queda cada dato
+
+| Dónde | Qué | Si se pierde |
+|---|---|---|
+| Supabase Postgres | Todo lo durable: catálogo, conversaciones, tickets, votos | Es lo que se respalda |
+| Supabase Storage | Bucket `documentos` (PDFs) y bucket `media` (fotos de vecinos) | Se respalda |
+| Supabase Auth | Las cuentas del personal del panel | — |
+| Redis en la VPS | Estado de los trámites a medias; sesiones y enlaces del chat web. Prefijo de clave por proceso | El vecino vuelve a empezar el trámite. Molesto, no grave |
+| Memoria del bot | Límite de frecuencia; caché del catálogo (60 s) | Nada |
+
+### Las tablas
+
+Hay migraciones numeradas en [`db/migraciones/`](../db/migraciones); acá va la
+que crea cada tabla. Cómo se aplican y se prueban está en
+[`db/README.md`](../db/README.md).
+
+| Grupo | Tabla | Qué guarda | La escribe | Creada en |
+|---|---|---|---|---|
+| **Catálogo**: lo edita el panel, el bot lo lee cada 60 s | `configuracion` | Parámetros sueltos: modelos, plazos, enlaces, interruptores | panel | 001 |
+| | `textos_bot` | Cada frase que Migue le dice al vecino | panel | 001 |
+| | `reglas_exclusion` | Palabras que derivan a otro organismo (gas, agua, alumbrado…) | panel | 003 |
+| | `limites_volumen` | Cuánto entra en el retiro gratuito | panel | 003 |
+| | `puntos_verdes`, `zonas_recoleccion` | Lugares y recorridos | panel | 003 |
+| **Conocimiento** | `documentos` | Los documentos subidos y su estado de indexado | panel | 002 |
+| | `fragmentos` | El texto de cada documento, partido para buscar | worker | 002 |
+| | `faqs` | Preguntas y respuestas escritas por el área | panel | 002 |
+| | `respuestas_fijas` | Textos que se mandan tal cual, sin modelo | panel | 002 |
+| **Conversación** | `conversaciones` | Una fila por charla, con su canal y su estado | bot | 004 |
+| | `mensajes` | Cada mensaje, entrante o saliente, con su traza | bot | 004 |
+| | `sin_respuesta` | Preguntas que no se pudieron contestar, agrupadas | bot (el panel las resuelve) | 004 |
+| | `valoraciones` | Votos y comentarios del vecino | bot | 022 |
+| **Pedidos** | `tickets` | Retiros y reclamos | bot (el panel cambia el estado) | 000 |
+| | `program_requests` | Solicitudes de programas (Educa, Transforma, Separa) | bot | 000 |
+| | `alertas_asesor` | Pedidos de hablar con una persona | bot (el panel los atiende) | 037 |
+| **Operación** | `trabajos` | La cola del worker | panel y bot | 006 |
+| | `personal_panel` | Quién puede entrar al panel y con qué rol | panel (sólo admins) | 017 |
+
+`tickets` y `program_requests` vienen del bot anterior, hecho en ManyChat, y
+conservan sus columnas en inglés. La traducción entre las dos convenciones está
+concentrada en un solo archivo,
+[`datos/registros.ts`](../platform/packages/migue-dominio/src/datos/registros.ts).
+
+Vistas que lee el panel: `v_conversaciones` y `v_sin_respuesta`. Vistas para
+consultar a mano en el editor SQL: `v_derivaciones` (lo que se derivó a Migue,
+para revisar si era nuestro), `v_auditoria_rls` (toda tabla con RLS activo y sin
+acceso `anon`) y `v_auditoria_funciones`.
+
+Claves de `configuracion` que conviene conocer:
+
+| Clave | Qué hace |
+|---|---|
+| `modelo_router`, `modelo_respuesta`, `modelo_vision` | Qué modelo de OpenRouter usa cada tarea. Vaciar `modelo_vision` apaga la visión |
+| `enlace_migue` | A dónde se deriva lo que no es de Ambiente. Vacío, no se deriva |
+| `exclusiones_durante_flujo` | Si una exclusión puede interrumpir un trámite a medias |
+
+---
+
+## Glosario
+
+| Palabra | Qué quiere decir acá |
+|---|---|
+| **Vecino** | Quien le escribe al bot |
+| **El área** | La Secretaría de Ambiente y Desarrollo Sustentable, dueña del contenido |
+| **Migue** | El asistente general del municipio, en [t.me/MigueSMT_bot](https://t.me/MigueSMT_bot). **Migue Ambiente** es este bot. Lo que no es de Ambiente se deriva a Migue |
+| **Canal** | Por dónde llega el vecino: `telegram`, `whatsapp` o `web` |
+| **Adaptador** | El código de un canal: traduce en las dos direcciones y no decide nada |
+| **Mensaje canónico** | `MensajeEntrante` y `MensajeSaliente`: la forma única que conoce el dominio, sin rastros del canal |
+| **Orquestador** | `procesarMensaje`: decide qué se responde a cada mensaje |
+| **Puertos** | Las dependencias con efectos —base, Redis, modelos— que entran por parámetro al orquestador. En los tests son falsas |
+| **Catálogo** | Todo lo que el área edita desde el panel, cargado junto y cacheado 60 s |
+| **Flujo / trámite** | Una conversación con pasos que termina en un pedido: retiro, reclamo o programa |
+| **Efecto** | Lo que un flujo pide hacer en el mundo, devuelto como dato: `crear_ticket`, `crear_solicitud_programa`, `guardar_media`, `crear_alerta_asesor`, `cerrar_conversacion` |
+| **Procedencia** | Canal, usuario y conversación de un efecto: de quién es el ticket |
+| **Exclusión** | Un tema con dueño conocido fuera de Ambiente (gas, agua, alumbrado…). Se deriva antes que cualquier otra cosa |
+| **Derivar** | Mandar al vecino a otro lado. A otro organismo, por una exclusión; a Migue, por estar fuera de alcance |
+| **Pedido de asesor** | El vecino pidió hablar con una persona. Crea una alerta, que el panel muestra hasta que alguien la atiende |
+| **Respuesta fija** | Texto del área que se envía tal cual, sin modelo |
+| **FAQ** | Pregunta y respuesta del área que el modelo lee para redactar |
+| **Fragmento** | Un pedazo de un documento indexado |
+| **Sin respuesta** | Una pregunta que el bot no supo contestar. Es la lista de trabajo del área |
+| **Voto / valoración** | El pulgar del vecino sobre una respuesta o un trámite |
+| **Encuesta de cierre** | La pregunta única, al final de la charla, de si le sirvió |
+| **Veredicto de foto** | Lo que dijo el modelo de visión sobre la foto: si corresponde, de qué categoría es, o `no_evaluada` |
+| **Trabajo** | Una tarea en la cola del worker |
+| **Ticket** | Un retiro o reclamo registrado, con el plazo que se le prometió al vecino |
+| **Invitación** | Un canal que, en vez de conversar, manda un botón al chat web |
+| **Enlace / sesión** | En el chat web: el enlace presta los datos de contacto; la sesión (cookie) es la identidad |
+
+---
+
+## Decisiones que atraviesan todo
+
+Cada una está explicada en detalle donde se aplica. Acá van juntas porque
+romper cualquiera rompe algo en otro lado.
+
+- **El dominio no conoce canales.** `@migue/dominio` no importa grammY ni nada de
+  Meta. Sumar un canal es escribir un adaptador.
+- **Textos y reglas son datos.** Ninguna frase al vecino, límite ni plazo vive en
+  el código. Si para corregir una redacción hace falta un deploy, el sistema
+  falló. La prueba `catalogo.claves.test.ts` verifica que cada clave de
+  `textos_bot` la lea el dominio.
+- **Efectos como datos.** Los flujos no escriben; devuelven qué escribir. Por eso
+  se prueban sin base.
+- **Ante la duda, preguntar o admitir que no se sabe.** Un dato inventado le
+  arruina la semana al vecino; una pregunta más no.
+- **Nada que falle tumba la conversación.** Ni un efecto, ni la visión, ni la
+  encuesta.
+- **RLS es la seguridad.** `service_role` vive sólo en el bot y el worker. Toda
+  tabla nueva se crea con RLS activo.
+- **Lo caliente en Redis, lo durable en Supabase.** Si Redis se vacía, se pierden
+  trámites a medias, no datos.
+
+---
+
+## Para seguir leyendo
+
+| Dónde | Qué cuenta |
+|---|---|
+| [`platform/packages/migue-dominio/README.md`](../platform/packages/migue-dominio/README.md) | Reglas de negocio, catálogo y caché, y por qué de cada decisión |
+| [`db/README.md`](../db/README.md) | Cómo se aplican y se prueban las migraciones |
+| [`infra/README.md`](../infra/README.md) | La VPS, el runtime multibot y cómo publicar el chat |
+| [`infra/subir-otro-proyecto.md`](../infra/subir-otro-proyecto.md) | Las reglas de convivencia en la VPS compartida |
+| [`platform/packages/migue-dominio/herramientas/LEEME.md`](../platform/packages/migue-dominio/herramientas/LEEME.md) | Respaldos, restauración y diagnóstico |
