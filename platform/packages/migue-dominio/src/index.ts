@@ -2,8 +2,8 @@
  * @migue/dominio — lógica de negocio de Migue Ambiente.
  *
  * Este paquete NO conoce ningún canal: no importa grammY, ni Telegram, ni
- * WhatsApp. Eso es lo que permitirá agregar WhatsApp más adelante escribiendo
- * sólo un adaptador, sin tocar reglas ni flujos.
+ * WhatsApp. Por eso WhatsApp y el chat web son adaptadores del bot, y no
+ * versiones aparte de las reglas y los flujos.
  *
  * Tampoco decide textos: cada mensaje al vecino sale de la tabla `textos_bot`,
  * editable desde el panel.

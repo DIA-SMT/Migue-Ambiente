@@ -6,8 +6,8 @@
  * mismo proceso los mensajes de los vecinos esperarían detrás de un documento.
  *
  * No expone ningún puerto ni recibe nada de afuera: sólo consulta la cola en
- * Supabase. Eso es lo que hace que el panel en Vercel pueda pedirle trabajo sin
- * que haya que abrir un puerto en la VPS ni configurar un dominio.
+ * Supabase. Eso es lo que hace que el panel pueda pedirle trabajo a través de la
+ * base, sin que haya que abrirle un puerto al worker ni configurarle un dominio.
  */
 import { createLogger, installShutdownHandlers, onShutdown, requireEnv } from "@bots/core";
 import { descripcionDeError, verificarConexion } from "@migue/dominio";

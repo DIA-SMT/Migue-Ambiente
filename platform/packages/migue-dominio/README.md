@@ -1,8 +1,12 @@
 # `@migue/dominio`
 
-Lógica de negocio de Migue Ambiente. **96 tests, 0 fallos** — 83 unitarios más
-13 de integración contra la Supabase real. Verificado en Node 25 (local) y
-22.23 (producción).
+Lógica de negocio de Migue Ambiente: el orquestador, los trámites, las reglas,
+la búsqueda de conocimiento, la ingesta de documentos y la escritura en la base.
+Cómo encaja con el bot, el worker y el panel está en
+[`docs/arquitectura.md`](../../../docs/arquitectura.md).
+
+Las pruebas son unitarias, más algunas de integración contra la Supabase real:
+los archivos `*.integracion.test.ts`.
 
 ```bash
 pnpm test        # node --test, descubrimiento automático
@@ -20,9 +24,9 @@ node --test
 
 ## Dos reglas que atraviesan todo el paquete
 
-**No conoce ningún canal.** No importa grammY, ni Telegram, ni WhatsApp. Eso es
-lo que permitirá sumar WhatsApp escribiendo sólo un adaptador, sin tocar reglas
-ni flujos.
+**No conoce ningún canal.** No importa grammY, ni Telegram, ni WhatsApp. Por eso
+WhatsApp y el chat web son adaptadores en `bots/migue-ambiente/src/canal/`, y no
+versiones aparte de los flujos.
 
 **No decide textos.** Cada mensaje al vecino sale de `textos_bot`. Si un
 operador necesita esperar un deploy para corregir una redacción, el sistema
@@ -32,25 +36,43 @@ falló.
 
 | Módulo | Qué resuelve |
 |---|---|
-| `texto.ts` | Normalización y coincidencia por palabra completa |
+| `nucleo/orquestador.ts` | `procesarMensaje`: decide qué se responde a cada mensaje, en orden: exclusiones, voto, flujo activo, router, conocimiento |
+| `nucleo/almacen.ts` | Dónde vive el estado de un trámite a medias: Redis en producción, memoria en las pruebas |
+| `nucleo/presentacion.ts` | Cómo se presenta Migue, igual al saludar en cualquier canal y al abrir el chat web |
+| `flujos/motor.ts` | Aplica una transición de un flujo y devuelve el estado nuevo; no conoce ningún flujo en particular |
+| `flujos/retiroNoHabitual.ts`, `reclamoRecoleccion.ts`, `reclamoBasural.ts`, `programas.ts` | Los trámites |
+| `flujos/ubicacionEnFlujo.ts` | El paso «¿dónde es?», compartido por todos los trámites |
+| `flujos/opciones.ts` | Relaciona lo que el vecino escribe («1», «la primera») con las opciones ofrecidas |
 | `reglas/exclusiones.ts` | Derivaciones: gas, SAT, alumbrado, arbolado, neumáticos |
 | `reglas/cantidad.ts` | Interpreta la cantidad declarada en texto libre |
 | `reglas/volumen.ts` | Decide si el pedido entra en el servicio gratuito |
 | `reglas/sla.ts` | Calcula el plazo que el bot le promete al vecino |
+| `reglas/direccion.ts`, `reglas/ubicacion.ts` | Direcciones como las escribe la gente, y todo lo que alcanza para ubicar un caso: pin de Google Maps, coordenadas, esquinas, manzana y casa |
+| `ia/router.ts` | Clasifica la intención: primero atajos sin modelo, después el modelo |
+| `ia/vision.ts` | Evalúa la foto del vecino; si falla, `no_evaluada`, nunca bloquea |
+| `ia/cliente.ts` | Cliente de OpenRouter, con reintentos y tiempos de espera explícitos |
+| `conocimiento/` | Busca en respuestas fijas, FAQs y fragmentos, y redacta o admite que no sabe |
+| `ingesta/` | De un archivo subido al panel a fragmentos buscables. Sólo lo usa el worker |
 | `datos/cliente.ts` | Cliente de Supabase con la clave de servicio |
 | `datos/cache.ts` | Caché con vencimiento y coalescencia de cargas |
 | `datos/catalogo.ts` | Todo lo administrable, cargado y cacheado junto |
+| `datos/conversaciones.ts`, `registros.ts`, `valoraciones.ts`, `encuesta.ts` | Escritura de la bitácora, los pedidos, los votos y la encuesta de cierre |
+| `datos/efectos.ts` | Aplica los efectos que devuelven los flujos: la única frontera donde la lógica pura se vuelve escritura |
+| `texto.ts` | Normalización y coincidencia por palabra completa |
+| `marcadores.ts` | Qué textos aceptan marcadores como `{plazo}`, para que el panel valide bien |
+| `compartido.ts` | Lo único del dominio que también corre en el navegador, para el panel |
+| `demo.ts` | Puertos en memoria para levantar un canal sin credenciales. No va a producción |
 
 ## El catálogo
 
-`obtenerCatalogo()` trae de una sola vez las seis colecciones que un operador
-puede editar: configuración, textos, reglas de exclusión, límites, Puntos Verdes
-y zonas.
+`obtenerCatalogo()` trae de una sola vez las siete colecciones que un operador
+edita y que el bot consulta en cada mensaje: configuración, textos, reglas de
+exclusión, límites, Puntos Verdes, zonas y respuestas fijas.
 
 Se carga entero en vez de repositorio por repositorio porque el bot necesita
 casi todo en el mismo mensaje: para responder «tengo 8 bolsas de escombros»
-hacen falta las reglas, los límites, los textos y la configuración. Seis
-consultas cacheadas juntas cuestan un viaje por minuto; seis cachés
+hacen falta las reglas, los límites, los textos y la configuración. Siete
+consultas cacheadas juntas cuestan un viaje por minuto; siete cachés
 independientes vencen en momentos distintos y pueden dejar al bot decidiendo con
 una mezcla de datos viejos y nuevos.
 
@@ -173,9 +195,3 @@ repositorio. La `SERVICE_ROLE` pasa por encima de RLS: da lectura y escritura
 sobre toda la base, incluidos los datos personales de vecinos. **No debe llegar
 al panel ni al navegador** — el panel usa la clave anónima más Supabase Auth, y
 RLS es lo que lo limita a lo que el personal municipal puede ver.
-
-## Pendiente en este paquete
-
-- `datos/conversaciones.ts`, `datos/tickets.ts`, `datos/sinRespuesta.ts` —
-  escritura de la traza y de los pedidos.
-- `flujos/` — máquina de estados de los flujos A a D (fase 4).

@@ -5,8 +5,8 @@
  * adaptador traduce del formato de su canal a estos tipos, y de estos tipos al
  * formato de su canal. Nada más abajo de esta capa menciona Telegram.
  *
- * Es lo que va a permitir sumar WhatsApp escribiendo un adaptador nuevo, sin
- * tocar reglas ni flujos.
+ * Es lo que permitió sumar WhatsApp y el chat web escribiendo un adaptador por
+ * canal, y no una versión aparte de las reglas y los flujos.
  */
 
 export type Canal = "telegram" | "whatsapp" | "web";
