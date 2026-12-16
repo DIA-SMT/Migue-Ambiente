@@ -1,6 +1,11 @@
 # Esquema de base de datos — Migue Ambiente
 
-Postgres sobre Supabase (proyecto `brzosohhwdicqupwqshi`, región São Paulo).
+Postgres sobre Supabase, región São Paulo. Qué proyecto es está en la tabla
+«Dónde corre» del [README principal](../README.md#dónde-corre): se anota en un
+solo lugar para que no vuelva a quedar desactualizado acá.
+
+Qué guarda cada tabla y quién la escribe está en
+[`docs/arquitectura.md`](../docs/arquitectura.md#las-tablas).
 
 ## Cómo aplicarlo
 
@@ -18,16 +23,56 @@ bash db/generar_aplicar_todo.sh
 
 ## Migraciones
 
+Cada archivo empieza con un comentario largo que explica por qué existe; esta
+tabla es el índice. Una migración nueva se suma al final de la tabla en el mismo
+PR.
+
 | Archivo | Qué hace |
 |---|---|
+| `000_tablas_heredadas_del_bot_anterior.sql` | Crea `tickets` y `program_requests`, que venían del bot de ManyChat y hasta el 14/12/2026 se daban por existentes |
 | `001_base.sql` | Extensiones, configuración de búsqueda en español sin acentos, tablas `configuracion` y `textos_bot` |
 | `002_conocimiento.sql` | `documentos`, `fragmentos`, `faqs`, `respuestas_fijas` + índices FTS y trigram |
 | `003_reglas.sql` | `limites_volumen`, `reglas_exclusion`, `puntos_verdes`, `zonas_recoleccion` |
 | `004_conversaciones.sql` | `conversaciones`, `mensajes`, `sin_respuesta` |
-| `005_transaccional.sql` | Extiende `tickets` y `program_requests` (preexistentes) |
+| `005_transaccional.sql` | Extiende `tickets` y `program_requests` |
 | `006_trabajos.sql` | Cola panel → worker, con toma atómica |
-| `007_rls.sql` | RLS con denegación por defecto en las 16 tablas + vista de auditoría |
+| `007_rls.sql` | RLS activo en todas las tablas y ningún acceso `anon`, más una vista de auditoría. La 017 la corrigió |
 | `008_semillas.sql` | Reglas y textos institucionales de la Especificación MVP |
+| `009_modelos_y_sla.sql` | Corrige los modelos de IA y agrega claves de plazo que faltaban |
+| `010_palabras_categoria.sql` | Palabras clave por categoría de residuo |
+| `011_textos_con_marcadores.sql` | Marcadores como `{plazo}` en los textos que mencionan el plazo |
+| `012_referencia_de_foto.sql` | Separa la referencia de la foto en el canal de la URL final |
+| `013_agrupar_sin_respuesta.sql` | Agrupa preguntas sin responder parecidas (`agrupar_sin_respuesta`) |
+| `014_buscar_conocimiento.sql` | La búsqueda que usa el bot (`buscar_conocimiento`) |
+| `015_umbral_router.sql` | Umbral de confianza del router de intención |
+| `016_ingesta.sql` | Lo que necesita el worker para indexar documentos (`terminar_trabajo`, `reemplazar_fragmentos`) |
+| `017_cierra_acceso_autenticado.sql` | Cierra el acceso de cualquier usuario autenticado: crea `personal_panel` y exige `es_personal_panel()` |
+| `018_panel.sql` | Lo que el panel necesitaba y la 017 no le dejaba |
+| `019_respuestas.sql` | Lo que necesita la sección de respuestas del panel |
+| `020_amabilidad.sql` | Dos mensajes que estaban en el código pasan a `textos_bot`, y uno nuevo |
+| `021_resolver.sql` | De una pregunta sin responder a una respuesta: `resolver_con_faq`, `resolver_con_fija` |
+| `022_valoraciones.sql` | El vecino vota si la respuesta le sirvió: `valoraciones` y `v_conversaciones` |
+| `023_conversaciones_honestas.sql` | Dos arreglos en `v_conversaciones` |
+| `024_auditar_funciones.sql` | `v_auditoria_funciones`: la auditoría mira también las funciones |
+| `025_cerrar_funciones_internas.sql` | Cierra a la clave pública las funciones que la 024 encontró abiertas |
+| `026_derivar_a_migue.sql` | Deriva a Migue, el asistente general, lo que no es de Ambiente; `v_derivaciones` |
+| `027_personal.sql` | La pantalla Personal: altas, bajas y cambios de rol, sin que nadie pueda tocarse a sí mismo |
+| `028_encuesta_de_tramite.sql` | Pregunta cómo le resultó el trámite |
+| `029_el_voto_se_cierra.sql` | El primer voto sobre un mensaje es el que cuenta |
+| `030_tipo_de_cambio.sql` | El tipo de cambio, editable |
+| `031_encuesta_final.sql` | La encuesta va al final de la charla, no después de cada respuesta |
+| `032_identidad_editable.sql` | Quién es Migue y cómo habla, editable desde el panel |
+| `033_avisar_que_falta.sql` | El reclamo avisa qué quedó sin cargar |
+| `034_ramas_enfardadas.sql` | Las ramas enfardadas van con los voluminosos, no con la poda |
+| `035_id_del_mensaje_en_el_canal.sql` | Guarda el id del mensaje en el canal, para no atender dos veces el mismo |
+| `036_lo_que_sabia_el_bot_de_ambiente.sql` | Datos que tenía el bot propio del área y nosotros no |
+| `037_veredicto_de_foto_y_pedido_de_asesor.sql` | Veredicto del modelo de visión en el ticket, y `alertas_asesor` |
+| `038_la_presentacion_y_otra_consulta.sql` | La presentación, y «Otra consulta», que no preguntaba nada |
+| `039_a_quien_avisarle_cuando_piden_asesor.sql` | A quién avisarle cuando un vecino pide hablar con una persona |
+| `040_la_encuesta_de_cierre_no_veia_los_tramites.sql` | La encuesta de cierre no le llegaba a quien había hecho un trámite |
+| `041_la_encuesta_interrumpia_el_tramite.sql` | La encuesta de cierre interrumpía al vecino en medio del trámite |
+| `042_el_chat_web.sql` | Textos para que WhatsApp y Telegram inviten al chat web |
+| `043_basurales_y_ubicacion_de_maps.sql` | Basurales y volcaderos, y la ubicación de Google Maps |
 
 ## Decisiones que conviene conocer
 
@@ -54,21 +99,37 @@ negociable y no se puede permitir que el modelo la parafrasee.
 el código. Si un operador necesita esperar un deploy para corregir un límite de
 bolsas, el sistema falló.
 
-**RLS con denegación por defecto.** El relevamiento encontró que con la clave
-`anon` (pública, va en el JS del navegador) se leían nombre, teléfono y dirección
-de vecinos reales. Ahora las 16 tablas tienen RLS y ningún acceso `anon`.
-Para auditar en cualquier momento:
+**RLS activo no alcanza: tiene que restringir.** Se cerró en dos tiempos:
+
+- El relevamiento encontró que con la clave `anon` (pública, va en el JS del
+  navegador) se leían nombre, teléfono y dirección de vecinos reales. La 007
+  activó RLS en todas las tablas y le sacó todo acceso a `anon`.
+- Pero la 007 dejó `using (true)` para `authenticated`, y el registro público de
+  Supabase Auth estaba abierto: cualquiera que se creara una cuenta leía y
+  modificaba todo. La 017 lo cerró. Ahora toda política del panel exige
+  `es_personal_panel()`, o sea, estar en `personal_panel`. Administrar al
+  personal exige `es_admin_panel()`.
+
+La 024 y la 025 hicieron lo mismo con las funciones, que PostgREST publica como
+RPC y que nacen ejecutables por cualquiera.
+
+Para auditar en cualquier momento, en el editor SQL:
 
 ```sql
-select * from public.v_auditoria_rls where rls_activo = false or 'anon' = any(roles_con_acceso);
+select * from public.v_auditoria_rls       where alerta is not null;
+select * from public.v_auditoria_funciones where alerta is not null;
 ```
 
-Debe devolver cero filas. **Toda tabla nueva se crea con RLS activo.**
+En la primera, la única alerta aceptable es «sin politicas: nadie accede»:
+falla cerrada. Cualquier otra fila es un problema. **Toda tabla nueva se crea
+con RLS activo y políticas que piden `es_personal_panel()`. Toda función nueva,
+con su `revoke` explícito.**
 
 **Borrado de datos personales no pasa por el panel.** Las tablas con datos de
-vecinos permiten `select` y `update` a `authenticated`, pero no `delete`: son el
-respaldo documental de un reclamo municipal. Una supresión se hace con
-`service_role` y queda registrada.
+vecinos (`conversaciones`, `mensajes`, `sin_respuesta`, `tickets`,
+`program_requests`) le permiten `select` y `update` al personal habilitado,
+pero no `delete`: son el respaldo documental de un reclamo municipal. Una
+supresión se hace con `service_role` y queda registrada.
 
 **Idempotencia.** Postgres no tiene `CREATE TRIGGER IF NOT EXISTS`, así que cada
 trigger va precedido de su `drop trigger if exists`. Lo mismo con las
@@ -80,12 +141,21 @@ constraints de `005`. Verificado en tres pasadas consecutivas.
 
 - `roles_supabase.sql` — crea `anon`, `authenticated`, `service_role`, que un
   Postgres común no tiene y que las políticas de `007` necesitan
-- `000_stub_tablas_legado.sql` — réplica de `tickets` y `program_requests` para
-  poder validar la migración `005` que las altera
+- `000_stub_tablas_legado.sql` — filas de prueba en `tickets` y
+  `program_requests`, para que las migraciones que hacen `update` tengan algo
+  que tocar. Se aplica **después** de las migraciones: hasta diciembre de 2026
+  iba antes, y tapaba justo el hueco que encontró la 000
 - `010_pruebas_funcionales.sql` — verifica semillas sin duplicar, FTS sin
   acentos, stemming, ranking por `setweight`, tolerancia a errores de tipeo,
   toma atómica de la cola con dos workers, recuperación de trabajos colgados y
   el trigger contador de mensajes
+
+`validar.sh` aplica las migraciones tres veces seguidas, para probar que son
+idempotentes, y después corre las pruebas funcionales. Por último hace una
+**prueba de actualización**: aplica el esquema de la última versión commiteada
+y encima el actual, que es lo que hace quien pega el SQL en Supabase. Así se
+detectó un `create or replace function` con otra firma, que no reemplaza la
+función: crea una segunda con el mismo nombre.
 
 Para correrlas en la VPS:
 

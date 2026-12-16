@@ -339,7 +339,7 @@ que crea cada tabla. Cómo se aplican y se prueban está en
 | **Conocimiento** | `documentos` | Los documentos subidos y su estado de indexado | panel | 002 |
 | | `fragmentos` | El texto de cada documento, partido para buscar | worker | 002 |
 | | `faqs` | Preguntas y respuestas escritas por el área | panel | 002 |
-| | `respuestas_fijas` | Textos que se mandan tal cual, sin modelo | panel | 002 |
+| | `respuestas_fijas` | Textos que se mandan tal cual, sin modelo. Viajan con el catálogo | panel | 002 |
 | **Conversación** | `conversaciones` | Una fila por charla, con su canal y su estado | bot | 004 |
 | | `mensajes` | Cada mensaje, entrante o saliente, con su traza | bot | 004 |
 | | `sin_respuesta` | Preguntas que no se pudieron contestar, agrupadas | bot (el panel las resuelve) | 004 |
@@ -382,7 +382,7 @@ Claves de `configuracion` que conviene conocer:
 | **Mensaje canónico** | `MensajeEntrante` y `MensajeSaliente`: la forma única que conoce el dominio, sin rastros del canal |
 | **Orquestador** | `procesarMensaje`: decide qué se responde a cada mensaje |
 | **Puertos** | Las dependencias con efectos —base, Redis, modelos— que entran por parámetro al orquestador. En los tests son falsas |
-| **Catálogo** | Todo lo que el área edita desde el panel, cargado junto y cacheado 60 s |
+| **Catálogo** | Lo que el bot consulta en cada mensaje —configuración, textos, reglas, Puntos Verdes, zonas y respuestas fijas—, cargado junto y cacheado 60 s |
 | **Flujo / trámite** | Una conversación con pasos que termina en un pedido: retiro, reclamo o programa |
 | **Efecto** | Lo que un flujo pide hacer en el mundo, devuelto como dato: `crear_ticket`, `crear_solicitud_programa`, `guardar_media`, `crear_alerta_asesor`, `cerrar_conversacion` |
 | **Procedencia** | Canal, usuario y conversación de un efecto: de quién es el ticket |

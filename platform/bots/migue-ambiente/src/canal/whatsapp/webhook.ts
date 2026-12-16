@@ -8,9 +8,8 @@
  *
  * QUÉ HACE Y QUÉ NO. Esto es SOLO transporte: verifica que el pedido venga de
  * Meta, contesta, y le pasa el cuerpo a quien corresponda. No traduce mensajes
- * ni toca flujos; eso es el adaptador, que todavía no existe. Se separa así
- * porque el transporte se puede probar hoy, con `curl` y sin credenciales,
- * mientras el alta en Meta va por su carril.
+ * ni toca flujos; eso es el adaptador, en `adaptador.ts`. Se separa así porque
+ * el transporte se puede probar solo, con `curl` y sin credenciales.
  *
  * LAS TRES REGLAS QUE NO SE NEGOCIAN:
  *

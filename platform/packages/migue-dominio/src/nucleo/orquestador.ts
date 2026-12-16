@@ -3,8 +3,8 @@
  *
  * Es el bucle central y NO conoce ningún canal. Recibe un mensaje canónico y
  * devuelve mensajes canónicos; quien traduce a Telegram o a WhatsApp es el
- * adaptador. Esa frontera es lo que va a permitir sumar WhatsApp sin tocar
- * nada de acá.
+ * adaptador. Esa frontera es la que permitió sumar WhatsApp y el chat web como
+ * adaptadores, sin un orquestador por canal.
  *
  * Orden de resolución, y el orden es la política:
  *

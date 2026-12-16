@@ -69,7 +69,7 @@ async function main(): Promise<void> {
   log.info("Supabase responde");
 
   // El catálogo se precarga para que el primer vecino no pague la latencia de
-  // seis consultas.
+  // siete consultas.
   const catalogo = await obtenerCatalogo();
   log.info(
     {
