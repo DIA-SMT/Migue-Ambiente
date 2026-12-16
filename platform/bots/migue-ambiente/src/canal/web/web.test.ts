@@ -121,6 +121,27 @@ describe("el mensaje que llega del navegador", () => {
     assert.equal(leer({ id: "mensaje-1", foto: ajena }), null);
     assert.equal(esSuya(`${sesion.usuario}/../../documentos/x.jpg`, sesion.usuario), false);
   });
+
+  it("el botón 📍 llega como la ubicación de Telegram, con la precisión al final", () => {
+    const m = leer({ id: "mensaje-1", ubicacion: { lat: -26.8241, lon: -65.2226, precision: 18.4 } });
+    assert.deepEqual(m?.media, { tipo: "ubicacion", referencia: "-26.824100,-65.222600,18", mime: null, bytes: null });
+    assert.equal(m?.texto, null);
+    // Sin precisión también sirve.
+    assert.equal(leer({ id: "mensaje-1", ubicacion: { lat: -26.8, lon: -65.2 } })?.media?.referencia, "-26.800000,-65.200000");
+  });
+
+  it("una ubicación imposible o mal formada no es un mensaje", () => {
+    for (const ubicacion of [
+      { lat: 120, lon: -65 },
+      { lat: -26, lon: 200 },
+      { lat: "-26.8", lon: "-65.2" },
+      { lat: Number.NaN, lon: -65 },
+      "-26.8,-65.2",
+      null,
+    ]) {
+      assert.equal(leer({ id: "mensaje-1", ubicacion }), null, JSON.stringify(ubicacion));
+    }
+  });
 });
 
 describe("las fotos", () => {
@@ -202,7 +223,7 @@ describe("el canal web por HTTP", () => {
     const { datos } = await entrar();
     assert.equal(datos.nueva, true);
     assert.equal(datos.saludo.length, 2);
-    assert.equal(datos.saludo[1]!.opciones?.length, 6);
+    assert.equal(datos.saludo[1]!.opciones?.length, 7);
     assert.equal(atendidos.length, antes);
   });
 

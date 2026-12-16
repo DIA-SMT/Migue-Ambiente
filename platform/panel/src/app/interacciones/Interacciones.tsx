@@ -129,6 +129,7 @@ interface Hilo {
 const NOMBRE_DE_INTENCION: Readonly<Record<string, string>> = {
   retiro_no_habitual: "retiro",
   reclamo_recoleccion: "reclamo",
+  reclamo_basural: "basural",
   programa_educa: "EDUCÁ",
   programa_transforma: "TRANSFORMÁ",
   programa_separa: "SEPARÁ",
@@ -176,7 +177,13 @@ function consultasDe(mensajes: readonly MensajeDeLista[]): Consulta[] {
       // Un toque de botón llega sin texto. Decir «(sin texto)» sería mentir por
       // omisión: el vecino hizo algo, y lo que hizo fue tocar una opción.
       consulta:
-        texto !== "" ? texto : m.media_tipo !== null ? `envió ${m.media_tipo}` : "tocó una opción",
+        texto !== ""
+          ? texto
+          : m.media_tipo === "ubicacion"
+            ? "📍 envió su ubicación"
+            : m.media_tipo !== null
+              ? `envió ${m.media_tipo}`
+              : "tocó una opción",
       intencion: respuesta?.intencion ?? null,
       origen: respuesta?.origen_respuesta ?? null,
       sinRespuesta: respuesta === null,

@@ -1,10 +1,15 @@
 /**
  * Interpretación de direcciones escritas por el vecino.
  *
- * La spec descarta la ubicación por GPS a propósito —«para evitar errores de
- * precisión, el usuario debe escribirla»— así que esto tiene que aguantar cómo
- * escribe la gente de verdad: «Lavalle al 500», «Muñecas 200 entre Salta y
- * Corrientes», «25 de Mayo 300».
+ * Esto tiene que aguantar cómo escribe la gente de verdad: «Lavalle al 500»,
+ * «Muñecas 200 entre Salta y Corrientes», «25 de Mayo 300», «vivo en 9 de
+ * Julio y Matheu».
+ *
+ * La spec descartaba la ubicación por GPS —«para evitar errores de precisión,
+ * el usuario debe escribirla»— y el área la pidió de vuelta en diciembre de
+ * 2026: hay barrios donde las calles no tienen nombre ni altura, y lo que el
+ * equipo les pide en esos casos es la ubicación de Google Maps. Los pines y los
+ * enlaces se leen en `ubicacion.ts`; acá queda lo que se ESCRIBE.
  *
  * No valida contra un padrón de calles: no tenemos ese dato. Sólo verifica que
  * la dirección tenga la forma mínima que una cuadrilla necesita para salir —
@@ -72,7 +77,9 @@ function separarEntreCalles(texto: string): { principal: string; entre: string |
   // "e/" en "e " y destruye la marca. "entre" no lleva tilde, así que buscar
   // en el original no pierde nada y evita hacer aritmética de índices entre
   // dos cadenas de largo distinto.
-  const patron = /(?:^|[\s,;])(?:entre|e\/)\s*/i;
+  // Exige algo ANTES de la marca: «Entre Ríos 300» es una calle de Tucumán, y
+  // con `^` como alternativa se leía como «entre las calles Ríos 300».
+  const patron = /[\s,;](?:entre|e\/)\s*/i;
   const m = patron.exec(texto);
   if (m?.index === undefined) return { principal: texto, entre: null };
 
@@ -182,18 +189,90 @@ function separarReferencia(texto: string): { principal: string; referencia: stri
  */
 const NO_SABE = ["no se", "no lo se", "no tengo", "ni idea", "no me acuerdo", "desconozco"];
 
+/**
+ * Frases con las que el vecino dice que la dirección YA la dio.
+ *
+ * Lo vio el área probando: el vecino había pasado su dirección en el trámite
+ * anterior, el bot se la volvió a pedir, contestó «ya te la pase» y Migue le
+ * preguntó «Me falta la altura de ya te la pase». No es una calle: es una queja,
+ * y quien la contesta es `ubicacion.ts`.
+ */
+const YA_LA_DIO = [
+  "ya te la", "ya te lo", "ya la pase", "ya lo pase", "ya te dije", "ya te pase",
+  "te la pase", "te la di", "ya la di", "ya la mande", "te la mande", "ya te escribi",
+  "la misma", "la de antes", "la que te dije", "la que te pase", "ya lo dije", "ya la dije",
+];
+
+/** ¿El vecino dice que la dirección ya la había dado? */
+export function diceQueYaLaDio(texto: string): boolean {
+  const norm = normalizar(texto);
+  return norm !== "" && YA_LA_DIO.some((f) => contieneFrase(norm, f));
+}
+
+/** ¿El vecino dice que no sabe la dirección? */
+export function diceQueNoLaSabe(texto: string): boolean {
+  const norm = normalizar(texto);
+  return norm !== "" && NO_SABE.some((f) => contieneFrase(norm, f));
+}
+
+/** La frase como palabras enteras: «no se» no tiene que encontrarse en «no seas». */
+function contieneFrase(norm: string, frase: string): boolean {
+  return ` ${norm} `.includes(` ${frase} `);
+}
+
+/**
+ * Lo que la gente escribe ANTES de la dirección.
+ *
+ * «vivo en Lavalle 500» se leía como la calle «vivo en Lavalle», y el ticket
+ * quedaba con eso. Se quitan sólo al principio y de a una, hasta que no quede
+ * ninguna: «hola, mi dirección es Lavalle 500» pierde las dos.
+ */
+const PREAMBULO =
+  /^(?:(?:yo\s+)?vivo\s+en|estoy\s+en|queda\s+en|es\s+en|est[aá]\s+en|mi\s+(?:direcci[oó]n|domicilio|casa)\s+(?:es|queda\s+en|est[aá]\s+en)|la\s+direcci[oó]n\s+es|direcci[oó]n|domicilio|en)\s*:?\s+/i;
+
+/**
+ * Lo que queda antes de un «en» suelto, si son una a tres palabras sin
+ * números: «ivo en 9 de Julio y Matheu» —un «vivo» al que le faltó la v, que
+ * terminó en un ticket como la calle «ivo en 9 de Julio»—, «che vivo en Lavalle
+ * 500», «la basura está en Salta 300». Ninguna calle lleva «en» como palabra
+ * suelta («Entre Ríos» no la lleva), y con un número antes —«Lavalle 500 en el
+ * barrio Sur»— la dirección ya empezó y no se toca.
+ */
+const ANTES_DE_UN_EN = /^(?:[^\s\d]+\s+){1,3}?en\s+(?=\S)/i;
+
+/** Comillas, signos y guiones con los que arranca un texto pegado. */
+const BORDE_SUELTO_INICIO = /^[\s«»"“”'‘’¿¡\-–—•*]+/;
+const BORDE_SUELTO_FIN = /[\s«»"“”'‘’]+$/;
+
+export function sinPreambulo(texto: string): string {
+  let resto = texto.replace(BORDE_SUELTO_INICIO, "").replace(BORDE_SUELTO_FIN, "").trim();
+  for (let i = 0; i < 4; i++) {
+    let siguiente = resto.replace(PREAMBULO, "");
+    if (siguiente === resto) siguiente = resto.replace(ANTES_DE_UN_EN, "");
+    if (siguiente === resto) break;
+    resto = siguiente.trim();
+  }
+  return resto;
+}
+
+/** Los meses: «9 de Julio», «25 de Mayo», «24 de Septiembre» son calles. */
+const MESES = new Set([
+  "enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto",
+  "septiembre", "setiembre", "octubre", "noviembre", "diciembre",
+]);
+
 export function interpretarDireccion(texto: string): DireccionInterpretada {
   if (!texto || normalizar(texto) === "") {
     return { ...SIN_DATO, textoOriginal: texto };
   }
 
   const norm = normalizar(texto);
-  if (NO_SABE.some((f) => norm.includes(f))) {
+  if (NO_SABE.some((f) => norm.includes(f)) || diceQueYaLaDio(texto)) {
     return { ...SIN_DATO, textoOriginal: texto };
   }
 
-  const { principal: sinEntre, entre } = separarEntreCalles(texto);
-  const { principal, referencia } = separarReferencia(sinEntre);
+  const { principal: sinEntre, entre } = separarEntreCalles(sinPreambulo(texto));
+  const { principal, referencia: referenciaDeCorte } = separarReferencia(sinEntre);
 
   // «sin número» y «s/n» son respuestas válidas: hay terrenos sin altura.
   const normPrincipal = normalizar(principal);
@@ -211,19 +290,33 @@ export function interpretarDireccion(texto: string): DireccionInterpretada {
     // altura: se descarta y se sigue buscando hacia atrás.
     const siguiente = tokens[i + 1];
     if (siguiente !== undefined && SUSTANTIVOS_CONTADOS.has(normalizar(siguiente))) continue;
+    // Y seguido de «de» es parte del nombre: «9 de Julio», «25 de Mayo». Antes
+    // «9 de julio», escrito solo, se leía como altura 9 de una calle sin nombre
+    // y el bot preguntaba «Me falta el nombre de la calle» al vecino que
+    // acababa de dárselo.
+    if (siguiente !== undefined && normalizar(siguiente) === "de") continue;
     indiceNumero = i;
     break;
   }
 
   let numero: string | null = null;
   let tokensCalle: string[] = tokens;
+  let esquinaDeLaAltura: string | null = null;
 
   if (indiceNumero >= 0) {
     numero = tokens[indiceNumero]!;
     // Un sufijo suelto tipo «bis» o «A» que quedó como token aparte
-    const siguiente = tokens[indiceNumero + 1];
-    if (siguiente && /^(bis|[a-z])$/i.test(siguiente)) {
-      numero = `${numero} ${siguiente}`;
+    let resto = tokens.slice(indiceNumero + 1);
+    // «y» y «e» no: son el conector de una esquina («1400 y Matheu»).
+    if (resto[0] && /^(bis|[a-z])$/i.test(resto[0]) && !/^[ye]$/i.test(resto[0])) {
+      numero = `${numero} ${resto[0]}`;
+      resto = resto.slice(1);
+    }
+    // «9 de Julio 1400 y Matheu»: la esquina después de la altura se perdía, y
+    // es justo lo que ayuda a la cuadrilla a encontrar la casa.
+    const conector = resto[0] ? normalizar(resto[0]).replace(/\.$/, "") : "";
+    if (resto.length >= 2 && (conector === "y" || conector === "esq" || conector === "esquina")) {
+      esquinaDeLaAltura = `esquina ${resto.slice(1).join(" ").replace(/[,;.]$/, "")}`;
     }
     tokensCalle = tokens.slice(0, indiceNumero);
   } else if (sinNumeroExplicito) {
@@ -256,14 +349,112 @@ export function interpretarDireccion(texto: string): DireccionInterpretada {
     palabrasCalle.some((p) => !PREFIJOS_VIA.has(p) && p.length >= 3) &&
     !palabrasCalle.some((p) => NO_ES_CALLE.has(p));
 
+  const referencias = [esquinaDeLaAltura, referenciaDeCorte].filter(
+    (r): r is string => r !== null && r !== "",
+  );
+
   return {
     calle: calleUtil ? calle : null,
     numero,
     entreCalles: entre,
-    referencia,
+    referencia: referencias.length > 0 ? referencias.join(", ") : null,
     completa: calleUtil && numero !== null,
     textoOriginal: texto,
   };
+}
+
+// ---------------------------------------------------------------------------
+// Esquinas
+// ---------------------------------------------------------------------------
+
+export interface EsquinaInterpretada {
+  readonly calle1: string;
+  readonly calle2: string;
+  /** Lista para el ticket: «9 de Julio y Matheu». */
+  readonly texto: string;
+}
+
+/**
+ * Palabras que no aparecen en el nombre de una calle y sí en lo que el vecino
+ * cuenta. Se suman a `NO_ES_CALLE` sólo para las esquinas: la «y» parte
+ * cualquier frase en dos, y «tiran escombros y basura» no es un cruce.
+ */
+const NO_ES_CALLE_EN_ESQUINA = new Set([
+  "escombros", "escombro", "ramas", "poda", "muebles", "colchon", "colchones",
+  "tierra", "vereda", "terreno", "baldio", "canal", "tiran", "tira", "dejan",
+  "volcadero", "basural", "mugre", "olor", "ratas", "perros", "humo", "quema",
+  "plaza", "esquina", "casa", "aca", "ahi", "alli", "donde", "mi", "su",
+  "nombre", "altura", "numero", "sin", "calle", "maps", "google", "ubicacion",
+  "barrio", "villa", "zona", "cuadra", "frente", "lado", "atras", "cerca",
+  // Lo que se escribe en un pedido de EDUCÁ: «responsable Ana y Pedro» no es un
+  // cruce, ni «Escuela Normal y Colegio Nacional».
+  "responsable", "docente", "director", "directora", "profesor", "profesora",
+  "profe", "seno", "maestra", "maestro", "escuela", "colegio", "jardin",
+  "instituto", "grado", "curso", "taller", "charla", "chicos", "ninos",
+  // Verbos y nexos de una frase, no de un nombre: «ivo en 9 de Julio» no es
+  // una calle aunque el preámbulo no se haya podido quitar.
+  "en", "vivo", "vive", "estoy", "queda", "hay", "hace", "desde", "que", "es",
+]);
+
+/** El conector entre las dos calles de un cruce. */
+const CONECTOR_ESQUINA = /\s+(?:y|e|esq\.?|esquina(?:\s+con)?|casi(?:\s+esquina)?)\s+/i;
+
+/** Donde termina el nombre de la segunda calle y sigue la queja. */
+const FIN_DE_LA_SEGUNDA_CALLE =
+  /[,;.!?(]|\s(?=(?:hace|desde|porque|que|donde|hay|tiran|tira|dejan|para|con|cuando|y|e|no|ya|estan|esta)\s)/i;
+
+function esNombreDeCalle(texto: string): boolean {
+  const palabras = texto.split(/\s+/).filter(Boolean);
+  if (palabras.length === 0 || palabras.length > 5) return false;
+
+  const norm = palabras.map((p) => normalizar(p));
+  // Números sólo como en «9 de Julio»: un número seguido de «de» y un mes.
+  for (let i = 0; i < norm.length; i++) {
+    if (!/\d/.test(norm[i]!)) continue;
+    if (!(/^\d{1,2}$/.test(norm[i]!) && norm[i + 1] === "de" && MESES.has(norm[i + 2] ?? ""))) {
+      return false;
+    }
+  }
+  if (!norm.some((p) => p.length >= 3 && !PREFIJOS_VIA.has(p) && !/\d/.test(p))) return false;
+  if (norm.some((p) => NO_ES_CALLE.has(p) || NO_ES_CALLE_EN_ESQUINA.has(p))) return false;
+  return !NO_SABE.some((f) => contieneFrase(norm.join(" "), f));
+}
+
+/**
+ * Un cruce de calles: «9 de Julio y Matheu», «esquina Lavalle y Salta»,
+ * «Viamonte e Italia», «Mendoza esq. Laprida».
+ *
+ * Una esquina ES una dirección para una cuadrilla, y para un basural suele ser
+ * la única que hay: nadie sabe la altura de una esquina donde tiran basura. El
+ * bot la rechazaba por no tener número y el vecino se quedaba sin cómo decirlo.
+ *
+ * Devuelve null ante la duda. Las dos mitades tienen que parecer nombres de
+ * calle —cortas, sin el vocabulario del reclamo— para que «no pasó el camión y
+ * tengo la basura afuera» no se lea como un cruce.
+ */
+export function interpretarEsquina(texto: string): EsquinaInterpretada | null {
+  let resto = sinPreambulo(texto.trim())
+    .replace(/^(?:en\s+)?(?:la\s+)?esq(?:uina|\.)?\s+(?:de\s+)?/i, "")
+    .replace(/[.!?;:,]+$/, "")
+    .trim();
+  // «en la esquina de X y Y» deja el «X y Y»; un segundo preámbulo también.
+  resto = sinPreambulo(resto);
+
+  // El PRIMER conector separa las dos calles. Lo que sigue a la segunda puede
+  // ser el resto de la queja —«9 de Julio y Matheu hace 5 meses que tiran»— y
+  // se corta en la primera palabra que no puede ser parte de un nombre.
+  const conector = CONECTOR_ESQUINA.exec(resto);
+  if (conector === null || conector.index === 0) return null;
+
+  const a = resto.slice(0, conector.index).trim().replace(/[,;.]$/, "");
+  const cola = resto.slice(conector.index + conector[0].length);
+  const b = cola.split(FIN_DE_LA_SEGUNDA_CALLE)[0]!.trim().replace(/[,;.]$/, "");
+  if (!esNombreDeCalle(a) || !esNombreDeCalle(b)) return null;
+  if (normalizar(a) === normalizar(b)) return null;
+
+  // Se respeta el conector del vecino: «Viamonte e Italia», «Lavalle casi Salta».
+  const como = normalizar(conector[0]).startsWith("casi") ? "casi" : normalizar(conector[0]) === "e" ? "e" : "y";
+  return { calle1: a, calle2: b, texto: `${a} ${como} ${b}` };
 }
 
 /**
@@ -276,10 +467,10 @@ export function interpretarDireccion(texto: string): DireccionInterpretada {
 export function preguntaPorDireccion(d: DireccionInterpretada): string | null {
   if (d.completa) return null;
   if (d.calle === null && d.numero === null) {
-    return "Necesito la dirección exacta: calle y altura. Por ejemplo: Lavalle al 500.";
+    return "Necesito la dirección: calle y altura (por ejemplo, Lavalle al 500) o una esquina (9 de Julio y Matheu).";
   }
   if (d.calle !== null && d.numero === null) {
-    return `Me falta la altura de ${d.calle}. ¿A qué número queda?`;
+    return `Me falta la altura de ${d.calle}. ¿A qué número queda? Si no sabés, decime con qué calle hace esquina.`;
   }
   return "Me falta el nombre de la calle. ¿Cuál es?";
 }

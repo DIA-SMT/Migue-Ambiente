@@ -143,10 +143,12 @@ export function resolverOpcion(
  * cuando el vecino elige del menú ya dijo qué quiere, así que no hace falta
  * llamar al clasificador para adivinarlo.
  *
- * Son SEIS y no cuatro. La spec planteaba cuatro ramas con un submenú para los
+ * Son SIETE y no cuatro. La spec planteaba cuatro ramas con un submenú para los
  * programas, pero los tres programas son flujos distintos —EDUCÁ, TRANSFORMÁ y
  * SEPARÁ capturan datos distintos— así que un submenú sería un paso más para
- * llegar al mismo lugar. Seis opciones se leen de un vistazo.
+ * llegar al mismo lugar. La séptima, el basural, la pidió el área en diciembre
+ * de 2026. Siete opciones se siguen leyendo de un vistazo, y WhatsApp admite
+ * diez filas en una lista.
  *
  * Y hay un motivo más duro: la primera versión de este menú tenía una opción
  * «programas» que no correspondía a ningún flujo. Elegirla hacía que
@@ -170,6 +172,9 @@ export function resolverOpcion(
 export const OPCIONES_MENU: readonly OpcionElegible[] = [
   { id: "retiro_no_habitual", etiqueta: "Escombros, poda, muebles" },
   { id: "reclamo_recoleccion", etiqueta: "El camión no pasó" },
+  // Al lado del otro reclamo, que es con lo que se confundía. La pidió el área
+  // al probar el bot: «¿no estaría la opción de volcadero o basural?».
+  { id: "reclamo_basural", etiqueta: "Basural o volcadero" },
   { id: "programa_separa", etiqueta: "Reciclables y SEPARÁ" },
   { id: "programa_educa", etiqueta: "Talleres (EDUCÁ)" },
   { id: "programa_transforma", etiqueta: "Murales (TRANSFORMÁ)" },

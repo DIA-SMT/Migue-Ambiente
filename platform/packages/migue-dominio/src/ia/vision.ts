@@ -33,8 +33,11 @@ export interface ImagenParaEvaluar {
   readonly mime: string;
 }
 
+/** Los trámites que miran la foto. */
+export type FlujoConVision = "retiro_no_habitual" | "reclamo_recoleccion" | "reclamo_basural";
+
 export interface ContextoVision {
-  readonly flujo: "retiro_no_habitual" | "reclamo_recoleccion";
+  readonly flujo: FlujoConVision;
 }
 
 /**
@@ -58,7 +61,9 @@ export function instruccionesDeVision(contexto: ContextoVision): string {
   const tramite =
     contexto.flujo === "retiro_no_habitual"
       ? "una solicitud de retiro de residuos no habituales"
-      : "un reclamo por falta de recolección";
+      : contexto.flujo === "reclamo_basural"
+        ? "un aviso de basural o volcadero en la vía pública"
+        : "un reclamo por falta de recolección";
 
   return [
     "Sos el verificador de fotos del bot de la Secretaría de Ambiente de la",

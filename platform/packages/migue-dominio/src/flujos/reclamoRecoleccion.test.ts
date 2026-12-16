@@ -256,3 +256,104 @@ describe("lo que el vecino ya dijo no se pierde", () => {
     assert.ok(dijo([ultimo], "foto"), "pero la foto sigue faltando");
   });
 });
+
+// ---------------------------------------------------------------------------
+// Lo que reportó el área en diciembre de 2026
+// ---------------------------------------------------------------------------
+
+describe("si la foto muestra un volcadero", () => {
+  const VOLCADERO = {
+    veredicto: "valida",
+    categoria: "volcadero",
+    detalle: "escombros y residuos acumulados en la esquina",
+  } as const;
+  const conFoto = { texto: "9 de Julio y Matheu", imagen: "foto-v", veredicto: VOLCADERO };
+
+  it("pregunta qué quiere reportar, con lo que vio la foto", () => {
+    const s = simular(flujo, [conFoto]);
+    assert.equal(s.estado?.paso, "aclarar_foto");
+    assert.ok(dijo(s.dichos, "En la foto veo escombros y residuos acumulados en la esquina"));
+    assert.equal(efectoDe(s.efectos, "crear_ticket"), undefined, "todavía no registra nada");
+  });
+
+  it("«Basural o volcadero» pasa al otro trámite con el lugar y la foto", () => {
+    const s = simular(flujo, [conFoto, { seleccion: "es_basural" }]);
+    assert.equal(s.cambiarA?.flujo, "reclamo_basural");
+    const datos = s.cambiarA!.datos as { ubicacion?: { texto: string }; fotoReferencia?: string };
+    assert.equal(datos.ubicacion?.texto, "Esquina 9 de Julio y Matheu");
+    assert.equal(datos.fotoReferencia, "foto-v");
+    assert.equal(efectoDe(s.efectos, "crear_ticket"), undefined, "el reclamo de recolección no se registra");
+  });
+
+  it("escribirlo también vale: «pero es un volcadero, no viste la foto?»", () => {
+    const s = simular(flujo, [conFoto, { texto: "Pero es un volcadero, no viste la foto?" }]);
+    assert.equal(s.cambiarA?.flujo, "reclamo_basural");
+  });
+
+  it("«No pasó el camión» sigue como reclamo, sin volver a pedir la dirección", () => {
+    const s = simular(flujo, [conFoto, { seleccion: "no_paso_camion" }]);
+    assert.equal(s.cambiarA, undefined);
+    assert.equal(s.estado, null);
+    assert.equal(efectoDe(s.efectos, "crear_ticket")?.datos.direccion, "Esquina 9 de Julio y Matheu");
+  });
+
+  it("una foto de bolsas («basural») no pregunta: puede ser lo que dejó el camión", () => {
+    const s = simular(flujo, [
+      {
+        texto: "Lavalle 500",
+        imagen: "foto-b",
+        veredicto: { veredicto: "valida", categoria: "basural", detalle: "bolsas acumuladas" },
+      },
+    ]);
+    assert.equal(s.estado, null);
+    assert.equal(efectoDe(s.efectos, "crear_ticket")?.datos.tipo, "Falta de Recolección");
+  });
+
+  it("vaciar el texto desde el panel apaga la pregunta", () => {
+    const textos = new Map(catalogoPrueba().textos);
+    textos.set("reclamo_foto_parece_basural", "");
+    const s = simular(flujo, [conFoto], contextoPrueba(catalogoPrueba({ textos })));
+    assert.equal(s.estado, null);
+    assert.equal(efectoDe(s.efectos, "crear_ticket")?.datos.tipo, "Falta de Recolección");
+  });
+});
+
+describe("la esquina, la ubicación y el tiempo que el vecino ya dijo", () => {
+  it("«9 de Julio y Matheu» alcanza como dirección", () => {
+    const s = simular(flujo, [{ texto: "Vivo en 9 de Julio y Matheu" }]);
+    assert.equal(s.estado, null);
+    assert.equal(efectoDe(s.efectos, "crear_ticket")?.datos.direccion, "Esquina 9 de Julio y Matheu");
+  });
+
+  it("«hace 5 meses» no se pierde ni se da por faltante", () => {
+    // Pasa del límite de días que se cargan como número, pero el vecino SÍ lo
+    // dijo: decirle «quedó registrado sin desde cuándo» era decirle que no se
+    // lo leyó.
+    const s = simular(flujo, [{ texto: "Lavalle 500, hace 5 meses que no pasa" }]);
+    const aviso = s.dichos.at(-1)!;
+    assert.match(aviso, /^Quedó registrado sin/, "el aviso de lo que faltó");
+    assert.doesNotMatch(aviso, /desde cuándo/i, "no lista el tiempo como faltante");
+    assert.match(efectoDe(s.efectos, "crear_ticket")?.datos.notas ?? "", /hace 5 meses/);
+  });
+
+  it("toma el pin compartido", () => {
+    const s = simular(flujo, [{ ubicacion: "-26.8241,-65.2226" }]);
+    assert.equal(s.estado, null);
+    assert.match(efectoDe(s.efectos, "crear_ticket")!.datos.direccion, /google\.com\/maps\?q=-26\.824100,-65\.222600/);
+  });
+
+  it("si no se puede saber dónde, registra igual y avisa a una persona", () => {
+    const s = simular(flujo, [
+      { texto: "no tiene nombre mi calle" },
+      { texto: "no se" },
+      { texto: "no se" },
+      { texto: "no se" },
+      { texto: "no se" },
+    ]);
+    assert.equal(s.abandonadoPor, undefined, "no abandona");
+    assert.equal(s.estado, null);
+    assert.equal(efectoDe(s.efectos, "crear_ticket")?.datos.direccion, "");
+    assert.ok(efectoDe(s.efectos, "crear_alerta_asesor"));
+    assert.ok(dijo(s.dichos, "le avisé a una persona del equipo"));
+  });
+});

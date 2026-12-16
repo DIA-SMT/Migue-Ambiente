@@ -152,7 +152,7 @@ export function Charla({
                 ) : (
                   m.media_tipo && (
                     <div className="sub-fila" style={{ marginTop: 4 }}>
-                      adjuntó {m.media_tipo}
+                      {m.media_tipo === "ubicacion" ? "📍 mandó su ubicación" : `adjuntó ${m.media_tipo}`}
                     </div>
                   )
                 )}

@@ -15,7 +15,15 @@
  *    pero un bucle sin salida deja atrapado a quien no puede sacar la foto.
  */
 import { interpretarCantidad } from "../reglas/cantidad.ts";
-import { interpretarDireccion, formatearDireccion, preguntaPorDireccion } from "../reglas/direccion.ts";
+import { interpretarDireccion, formatearDireccion } from "../reglas/direccion.ts";
+import type { MemoriaUbicacion } from "../reglas/ubicacion.ts";
+import {
+  alertaSinUbicacion,
+  INTENTOS_DE_UBICACION,
+  mensajeSinSalida,
+  notaDeUbicacion,
+  resolverUbicacion,
+} from "./ubicacionEnFlujo.ts";
 import {
   detectarCategoria,
   limiteDe,
@@ -46,6 +54,8 @@ interface DatosRetiro extends DatosFlujo {
   readonly fotoDetalle?: string | null;
   /** Ya se le pidió otra foto una vez: la próxima se acepta y se marca. */
   readonly fotoObjetada?: boolean;
+  /** La mitad de una dirección, o que ya se le explicó cómo mandar el pin. */
+  readonly memoriaUbicacion?: MemoriaUbicacion;
 }
 
 function leer(datos: DatosFlujo): DatosRetiro {
@@ -64,7 +74,14 @@ const OPCIONES_CATEGORIA = [
 // ---------------------------------------------------------------------------
 
 /** El ticket del pedido, con todo lo que se juntó. */
-function cerrarRetiro(ctx: ContextoFlujo, d: DatosRetiro, direccion: string): Transicion {
+function cerrarRetiro(
+  ctx: ContextoFlujo,
+  d: DatosRetiro,
+  direccion: string,
+  /** Cómo nombrar el lugar frente al vecino; por defecto, la dirección. */
+  legible: string = direccion,
+  nota: string | null = null,
+): Transicion {
   const sla = configSla(ctx.catalogo);
   const vencimiento = calcularVencimiento(ctx.ahora, sla);
 
@@ -72,7 +89,7 @@ function cerrarRetiro(ctx: ContextoFlujo, d: DatosRetiro, direccion: string): Tr
     plazo: describirPlazo(sla),
     vencimiento: formatearFechaLocal(vencimiento),
     empresa: leerConfig(ctx.catalogo, "empresa_recoleccion", "la empresa"),
-    direccion,
+    direccion: legible,
   });
 
   return {
@@ -98,6 +115,7 @@ function cerrarRetiro(ctx: ContextoFlujo, d: DatosRetiro, direccion: string): Tr
           fotoVeredicto: d.fotoVeredicto ?? (d.fotoReferencia ? "no_evaluada" : null),
           fotoCategoria: d.fotoCategoria ?? null,
           fotoDetalle: d.fotoDetalle ?? null,
+          notas: nota,
         },
       },
       // La descarga se encola DESPUÉS del ticket y en el mismo array a
@@ -338,17 +356,37 @@ export const flujoRetiroNoHabitual: DefinicionFlujo = {
     direccion: {
       abrir: (ctx) => [decir(leerTexto(ctx.catalogo, "retiro_pedir_direccion"), "texto")],
 
-      procesar: (ctx, datos, entrante): Transicion => {
-        const direccion = interpretarDireccion(textoEfectivo(entrante));
+      maxIntentos: INTENTOS_DE_UBICACION,
 
-        if (!direccion.completa) {
-          return {
-            tipo: "repetir",
-            mensaje: decir(preguntaPorDireccion(direccion) ?? "Necesito la dirección exacta.", "texto"),
-          };
+      procesar: (ctx, datos, entrante): Transicion => {
+        const d = leer(datos);
+        const paso = resolverUbicacion(ctx, d.memoriaUbicacion, entrante);
+
+        if (paso.tipo === "falta") {
+          return { tipo: "repetir", datos: { memoriaUbicacion: paso.memoria }, mensaje: paso.mensaje };
         }
 
-        return cerrarRetiro(ctx, leer(datos), formatearDireccion(direccion));
+        if (paso.tipo === "sin_salida") {
+          // Se registra igual —la foto y la cantidad ya están— y una persona lo
+          // contacta para saber dónde. Sin la confirmación: no hay a dónde
+          // prometerle que vaya el camión.
+          const cierre = cerrarRetiro(ctx, d, "", "", notaDeUbicacion(null));
+          return cierre.tipo === "terminar"
+            ? {
+                ...cierre,
+                mensajes: [mensajeSinSalida(ctx)],
+                efectos: [...(cierre.efectos ?? []), alertaSinUbicacion(entrante, paso.memoria, "retiro no habitual")],
+              }
+            : cierre;
+        }
+
+        return cerrarRetiro(
+          ctx,
+          d,
+          paso.ubicacion.texto,
+          paso.ubicacion.legible,
+          notaDeUbicacion(paso.ubicacion),
+        );
       },
     },
   },

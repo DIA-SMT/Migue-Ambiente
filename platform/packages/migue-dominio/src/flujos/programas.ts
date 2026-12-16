@@ -25,15 +25,19 @@
  * recibe los días y horarios antes de que se le pregunte nada.
  */
 import { palabraANumero } from "../reglas/cantidad.ts";
-import {
-  formatearDireccion,
-  buscarDireccion,
-  preguntaPorDireccion,
-} from "../reglas/direccion.ts";
+import type { MemoriaUbicacion, Ubicacion } from "../reglas/ubicacion.ts";
 import { leerTexto, tieneTexto } from "../datos/catalogo.ts";
+import {
+  alertaSinUbicacion,
+  INTENTOS_DE_UBICACION,
+  mensajeSinSalida,
+  notaDeUbicacion,
+  resolverUbicacion,
+} from "./ubicacionEnFlujo.ts";
 import { normalizar, recortar } from "../texto.ts";
 import { decir, preguntar, textoEfectivo } from "../mensajeria.ts";
 import type {
+  ContextoFlujo,
   DatosFlujo,
   DatosSolicitudPrograma,
   DefinicionFlujo,
@@ -41,6 +45,50 @@ import type {
   Efecto,
   Transicion,
 } from "./tipos.ts";
+import type { MensajeEntrante } from "../mensajeria.ts";
+
+/** Lo que los pasos de datos de un programa guardan entre turnos. */
+interface DatosDeSolicitud {
+  readonly texto?: string;
+  readonly fotoReferencia?: string | null;
+  readonly memoriaUbicacion?: MemoriaUbicacion;
+}
+
+/**
+ * Dónde es, para una solicitud de programa. Tres salidas: la ubicación, la
+ * repregunta, o —si el vecino dijo varias veces que no puede— registrar igual
+ * con una alerta para que lo contacte una persona.
+ */
+function ubicacionDeSolicitud(
+  ctx: ContextoFlujo,
+  previo: DatosDeSolicitud,
+  entrante: MensajeEntrante,
+  acumulado: string,
+  fotoReferencia: string | null,
+):
+  | { readonly tipo: "ubicada"; readonly ubicacion: Ubicacion }
+  | { readonly tipo: "transicion"; readonly transicion: Transicion }
+  | { readonly tipo: "sin_salida"; readonly memoria: MemoriaUbicacion } {
+  const paso = resolverUbicacion(ctx, previo.memoriaUbicacion, entrante, {
+    fotoRecibida: entrante.media?.tipo === "imagen",
+  });
+  if (paso.tipo === "ubicada") return { tipo: "ubicada", ubicacion: paso.ubicacion };
+  if (paso.tipo === "sin_salida") return { tipo: "sin_salida", memoria: paso.memoria };
+  return {
+    tipo: "transicion",
+    transicion: {
+      tipo: "repetir",
+      datos: { texto: acumulado, fotoReferencia, memoriaUbicacion: paso.memoria },
+      mensaje: paso.mensaje,
+    },
+  };
+}
+
+/** La información adicional, con la advertencia de ubicación delante. */
+function conNotaDeUbicacion(info: string, ubicacion: Pick<Ubicacion, "aproximada"> | null): string {
+  const nota = notaDeUbicacion(ubicacion);
+  return nota === null ? info : `${nota} | ${info}`;
+}
 
 // ---------------------------------------------------------------------------
 // Extracción de datos del texto libre
@@ -184,10 +232,10 @@ function pasoDeSolicitud(opciones: {
 }): DefinicionPaso {
   return {
     abrir: (ctx) => [decir(leerTexto(ctx.catalogo, opciones.claveTextoApertura), "texto")],
-    maxIntentos: 3,
-    procesar: (_ctx, datos, entrante): Transicion => {
+    maxIntentos: INTENTOS_DE_UBICACION,
+    procesar: (ctx, datos, entrante): Transicion => {
       const texto = textoEfectivo(entrante);
-      const previo = datos as { texto?: string; fotoReferencia?: string | null };
+      const previo = datos as DatosDeSolicitud;
 
       const foto = entrante.media?.tipo === "imagen" ? entrante.media.referencia : null;
       const fotoReferencia = foto ?? previo.fotoReferencia ?? null;
@@ -195,31 +243,34 @@ function pasoDeSolicitud(opciones: {
       // Se acumula el texto de todos los turnos: el vecino puede dar la
       // institución en un mensaje y la dirección en el siguiente.
       const acumulado = [previo.texto, texto].filter(Boolean).join(" · ");
-      const direccion = buscarDireccion(texto);
 
-      if (!direccion.completa) {
-        const pregunta =
-          texto === "" && foto !== null
-            ? "Recibí la foto. Ahora necesito la dirección exacta: calle y altura."
-            : (preguntaPorDireccion(direccion) ?? "Necesito la dirección exacta.");
-        return {
-          tipo: "repetir",
-          datos: { texto: acumulado, fotoReferencia },
-          mensaje: decir(pregunta, "texto"),
-        };
-      }
+      // La dirección se busca en el TURNO, no en lo acumulado —con todo junto
+      // vuelven a aparecer los números de alumnos y teléfonos—, pero la mitad
+      // que quedó del turno anterior se recuerda: «1400» y después «9 de julio»
+      // es una dirección. Antes cada mitad se leía sola y al tercer intento el
+      // bot dejaba el pedido sin registrar.
+      const donde = ubicacionDeSolicitud(ctx, previo, entrante, acumulado, fotoReferencia);
+      if (donde.tipo === "transicion") return donde.transicion;
+      const ubicacion = donde.tipo === "ubicada" ? donde.ubicacion : null;
 
       const efectos: Efecto[] = [
         solicitud(opciones.programa, {
-          direccion: formatearDireccion(direccion),
+          direccion: ubicacion?.texto ?? "",
           institucion: extraerInstitucion(acumulado),
           responsable: extraerResponsable(acumulado),
           cantidadAlumnos: extraerAlumnos(acumulado),
           telefonoContacto: extraerTelefono(acumulado),
-          informacionAdicional: recortar(acumulado, 1000),
+          informacionAdicional: conNotaDeUbicacion(recortar(acumulado, 900), ubicacion),
           fotoReferencia,
         }),
       ];
+      if (donde.tipo === "sin_salida") {
+        efectos.push(alertaSinUbicacion(entrante, donde.memoria, `programa ${opciones.programa.toUpperCase()}`));
+        if (fotoReferencia !== null) {
+          efectos.push({ tipo: "guardar_media", referencia: fotoReferencia, proposito: `programa_${opciones.programa}` });
+        }
+        return { tipo: "terminar", mensajes: [mensajeSinSalida(ctx)], efectos };
+      }
       if (fotoReferencia !== null) {
         efectos.push({
           tipo: "guardar_media",
@@ -362,42 +413,43 @@ export const flujoProgramaSepara: DefinicionFlujo = {
           "texto",
         ),
       ],
-      maxIntentos: 3,
+      maxIntentos: INTENTOS_DE_UBICACION,
 
-      procesar: (_ctx, datos, entrante): Transicion => {
+      procesar: (ctx, datos, entrante): Transicion => {
         const texto = textoEfectivo(entrante);
-        const previo = datos as { texto?: string; fotoReferencia?: string | null };
+        const previo = datos as DatosDeSolicitud;
 
         const foto = entrante.media?.tipo === "imagen" ? entrante.media.referencia : null;
         const fotoReferencia = foto ?? previo.fotoReferencia ?? null;
         const acumulado = [previo.texto, texto].filter(Boolean).join(" · ");
 
-        const direccion = buscarDireccion(texto);
-        if (!direccion.completa) {
-          return {
-            tipo: "repetir",
-            datos: { texto: acumulado, fotoReferencia },
-            mensaje: decir(
-              preguntaPorDireccion(direccion) ??
-                "Me falta la dirección exacta: calle y altura.",
-              "texto",
-            ),
-          };
-        }
+        const donde = ubicacionDeSolicitud(ctx, previo, entrante, acumulado, fotoReferencia);
+        if (donde.tipo === "transicion") return donde.transicion;
+        const ubicacion = donde.tipo === "ubicada" ? donde.ubicacion : null;
 
         const efectos: Efecto[] = [
           solicitud("separa", {
-            direccion: formatearDireccion(direccion),
+            direccion: ubicacion?.texto ?? "",
             telefonoContacto: extraerTelefono(acumulado),
-            informacionAdicional: [
-              extraerFranja(acumulado) ? `Franja: ${extraerFranja(acumulado)}` : null,
-              recortar(acumulado, 900),
-            ]
-              .filter(Boolean)
-              .join(" | "),
+            informacionAdicional: conNotaDeUbicacion(
+              [
+                extraerFranja(acumulado) ? `Franja: ${extraerFranja(acumulado)}` : null,
+                recortar(acumulado, 800),
+              ]
+                .filter(Boolean)
+                .join(" | "),
+              ubicacion,
+            ),
             fotoReferencia,
           }),
         ];
+        if (donde.tipo === "sin_salida") {
+          efectos.push(alertaSinUbicacion(entrante, donde.memoria, "programa SEPARÁ"));
+          if (fotoReferencia !== null) {
+            efectos.push({ tipo: "guardar_media", referencia: fotoReferencia, proposito: "programa_separa" });
+          }
+          return { tipo: "terminar", mensajes: [mensajeSinSalida(ctx)], efectos };
+        }
         if (fotoReferencia !== null) {
           efectos.push({
             tipo: "guardar_media",

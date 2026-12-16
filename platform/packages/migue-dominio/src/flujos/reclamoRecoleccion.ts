@@ -20,27 +20,50 @@
  * interrogar sin poder usar la respuesta.
  */
 import { palabraANumero } from "../reglas/cantidad.ts";
-import {
-  buscarDireccion,
-  formatearDireccion,
-  preguntaPorDireccion,
-} from "../reglas/direccion.ts";
+import type { MemoriaUbicacion } from "../reglas/ubicacion.ts";
 import { calcularVencimiento, describirPlazo, formatearFechaLocal } from "../reglas/sla.ts";
 import { configSla, leerConfig, leerTexto, tieneTexto } from "../datos/catalogo.ts";
-import { enumerar, interpolar, normalizar } from "../texto.ts";
-import { decir, textoEfectivo } from "../mensajeria.ts";
+import { enumerar, interpolar, normalizar, sinPuntoFinal } from "../texto.ts";
+import { decir, preguntar, textoEfectivo } from "../mensajeria.ts";
+import {
+  alertaSinUbicacion,
+  INTENTOS_DE_UBICACION,
+  mensajeSinSalida,
+  notaDeUbicacion,
+  resolverUbicacion,
+} from "./ubicacionEnFlujo.ts";
 import type {
   ContextoFlujo,
   DatosFlujo,
   DefinicionFlujo,
+  DefinicionPaso,
   Efecto,
   Transicion,
 } from "./tipos.ts";
-import type { CategoriaFoto, EstadoVeredicto, MensajeSaliente } from "../mensajeria.ts";
+import type {
+  CategoriaFoto,
+  EstadoVeredicto,
+  MensajeEntrante,
+  MensajeSaliente,
+} from "../mensajeria.ts";
 
 interface DatosReclamo extends DatosFlujo {
+  /** Lo que va al campo dirección del ticket. */
   readonly direccion?: string;
+  /** Cómo nombrarla en la confirmación: «la ubicación que me mandaste». */
+  readonly direccionLegible?: string;
+  readonly direccionAproximada?: boolean;
+  /** La mitad de una dirección, o que ya se le explicó cómo mandar el pin. */
+  readonly memoriaUbicacion?: MemoriaUbicacion;
   readonly diasSinServicio?: number | null;
+  /**
+   * Lo que dijo del tiempo cuando no entra en un reclamo del servicio diario:
+   * «5 meses». No va a `days_without_service` —falsearía las métricas— pero
+   * SÍ lo dijo, y el aviso no puede contestarle que quedó registrado sin eso.
+   */
+  readonly tiempoDicho?: string | null;
+  /** Ya se le preguntó si la foto del volcadero era un basural. */
+  readonly fotoAclarada?: boolean;
   readonly fotoReferencia?: string | null;
   /**
    * Lo que la visión dijo de la foto. Acá NUNCA se repregunta —la foto es
@@ -60,11 +83,12 @@ interface DatosReclamo extends DatosFlujo {
  * frase. «Lavalle 500, hace 3 días» tiene dos números y sólo uno es la
  * respuesta.
  */
-function interpretarDias(texto: string): number | null {
+export function interpretarDias(texto: string): { dias: number | null; dicho: string | null } {
   // El número tiene que estar PEGADO a la palabra de tiempo. Es lo que evita
   // que «Muñecas 200, hace una semana» lea el 200 de la dirección como
   // cantidad de días.
-  const patron = /([\wáéíóúñ]+)\s+(dias?|días?|semanas?|meses?|mes)\b/giu;
+  const patron = /([\wáéíóúñ]+)\s+(dias?|días?|semanas?|meses?|mes|años?|anos?)\b/giu;
+  let dicho: string | null = null;
 
   for (const m of texto.matchAll(patron)) {
     const cantidad = palabraANumero(m[1]!);
@@ -75,13 +99,16 @@ function interpretarDias(texto: string): number | null {
       ? cantidad * 7
       : unidad.startsWith("mes")
         ? cantidad * 30
-        : cantidad;
+        : unidad.startsWith("an")
+          ? cantidad * 365
+          : cantidad;
 
     // Un reclamo de más de 60 días no es una falla del servicio diario:
     // es otro problema y no debería registrarse como éste.
-    if (dias >= 1 && dias <= 60) return Math.round(dias);
+    if (dias >= 1 && dias <= 60) return { dias: Math.round(dias), dicho: m[0] };
+    dicho ??= m[0];
   }
-  return null;
+  return { dias: null, dicho };
 }
 
 /**
@@ -109,7 +136,10 @@ function avisoDeLoQueFalta(ctx: ContextoFlujo, datos: DatosReclamo): string | nu
   if ((datos.fotoReferencia ?? null) === null) {
     faltantes.push(leerTexto(ctx.catalogo, "dato_foto_reclamo"));
   }
-  if ((datos.diasSinServicio ?? null) === null) {
+  // «Desde hace 5 meses» SÍ es un dato aunque no entre en la columna: el área
+  // lo vio probando, el vecino lo había dicho y el bot le contestó «Quedó
+  // registrado sin desde cuándo no pasa el camión».
+  if ((datos.diasSinServicio ?? null) === null && (datos.tiempoDicho ?? null) === null) {
     faltantes.push(leerTexto(ctx.catalogo, "dato_dias"));
   }
   if (faltantes.length === 0) return null;
@@ -119,123 +149,281 @@ function avisoDeLoQueFalta(ctx: ContextoFlujo, datos: DatosReclamo): string | nu
   });
 }
 
+/** Las dos respuestas a «¿es un basural o no pasó el camión?». */
+/**
+ * La pregunta de la foto de volcadero. `reclamo_foto_parece_basural` es
+ * OPCIONAL: vaciarlo desde el panel apaga la pregunta. Si todavía no está en
+ * la base (la 043 llega después que el código), se usa este respaldo.
+ */
+const FOTO_PARECE_BASURAL =
+  "En la foto veo {detalle}. Eso parece un basural o volcadero, y no la basura de tu casa sin retirar. ¿Qué querés reportar?";
+
+function preguntaPorLaFoto(ctx: ContextoFlujo): string | null {
+  const clave = "reclamo_foto_parece_basural";
+  if (tieneTexto(ctx.catalogo, clave)) return leerTexto(ctx.catalogo, clave);
+  return ctx.catalogo.textos.has(clave) ? null : FOTO_PARECE_BASURAL;
+}
+
+const OPCIONES_ACLARAR = [
+  { id: "es_basural", etiqueta: "Basural o volcadero" },
+  { id: "no_paso_camion", etiqueta: "No pasó el camión" },
+] as const;
+
+/** ¿Contestó que es un basural, con el botón o con sus palabras? */
+function diceQueEsBasural(entrante: MensajeEntrante): boolean {
+  if (entrante.seleccion === "es_basural") return true;
+  if (entrante.seleccion != null) return false;
+  const norm = normalizar(entrante.texto ?? "");
+  return /\b(basural|volcadero|microbasural|tiran|tira|tiraron|vuelcan|basurero)\b/.test(norm);
+}
+
+/**
+ * Todo lo que el reclamo aprende de un turno, y qué hace con eso.
+ *
+ * Es el procesador de los dos pasos que esperan datos —el diagnóstico y el
+ * pedido de ubicación— porque los dos aceptan exactamente lo mismo: foto,
+ * días y dónde es, en cualquier orden y en cualquier turno.
+ */
+function procesarReclamo(ctx: ContextoFlujo, datos: DatosFlujo, entrante: MensajeEntrante): Transicion {
+  const texto = textoEfectivo(entrante);
+  const previo = datos as DatosReclamo;
+
+  // La foto llega cuando llega: se guarda sin bloquear el avance.
+  const foto = entrante.media?.tipo === "imagen" ? entrante.media.referencia : null;
+  const fotoReferencia = foto ?? previo.fotoReferencia ?? null;
+
+  // El veredicto acompaña a la foto del turno; si la foto vino antes, se
+  // conserva el de aquel turno. Sin foto no hay veredicto que guardar.
+  const v = foto !== null ? (entrante.media!.veredicto ?? null) : null;
+  const fotoVeredicto =
+    foto !== null ? (v?.veredicto ?? "no_evaluada") : (previo.fotoVeredicto ?? null);
+  const fotoCategoria = foto !== null ? (v?.categoria ?? null) : (previo.fotoCategoria ?? null);
+  const fotoDetalle = foto !== null ? (v?.detalle ?? null) : (previo.fotoDetalle ?? null);
+
+  // Los días se interpretan SIEMPRE, aunque todavía no se pueda avanzar.
+  // Antes se leían recién en la rama del cierre, así que decirlos en un
+  // turno y la dirección en el siguiente los perdía: el campo estaba
+  // declarado, se usaba al armar el ticket, y no se escribía nunca.
+  const tiempo = interpretarDias(texto);
+  const diasSinServicio = tiempo.dias ?? previo.diasSinServicio ?? null;
+  const tiempoDicho = tiempo.dias === null ? (tiempo.dicho ?? previo.tiempoDicho ?? null) : null;
+
+  // Dónde es. Se acepta todo lo que alcanza para una cuadrilla —calle y
+  // altura, una esquina, el pin, un enlace de Google Maps— y lo que el vecino
+  // ya dijo en un turno anterior no se vuelve a pedir.
+  const yaUbicada = previo.direccion !== undefined && previo.direccion !== "";
+  const paso = yaUbicada
+    ? null
+    : resolverUbicacion(ctx, previo.memoriaUbicacion, entrante, { fotoRecibida: foto !== null });
+  const ubicada = paso?.tipo === "ubicada" ? paso.ubicacion : null;
+  const lugar =
+    yaUbicada
+      ? {
+          texto: previo.direccion!,
+          legible: previo.direccionLegible ?? previo.direccion!,
+          aproximada: previo.direccionAproximada ?? false,
+        }
+      : ubicada;
+
+  const aprendido = {
+    fotoReferencia,
+    diasSinServicio,
+    tiempoDicho,
+    fotoVeredicto,
+    fotoCategoria,
+    fotoDetalle,
+    ...(paso !== null ? { memoriaUbicacion: paso.memoria } : {}),
+    ...(lugar !== null
+      ? { direccion: lugar.texto, direccionLegible: lugar.legible, direccionAproximada: lugar.aproximada }
+      : {}),
+  };
+
+  // ¿La foto muestra un volcadero? Escombros o material tirado en un espacio
+  // abierto no es «el camión no pasó»: es otro trámite, y lo atiende otro
+  // equipo. Se pregunta UNA vez —la visión puede equivocarse y el vecino sabe
+  // qué fotografió— y sólo con «volcadero»: un «basural» de bolsas puede ser
+  // justamente lo que dejó un camión que no pasó.
+  if (
+    foto !== null &&
+    previo.fotoAclarada !== true &&
+    v?.veredicto === "valida" &&
+    v.categoria === "volcadero" &&
+    preguntaPorLaFoto(ctx) !== null
+  ) {
+    return { tipo: "avanzar", a: "aclarar_foto", datos: { ...aprendido, fotoAclarada: true } };
+  }
+
+  if (lugar === null) {
+    if (paso?.tipo === "sin_salida") {
+      return cerrarReclamo(ctx, { ...previo, ...aprendido }, null, entrante);
+    }
+    return {
+      tipo: "repetir",
+      // Se conserva TODO lo aprendido, no sólo la foto: si el vecino la
+      // mandó primero y la dirección después, no hay que volver a pedirle
+      // nada de lo que ya dijo.
+      datos: aprendido,
+      mensaje: paso?.tipo === "falta" ? paso.mensaje : decir("Necesito saber dónde es.", "texto"),
+    };
+  }
+
+  return cerrarReclamo(ctx, { ...previo, ...aprendido }, lugar, entrante);
+}
+
+/** El ticket, la confirmación y el aviso de lo que faltó. */
+function cerrarReclamo(
+  ctx: ContextoFlujo,
+  d: DatosReclamo,
+  lugar: { readonly texto: string; readonly legible: string; readonly aproximada: boolean } | null,
+  entrante: MensajeEntrante,
+): Transicion {
+  const sla = configSla(ctx.catalogo);
+  const vencimiento = calcularVencimiento(ctx.ahora, sla);
+  const fotoReferencia = d.fotoReferencia ?? null;
+  const diasSinServicio = d.diasSinServicio ?? null;
+
+  const notas = [
+    notaDeUbicacion(lugar),
+    d.tiempoDicho ? `El vecino dice que no pasa desde hace ${d.tiempoDicho}.` : null,
+  ].filter((n): n is string => n !== null);
+
+  const efectos: Efecto[] = [
+    {
+      tipo: "crear_ticket",
+      datos: {
+        tipo: "Falta de Recolección",
+        direccion: lugar?.texto ?? "",
+        tipoResiduo: null,
+        cantidadValor: null,
+        cantidadUnidad: null,
+        excedeLimite: false,
+        retiroParcial: false,
+        fotoReferencia,
+        diasSinServicio,
+        vencimiento,
+        derivadoA: null,
+        fotoVeredicto: d.fotoVeredicto ?? null,
+        fotoCategoria: d.fotoCategoria ?? null,
+        fotoDetalle: d.fotoDetalle ?? null,
+        notas: notas.length > 0 ? notas.join(" ") : null,
+      },
+    },
+  ];
+  if (fotoReferencia !== null) {
+    efectos.push({
+      tipo: "guardar_media",
+      referencia: fotoReferencia,
+      proposito: "reclamo_recoleccion",
+    });
+  }
+
+  // Sin ubicación no hay GPS que cruzar ni plazo que prometer: se registra,
+  // se avisa a una persona y se le dice eso al vecino, sin la confirmación.
+  if (lugar === null) {
+    efectos.push(alertaSinUbicacion(entrante, d.memoriaUbicacion ?? {}, "reclamo porque no pasó el camión"));
+    return { tipo: "terminar", mensajes: [mensajeSinSalida(ctx)], efectos };
+  }
+
+  const confirmacion = interpolar(leerTexto(ctx.catalogo, "reclamo_confirmacion"), {
+    plazo: describirPlazo(sla),
+    vencimiento: formatearFechaLocal(vencimiento),
+    empresa: leerConfig(ctx.catalogo, "empresa_recoleccion", "la empresa"),
+    direccion: lugar.legible,
+  });
+
+  // El aviso va como mensaje APARTE de la confirmación: la confirmación se
+  // tiene que poder reenviar o guardar sin arrastrar nada más.
+  const aviso = avisoDeLoQueFalta(ctx, d);
+
+  return {
+    tipo: "terminar",
+    mensajes:
+      aviso === null
+        ? [decir(confirmacion, "nada")]
+        : [decir(confirmacion, "nada"), decir(aviso, "nada")],
+    efectos,
+  };
+}
+
+/** Los dos pasos que esperan datos comparten procesador y techo. */
+const pasoDeDatos = (abrir?: DefinicionPaso["abrir"]): DefinicionPaso => ({
+  ...(abrir ? { abrir } : {}),
+  maxIntentos: INTENTOS_DE_UBICACION,
+  procesar: procesarReclamo,
+});
+
 export const flujoReclamoRecoleccion: DefinicionFlujo = {
   nombre: "reclamo_recoleccion",
   pasoInicial: "diagnostico",
 
   pasos: {
-    diagnostico: {
-      abrir: (ctx) => {
-        const mensajes: MensajeSaliente[] = [
-          decir(leerTexto(ctx.catalogo, "reclamo_diagnostico"), "texto"),
+    diagnostico: pasoDeDatos((ctx) => {
+      const mensajes: MensajeSaliente[] = [
+        decir(leerTexto(ctx.catalogo, "reclamo_diagnostico"), "texto"),
+      ];
+      // El enlace al mapa de recorridos es opcional: Ambiente todavía no nos
+      // pasó la URL. Si algún día la cargan en el panel, aparece sola.
+      if (tieneTexto(ctx.catalogo, "reclamo_info_turnos")) {
+        mensajes.push(decir(leerTexto(ctx.catalogo, "reclamo_info_turnos"), "texto"));
+      }
+      return mensajes;
+    }),
+
+    // Mismo procesador que el diagnóstico, sin apertura: se llega acá desde la
+    // aclaración de la foto, que ya trae su propia repregunta.
+    ubicacion: pasoDeDatos(),
+
+    aclarar_foto: {
+      abrir: (ctx, datos) => {
+        const d = datos as DatosReclamo;
+        const detalle = sinPuntoFinal(d.fotoDetalle) ?? "escombros o basura tirada en un espacio abierto";
+        return [
+          preguntar(
+            interpolar(preguntaPorLaFoto(ctx) ?? FOTO_PARECE_BASURAL, { detalle }),
+            OPCIONES_ACLARAR,
+          ),
         ];
-        // El enlace al mapa de recorridos es opcional: Ambiente todavía no nos
-        // pasó la URL. Si algún día la cargan en el panel, aparece sola.
-        if (tieneTexto(ctx.catalogo, "reclamo_info_turnos")) {
-          mensajes.push(decir(leerTexto(ctx.catalogo, "reclamo_info_turnos"), "texto"));
-        }
-        return mensajes;
       },
-
+      maxIntentos: 2,
       procesar: (ctx, datos, entrante): Transicion => {
-        const texto = textoEfectivo(entrante);
-        const previo = datos as DatosReclamo;
+        const d = datos as DatosReclamo;
 
-        // La foto llega cuando llega: se guarda sin bloquear el avance.
-        const foto = entrante.media?.tipo === "imagen" ? entrante.media.referencia : null;
-        const fotoReferencia = foto ?? previo.fotoReferencia ?? null;
-
-        // El veredicto acompaña a la foto del turno; si la foto vino antes, se
-        // conserva el de aquel turno. Sin foto no hay veredicto que guardar.
-        const v = foto !== null ? (entrante.media!.veredicto ?? null) : null;
-        const fotoVeredicto =
-          foto !== null ? (v?.veredicto ?? "no_evaluada") : (previo.fotoVeredicto ?? null);
-        const fotoCategoria = foto !== null ? (v?.categoria ?? null) : (previo.fotoCategoria ?? null);
-        const fotoDetalle = foto !== null ? (v?.detalle ?? null) : (previo.fotoDetalle ?? null);
-
-        // `buscarDireccion` y no `interpretarDireccion`: acá el vecino cuenta el
-        // problema y da el domicilio en el mismo mensaje —«hace 3 días, Lavalle
-        // 500»— y el texto entero no es una dirección. El primero prueba el
-        // texto completo y, si no da, segmento por segmento. Con el otro, el
-        // «Lavalle 500» de ese mensaje se perdía y el bot lo volvía a pedir.
-        const direccion = buscarDireccion(texto);
-        const direccionGuardada = direccion.completa
-          ? formatearDireccion(direccion)
-          : (previo.direccion ?? null);
-
-        // Los días se interpretan SIEMPRE, aunque todavía no se pueda avanzar.
-        // Antes se leían recién en la rama del cierre, así que decirlos en un
-        // turno y la dirección en el siguiente los perdía: el campo estaba
-        // declarado, se usaba al armar el ticket, y no se escribía nunca.
-        const diasSinServicio = interpretarDias(texto) ?? previo.diasSinServicio ?? null;
-
-        if (direccionGuardada === null) {
-          // Si mandó sólo la foto, el pedido de dirección tiene que ser claro.
-          const pregunta =
-            texto === "" && foto !== null
-              ? "Recibí la foto, gracias. Ahora necesito la dirección exacta: calle y altura."
-              : (preguntaPorDireccion(direccion) ?? "Necesito la dirección exacta.");
+        if (diceQueEsBasural(entrante)) {
           return {
-            tipo: "repetir",
-            // Se conserva TODO lo aprendido, no sólo la foto: si el vecino la
-            // mandó primero y la dirección después, no hay que volver a pedirle
-            // nada de lo que ya dijo.
-            datos: { fotoReferencia, diasSinServicio, fotoVeredicto, fotoCategoria, fotoDetalle },
-            mensaje: decir(pregunta, "texto"),
+            tipo: "cambiar_flujo",
+            a: "reclamo_basural",
+            // Sólo lo que el otro trámite usa: el lugar, la foto y su veredicto.
+            datos: {
+              ...(d.direccion
+                ? {
+                    ubicacion: {
+                      texto: d.direccion,
+                      legible: d.direccionLegible ?? d.direccion,
+                      aproximada: d.direccionAproximada ?? false,
+                    },
+                  }
+                : {}),
+              memoriaUbicacion: d.memoriaUbicacion ?? {},
+              fotoReferencia: d.fotoReferencia ?? null,
+              fotoVeredicto: d.fotoVeredicto ?? null,
+              fotoCategoria: d.fotoCategoria ?? null,
+              fotoDetalle: d.fotoDetalle ?? null,
+              ...(d.tiempoDicho ? { relato: `Desde hace ${d.tiempoDicho}` } : {}),
+            },
+            mensajes: [decir("Dale, entonces lo registro como basural o volcadero.", "nada")],
           };
         }
 
-        const sla = configSla(ctx.catalogo);
-        const vencimiento = calcularVencimiento(ctx.ahora, sla);
-
-        const confirmacion = interpolar(leerTexto(ctx.catalogo, "reclamo_confirmacion"), {
-          plazo: describirPlazo(sla),
-          vencimiento: formatearFechaLocal(vencimiento),
-          empresa: leerConfig(ctx.catalogo, "empresa_recoleccion", "la empresa"),
-          direccion: direccionGuardada,
-        });
-
-        const efectos: Efecto[] = [
-          {
-            tipo: "crear_ticket",
-            datos: {
-              tipo: "Falta de Recolección",
-              direccion: direccionGuardada,
-              tipoResiduo: null,
-              cantidadValor: null,
-              cantidadUnidad: null,
-              excedeLimite: false,
-              retiroParcial: false,
-              fotoReferencia,
-              diasSinServicio,
-              vencimiento,
-              derivadoA: null,
-              fotoVeredicto,
-              fotoCategoria,
-              fotoDetalle,
-            },
-          },
-        ];
-        if (fotoReferencia !== null) {
-          efectos.push({
-            tipo: "guardar_media",
-            referencia: fotoReferencia,
-            proposito: "reclamo_recoleccion",
-          });
-        }
-
-        // El aviso va como mensaje APARTE de la confirmación: la confirmación se
-        // tiene que poder reenviar o guardar sin arrastrar nada más.
-        const aviso = avisoDeLoQueFalta(ctx, { fotoReferencia, diasSinServicio });
-
-        return {
-          tipo: "terminar",
-          mensajes:
-            aviso === null
-              ? [decir(confirmacion, "nada")]
-              : [decir(confirmacion, "nada"), decir(aviso, "nada")],
-          efectos,
-        };
+        // No es un basural: sigue el reclamo. El botón no es un dato —su id no
+        // es una dirección—, pero si ESCRIBIÓ, lo escrito puede serlo.
+        const comoDato =
+          entrante.seleccion != null ? { ...entrante, seleccion: null, texto: null } : entrante;
+        const t = procesarReclamo(ctx, datos, comoDato);
+        // Si todavía falta dónde, se sigue en el paso de ubicación: quedarse
+        // acá volvería a ofrecer los botones de la foto.
+        return t.tipo === "repetir"
+          ? { tipo: "avanzar", a: "ubicacion", datos: t.datos ?? {}, mensajes: [t.mensaje] }
+          : t;
       },
     },
   },

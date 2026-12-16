@@ -35,6 +35,11 @@ import type {
 export const NOMBRES_FLUJO = [
   "retiro_no_habitual",
   "reclamo_recoleccion",
+  // El aviso de un basural o volcadero: un lugar donde OTROS tiran basura. Lo
+  // pidió el área al probar el bot (diciembre de 2026): «¿no estaría la opción
+  // de volcadero o basural?». Sin ella, ese aviso caía en «el camión no pasó»
+  // y quedaba registrado como una falta de recolección.
+  "reclamo_basural",
   "programa_educa",
   "programa_transforma",
   "programa_separa",
@@ -69,7 +74,7 @@ export interface EstadoFlujo {
 // ---------------------------------------------------------------------------
 
 export interface DatosTicket {
-  readonly tipo: "Pedido No Habitual" | "Falta de Recolección";
+  readonly tipo: "Pedido No Habitual" | "Falta de Recolección" | "Basural o Volcadero";
   readonly direccion: string;
   readonly tipoResiduo: string | null;
   readonly cantidadValor: number | null;
@@ -87,6 +92,12 @@ export interface DatosTicket {
   readonly fotoVeredicto?: EstadoVeredicto | null;
   readonly fotoCategoria?: CategoriaFoto | null;
   readonly fotoDetalle?: string | null;
+  /**
+   * Lo que la cuadrilla tiene que saber y no entra en otra columna: que la
+   * ubicación es aproximada, lo que contó el vecino de un basural, desde
+   * cuándo. Va a `notes`, que el panel muestra en la ficha.
+   */
+  readonly notas?: string | null;
 }
 
 export interface DatosSolicitudPrograma {
@@ -178,6 +189,41 @@ export type Transicion =
       readonly mensajes: readonly MensajeSaliente[];
       readonly motivo: string;
       readonly efectos?: readonly Efecto[];
+    }
+  /**
+   * Cierra este flujo y arranca otro, llevándose lo que ya se sabe.
+   *
+   * Existe por el reclamo que resultó ser un basural: el vecino eligió «el
+   * camión no pasó», mandó la foto, y la foto mostraba un volcadero. Hacerlo
+   * empezar de nuevo y volver a mandar la foto y la dirección es justo lo que
+   * el QA le criticaba al bot anterior. El motor no conoce los otros flujos, así
+   * que devuelve el pedido y el orquestador arranca el destino.
+   */
+  | {
+      readonly tipo: "cambiar_flujo";
+      readonly a: NombreFlujo;
+      readonly datos: DatosFlujo;
+      readonly mensajes?: readonly MensajeSaliente[];
+    };
+
+/**
+ * Cómo arranca un flujo que sabe leer el mensaje con que lo pidieron.
+ *
+ *   en         empieza en `paso` con lo que ya se sabe; el motor agrega la
+ *              apertura de ese paso detrás de `mensajes`.
+ *   terminar   ya estaba todo en el pedido: se cierra en el mismo turno.
+ */
+export type Arranque =
+  | {
+      readonly tipo: "en";
+      readonly paso: string;
+      readonly datos?: DatosFlujo;
+      readonly mensajes?: readonly MensajeSaliente[];
+    }
+  | {
+      readonly tipo: "terminar";
+      readonly mensajes: readonly MensajeSaliente[];
+      readonly efectos?: readonly Efecto[];
     };
 
 export interface DefinicionPaso {
@@ -208,6 +254,20 @@ export interface DefinicionFlujo {
   readonly nombre: NombreFlujo;
   readonly pasoInicial: string;
   readonly pasos: Readonly<Record<string, DefinicionPaso>>;
+  /**
+   * Opcional: decide dónde arranca a partir de lo que ya se sabe.
+   *
+   * `entrante` es el mensaje con el que el vecino PIDIÓ el trámite, cuando lo
+   * escribió con sus palabras —«vivo en 9 de Julio y Matheu y tiran basura en
+   * la esquina»—; es null si lo eligió del menú o si viene de otro flujo, y en
+   * ese caso lo que se sabe llega en `datos`. Sin esto el bot le preguntaba
+   * dónde era a quien se lo acababa de decir.
+   */
+  readonly iniciar?: (
+    ctx: ContextoFlujo,
+    datos: DatosFlujo,
+    entrante: MensajeEntrante | null,
+  ) => Arranque;
 }
 
 export interface ResultadoAvance {
@@ -217,4 +277,6 @@ export interface ResultadoAvance {
   readonly efectos: readonly Efecto[];
   /** Presente sólo si el flujo cerró sin completarse. */
   readonly abandonadoPor?: string;
+  /** El flujo pidió seguir en otro, con estos datos. Lo arranca el orquestador. */
+  readonly cambiarA?: { readonly flujo: NombreFlujo; readonly datos: DatosFlujo };
 }

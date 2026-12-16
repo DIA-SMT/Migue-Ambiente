@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { prepararFoto, type FotoLista } from "@/lib/foto";
 import type { Envio } from "@/lib/useChat";
 import { Hoja } from "./Hoja";
-import { IconoCamara, IconoCerrar, IconoClip, IconoEnviar } from "./Iconos";
+import { IconoCamara, IconoCerrar, IconoClip, IconoEnviar, IconoUbicacion } from "./Iconos";
 
 const MAXIMO_TEXTO = 2000;
 const botonEnviar =
@@ -21,6 +21,9 @@ export function Redactor({
   const [foto, setFoto] = useState<FotoLista | null>(null);
   const [pie, setPie] = useState("");
   const [problema, setProblema] = useState<string | null>(null);
+  /** La hoja que pregunta antes de mandar dónde está, y la espera del GPS. */
+  const [confirmandoUbicacion, setConfirmandoUbicacion] = useState(false);
+  const [ubicando, setUbicando] = useState(false);
   const campo = useRef<HTMLTextAreaElement>(null);
   const galeria = useRef<HTMLInputElement>(null);
   const camara = useRef<HTMLInputElement>(null);
@@ -39,6 +42,38 @@ export function Redactor({
     alEnviar({ texto: limpio });
     setTexto("");
     campo.current?.focus();
+  }
+
+  /**
+   * Para quien vive donde la calle no tiene nombre ni altura: el área pide la
+   * ubicación de Google Maps, y desde el navegador se manda la del teléfono.
+   * Se pregunta antes porque es el lugar donde está AHORA, que puede no ser
+   * donde está el problema.
+   */
+  function ubicar() {
+    if (!("geolocation" in navigator)) {
+      setProblema("Este navegador no puede mandar la ubicación. Escribime la dirección o contame cómo llegar.");
+      return;
+    }
+    setUbicando(true);
+    navigator.geolocation.getCurrentPosition(
+      ({ coords }) => {
+        setUbicando(false);
+        setProblema(null);
+        alEnviar({
+          ubicacion: { lat: coords.latitude, lon: coords.longitude, precision: Math.round(coords.accuracy) },
+        });
+      },
+      (error) => {
+        setUbicando(false);
+        setProblema(
+          error.code === error.PERMISSION_DENIED
+            ? "No tengo permiso para ver tu ubicación. Podés darlo en la configuración del navegador, o escribirme la dirección o cómo llegar."
+            : "No pude saber dónde estás. Probá de nuevo en un rato, o escribime la dirección o cómo llegar.",
+        );
+      },
+      { enableHighAccuracy: true, timeout: 20_000, maximumAge: 60_000 },
+    );
   }
 
   async function elegir(entrada: HTMLInputElement) {
@@ -102,6 +137,20 @@ export function Redactor({
           {texto === "" && (
             <button
               type="button"
+              aria-label={ubicando ? "Buscando tu ubicación" : "Mandar mi ubicación"}
+              aria-busy={ubicando}
+              disabled={!habilitado || ubicando}
+              onClick={() => setConfirmandoUbicacion(true)}
+              className={`grid h-12 w-11 shrink-0 place-items-center rounded-full text-tenue hover:text-tinta ${
+                ubicando ? "animate-pulse text-accion" : ""
+              }`}
+            >
+              <IconoUbicacion />
+            </button>
+          )}
+          {texto === "" && (
+            <button
+              type="button"
               aria-label="Sacar una foto"
               disabled={!habilitado}
               onClick={() => camara.current?.click()}
@@ -119,6 +168,32 @@ export function Redactor({
         <input ref={galeria} type="file" accept="image/*" hidden onChange={(e) => void elegir(e.currentTarget)} />
         <input ref={camara} type="file" accept="image/*" capture="environment" hidden onChange={(e) => void elegir(e.currentTarget)} />
       </form>
+
+      {confirmandoUbicacion && (
+        <Hoja titulo="Mandar mi ubicación" alCerrar={() => setConfirmandoUbicacion(false)}>
+          <form
+            method="dialog"
+            className="p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))]"
+            onSubmit={(e) => {
+              if ((e.nativeEvent as SubmitEvent).submitter?.getAttribute("value") === "mandar") ubicar();
+            }}
+          >
+            <h2 className="text-[17px] font-semibold">Mandar mi ubicación</h2>
+            <p className="mt-2 text-[15px] leading-snug text-tenue">
+              Vas a mandarle a Migue el lugar donde estás ahora. Sirve si estás en el lugar del problema; si es en otro
+              lado, mejor escribí la dirección o contá cómo llegar.
+            </p>
+            <div className="mt-5 flex justify-end gap-2">
+              <button value="cancelar" className="min-h-11 rounded-full px-4 font-medium text-accion hover:bg-realce">
+                Cancelar
+              </button>
+              <button value="mandar" className="min-h-11 rounded-full bg-vivo px-5 font-medium text-white shadow-md">
+                Mandar ubicación
+              </button>
+            </div>
+          </form>
+        </Hoja>
+      )}
 
       {foto !== null && (
         <Hoja

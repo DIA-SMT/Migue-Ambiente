@@ -4,19 +4,47 @@
     {
       "name": "panel",
       "runtimeExecutable": "npm",
-      "runtimeArgs": ["run", "dev", "--prefix", "platform/panel"],
+      "runtimeArgs": [
+        "run",
+        "dev",
+        "--prefix",
+        "platform/panel"
+      ],
       "port": 3001
     },
     {
       "name": "chat",
       "runtimeExecutable": "npm",
-      "runtimeArgs": ["run", "dev", "--prefix", "platform/chat"],
+      "runtimeArgs": [
+        "run",
+        "dev",
+        "--prefix",
+        "platform/chat"
+      ],
       "port": 3034
     },
     {
       "name": "chat-demo-bot",
       "runtimeExecutable": "npm",
-      "runtimeArgs": ["run", "demo:chat", "--prefix", "platform/bots/migue-ambiente"],
+      "runtimeArgs": [
+        "run",
+        "demo:chat",
+        "--prefix",
+        "platform/bots/migue-ambiente"
+      ],
+      "port": 3033
+    },
+    {
+      "name": "chat-demo-bot-solo-web",
+      "runtimeExecutable": "env",
+      "runtimeArgs": [
+        "TELEGRAM_TOKEN_PRUEBA=",
+        "npm",
+        "run",
+        "demo:chat",
+        "--prefix",
+        "platform/bots/migue-ambiente"
+      ],
       "port": 3033
     }
   ]

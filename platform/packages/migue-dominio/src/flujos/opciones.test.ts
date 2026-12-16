@@ -131,10 +131,12 @@ describe("OPCIONES_MENU", () => {
     // número, y que no pasara nada.
     assert.equal(resolverOpcion("1", OPCIONES_MENU), "retiro_no_habitual");
     assert.equal(resolverOpcion("2", OPCIONES_MENU), "reclamo_recoleccion");
-    assert.equal(resolverOpcion("3", OPCIONES_MENU), "programa_separa");
-    assert.equal(resolverOpcion("6", OPCIONES_MENU), "consulta_libre");
+    // El basural va tercero, junto a los otros dos trámites con dirección (043).
+    assert.equal(resolverOpcion("3", OPCIONES_MENU), "reclamo_basural");
+    assert.equal(resolverOpcion("4", OPCIONES_MENU), "programa_separa");
+    assert.equal(resolverOpcion("7", OPCIONES_MENU), "consulta_libre");
     // Un número más allá del final no elige nada, en vez de caer en la última.
-    assert.equal(resolverOpcion("7", OPCIONES_MENU), null);
+    assert.equal(resolverOpcion("8", OPCIONES_MENU), null);
   });
 
   it("cada id es un flujo REAL o consulta_libre", () => {

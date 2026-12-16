@@ -4,7 +4,11 @@ import { memo, useState } from "react";
 import { hora, partirEnlaces } from "@/lib/formato";
 import type { Mensaje, Opcion } from "@/lib/tipos";
 import { Hoja } from "./Hoja";
-import { Colita, IconoCerrar, IconoLista, IconoReloj, IconoResponder, IconoTildes } from "./Iconos";
+import { Colita, IconoCerrar, IconoLista, IconoReloj, IconoResponder, IconoTildes, IconoUbicacion } from "./Iconos";
+
+/** El mismo enlace que arma el bot, para que el vecino vea qué mandó. */
+const mapaDe = ({ lat, lon }: { lat: number; lon: number }) =>
+  `https://www.google.com/maps?q=${lat.toFixed(6)},${lon.toFixed(6)}`;
 
 /** Como en WhatsApp: hasta tres van a la vista, más de tres se abren en lista. */
 const MAXIMO_BOTONES = 3;
@@ -75,7 +79,20 @@ export const Burbuja = memo(function Burbuja({ mensaje, primero, alElegir, alRei
                 />
               </div>
             )}
-            {!soloFoto && (
+            {mensaje.ubicacion !== undefined ? (
+              <p className="px-[9px] pt-[6px] pb-[7px]">
+                <a
+                  href={mapaDe(mensaje.ubicacion)}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 font-medium text-accion underline"
+                >
+                  <IconoUbicacion className="size-[18px] shrink-0" />
+                  Mi ubicación
+                </a>
+                <span className="inline-block w-[68px]" aria-hidden="true" />
+              </p>
+            ) : !soloFoto && (
               <p className="px-[9px] pt-[6px] pb-[7px] break-words whitespace-pre-wrap">
                 {partirEnlaces(mensaje.texto).map((t, i) =>
                   t.enlace === null ? (

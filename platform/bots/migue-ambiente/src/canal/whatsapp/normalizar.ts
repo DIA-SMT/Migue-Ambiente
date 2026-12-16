@@ -107,8 +107,9 @@ function traducir(tipo: string, crudo: Record<string, unknown>): Traduccion | nu
     }
 
     case "location": {
-      // Igual que Telegram: la spec exige la dirección ESCRITA, así que el GPS
-      // se registra como media y el flujo va a pedir calle y altura igual.
+      // Igual que Telegram: los flujos que piden un lugar toman las
+      // coordenadas como dirección (lo pidió el área en diciembre de 2026, para
+      // los vecinos cuya calle no tiene nombre ni altura).
       const ubicacion = comoObjeto(crudo["location"]);
       const lat = ubicacion["latitude"];
       const lon = ubicacion["longitude"];

@@ -280,9 +280,23 @@ describe("dirección", () => {
     assert.ok(dijo(s.dichos, "altura de Lavalle"));
   });
 
-  it("repregunta con un ejemplo si el vecino no sabe la dirección", () => {
+  it("si el vecino no sabe la dirección, le explica cómo mandar la ubicación", () => {
+    // Antes daba un ejemplo de calle y altura («Lavalle al 500»), que a quien
+    // vive donde la calle no tiene nombre no le sirve de nada (pedido del área,
+    // diciembre de 2026).
     const s = simular(flujo, [...hastaDireccion, { texto: "no se la direccion" }]);
-    assert.ok(dijo(s.dichos, "Lavalle al 500"), "da un ejemplo concreto");
+    assert.equal(s.estado?.paso, "direccion");
+    assert.ok(dijo(s.dichos, "ubicación"), "ofrece mandar la ubicación");
+    assert.ok(dijo(s.dichos, "clip"), "y dice cómo, en Telegram");
+    assert.ok(dijo(s.dichos, "cómo llegar"), "o una referencia");
+  });
+
+  it("toma la ubicación compartida como dirección", () => {
+    const s = simular(flujo, [...hastaDireccion, { ubicacion: "-26.8241,-65.2226" }]);
+    assert.equal(s.estado, null, "el flujo terminó");
+    const ticket = efectoDe(s.efectos, "crear_ticket");
+    assert.equal(ticket?.datos.direccion, "Ubicación compartida: https://www.google.com/maps?q=-26.824100,-65.222600");
+    assert.ok(!dijo(s.dichos, "google.com/maps"), "al vecino no se le devuelve el enlace crudo");
   });
 
   it("acepta calle, altura y entre calles", () => {

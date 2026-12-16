@@ -19,12 +19,14 @@ import type { Puertos } from "./nucleo/orquestador.ts";
 /**
  * El reemplazo del modelo: raíces de palabras, y nada más inteligente que eso.
  *
- * El orden importa: «no pasó el camión a llevarse la poda» es un reclamo.
+ * El orden importa: «no pasó el camión a llevarse la poda» es un reclamo, y
+ * «tiran escombros en la esquina» es un basural, no un retiro.
  */
 const PISTAS: ReadonlyArray<readonly [RegExp, Intencion]> = [
+  [/basural|volcadero|tiran (basura|escombros)|dejan (basura|residuos)/, "reclamo_basural"],
   [/no (paso|pasa|pasaron|vino|vinieron|levant|retir|junt)|camion/, "reclamo_recoleccion"],
   [/escombro|poda|ramas?\b|mueble|colchon|heladera|chatarra|cascote/, "retiro_no_habitual"],
-  [/mural|basural/, "programa_transforma"],
+  [/mural/, "programa_transforma"],
   [/taller|charla|escuela|colegio/, "programa_educa"],
 ];
 

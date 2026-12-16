@@ -39,7 +39,27 @@ const GRUPOS: { rotulo: string; explicacion: string; claves: string[] }[] = [
   {
     rotulo: "Reclamo por falta de recolección",
     explicacion: "Cuando el camión no pasó o no llevó la bolsa.",
-    claves: ["reclamo_diagnostico", "reclamo_confirmacion", "reclamo_info_turnos"],
+    claves: [
+      "reclamo_diagnostico",
+      "reclamo_confirmacion",
+      "reclamo_info_turnos",
+      "reclamo_foto_parece_basural",
+    ],
+  },
+  {
+    rotulo: "Aviso de basural o volcadero",
+    explicacion:
+      "Un lugar donde otros tiran basura o escombros. La foto se pide una vez y no es obligatoria: " +
+      "vaciar ese texto saltea el paso.",
+    claves: ["basural_pedir_ubicacion", "basural_pedir_foto", "basural_confirmacion"],
+  },
+  {
+    rotulo: "Cuando no hay calle ni altura",
+    explicacion:
+      "Sirve para todos los trámites. Migue acepta una esquina, la ubicación de Google Maps o, " +
+      "si no hay otra cosa, una descripción. Las instrucciones para mandar la ubicación las " +
+      "completa el bot según el canal, donde dice {como}.",
+    claves: ["ubicacion_sin_direccion", "ubicacion_sin_salida"],
   },
   {
     rotulo: "Programas ambientales",
@@ -176,6 +196,8 @@ export default async function PaginaConocimiento() {
             empresa: String(porClave.get("empresa_recoleccion") ?? "").replace(/"/g, ""),
             vencimiento: "viernes 29/08 a las 16:00",
             direccion: "Lamadrid 550",
+            detalle: "escombros y ramas tirados en un baldío",
+            como: "tocá el clip 📎, elegí «Ubicación» y mandá tu ubicación actual, o pegá acá el enlace de Google Maps.",
           }}
         />
       </main>
