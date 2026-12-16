@@ -73,6 +73,7 @@ PR.
 | `041_la_encuesta_interrumpia_el_tramite.sql` | La encuesta de cierre interrumpía al vecino en medio del trámite |
 | `042_el_chat_web.sql` | Textos para que WhatsApp y Telegram inviten al chat web |
 | `043_basurales_y_ubicacion_de_maps.sql` | Basurales y volcaderos, y la ubicación de Google Maps |
+| `044_el_registro_no_se_reescribe.sql` | El panel ya no reescribe mensajes ni conversaciones; de los pedidos sólo cambia estado y notas (auditoría de diciembre de 2026) |
 
 ## Decisiones que conviene conocer
 

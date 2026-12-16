@@ -2,7 +2,7 @@ import { redirect } from "next/navigation";
 import { clienteServidor, personaActual } from "@/lib/supabase-servidor";
 import { Armazon } from "@/componentes/Armazon";
 import { Personal } from "./Personal";
-import type { Persona } from "@/lib/tipos";
+import { administraElPadron, type Persona } from "@/lib/tipos";
 
 export const dynamic = "force-dynamic";
 
@@ -33,7 +33,7 @@ export default async function PaginaPersonal() {
     .order("nombre")
     .returns<Persona[]>();
 
-  const esAdmin = persona.rol === "admin";
+  const administra = administraElPadron(persona.rol);
 
   return (
     <Armazon persona={persona} actual="/personal">
@@ -48,17 +48,17 @@ export default async function PaginaPersonal() {
 
         {error && <div className="aviso mal">No pude leer el padrón: {error.message}</div>}
 
-        {!esAdmin && (
+        {!administra && (
           <div className="aviso info">
             Tu rol es <strong>{persona.rol}</strong>, así que sólo ves tu propia línea. Administrar
-            quién entra es una acción de administrador.
+            quién entra es de supervisor o administrador.
           </div>
         )}
 
         <Personal
           padron={padron ?? []}
           yoSoy={persona.usuarioId}
-          esAdmin={esAdmin}
+          administra={administra}
         />
       </main>
     </Armazon>

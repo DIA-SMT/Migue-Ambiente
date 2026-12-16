@@ -225,4 +225,4 @@ comment on column public.personal_panel.activo is
   'Da y quita el acceso. Una baja NO borra la fila: queda el registro de que esa persona estuvo habilitada, que es lo que hace auditable el control de acceso.';
 
 comment on column public.personal_panel.rol is
-  'operador escribe borradores · supervisor tambien publica · admin tambien borra y administra el padron. Los tres pasan es_personal_panel(); supervisor y admin pasan es_admin_panel().';
+  'operador escribe borradores · supervisor y admin ademas publican, borran respuestas y administran el padron (regla confirmada el 16/12/2026). Los tres pasan es_personal_panel(); supervisor y admin pasan es_admin_panel().';

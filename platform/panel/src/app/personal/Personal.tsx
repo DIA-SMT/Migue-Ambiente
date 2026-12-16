@@ -7,6 +7,7 @@ import {
   LO_QUE_NO_SE_PUEDE,
   porQueNoSePuedeEditar,
   ROLES_PANEL,
+  administraElPadron,
   type CuentaSinPadron,
   type Persona,
   type RolPanel,
@@ -54,11 +55,11 @@ function enlaceASupabase(): string | null {
 export function Personal({
   padron,
   yoSoy,
-  esAdmin,
+  administra,
 }: {
   padron: Persona[];
   yoSoy: string;
-  esAdmin: boolean;
+  administra: boolean;
 }) {
   const router = useRouter();
   const [pendiente, empezar] = useTransition();
@@ -96,7 +97,7 @@ export function Personal({
   }
 
   const activos = padron.filter((p) => p.activo);
-  const admins = activos.filter((p) => p.rol === "admin");
+  const administradores = activos.filter((p) => administraElPadron(p.rol));
 
   return (
     <>
@@ -106,12 +107,13 @@ export function Personal({
         </div>
       )}
 
-      {/* El riesgo estructural: con un solo admin, si esa persona pierde el
-          acceso por fuera del panel —una cuenta borrada en Supabase— no queda
-          nadie que pueda arreglarlo desde acá. */}
-      {esAdmin && admins.length === 1 && (
+      {/* El riesgo estructural: con una sola persona que administra el padrón
+          —supervisor o admin—, si pierde el acceso por fuera del panel —una
+          cuenta borrada en Supabase— no queda nadie que pueda arreglarlo desde
+          acá. */}
+      {administra && administradores.length === 1 && (
         <div className="aviso atencion">
-          <strong>Hay un solo administrador.</strong>
+          <strong>Hay una sola persona que administra el padrón.</strong>
           <div style={{ marginTop: 6 }}>
             Si esa cuenta se pierde —se borra en Supabase, o alguien deja el área— nadie va a poder
             administrar el padrón desde el panel y habrá que arreglarlo por SQL. Conviene que haya
@@ -120,7 +122,7 @@ export function Personal({
         </div>
       )}
 
-      {esAdmin && (
+      {administra && (
         <div style={{ margin: "18px 0 14px" }}>
           <button className="primario" onClick={() => void abrirAlta()}>
             Dar acceso a alguien
@@ -139,7 +141,7 @@ export function Personal({
                 <th>Puede</th>
                 <th>Estado</th>
                 <th>Último cambio</th>
-                {esAdmin && <th>Acciones</th>}
+                {administra && <th>Acciones</th>}
               </tr>
             </thead>
             <tbody>
@@ -179,7 +181,7 @@ export function Personal({
                       <div className="sub-fila">alta: {fechaLegible(p.creado_en)}</div>
                     </td>
 
-                    {esAdmin && (
+                    {administra && (
                       <td>
                         {bloqueo !== null ? (
                           <div className="detalle-problema" style={{ maxWidth: 280 }}>
@@ -404,10 +406,10 @@ export function Personal({
                       ))}
                     </select>
                     <p className="ayuda">{ROLES_PANEL[rol].puede}</p>
-                    {rol === "admin" && (
+                    {administraElPadron(rol) && (
                       <div className="detalle-problema" style={{ marginTop: 6 }}>
-                        Un administrador puede dar y quitar el acceso de cualquiera, incluido el
-                        tuyo. Dalo sólo si corresponde.
+                        Un supervisor o administrador puede dar y quitar el acceso de cualquiera,
+                        incluido el tuyo. Dalo sólo si corresponde.
                       </div>
                     )}
                   </div>
