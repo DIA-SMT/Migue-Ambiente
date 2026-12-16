@@ -9,7 +9,8 @@
  *
  * Todo lo que decide de verdad lo decide la base:
  *
- *   · la política `personal_lo_gestiona_un_admin` (017) exige ser admin;
+ *   · la política `personal_lo_gestiona_un_admin` (017) exige `es_admin_panel()`,
+ *     que es verdadera para supervisor y admin;
  *   · el trigger `personal_no_se_autobloquea` (027) impide que alguien se saque a
  *     sí mismo el rol, el estado o su fila;
  *   · `cuentas_sin_padron()` (027) es lo único que puede resolver un correo a su
@@ -21,7 +22,7 @@
  */
 import { revalidatePath } from "next/cache";
 import { clienteServidor, personaActual } from "@/lib/supabase-servidor";
-import type { CuentaSinPadron, Persona, RolPanel } from "@/lib/tipos";
+import { administraElPadron, type CuentaSinPadron, type Persona, type RolPanel } from "@/lib/tipos";
 
 export interface Resultado {
   readonly ok: boolean;
@@ -34,8 +35,8 @@ async function conAdmin() {
   const persona = await personaActual();
   if (!persona) return null;
   // El rol lo trae `personaActual()` de la base, no de una cookie ni del cliente.
-  if (persona.rol !== "admin") return { persona, esAdmin: false as const };
-  return { persona, esAdmin: true as const, supabase: await clienteServidor() };
+  if (!administraElPadron(persona.rol)) return { persona, administra: false as const };
+  return { persona, administra: true as const, supabase: await clienteServidor() };
 }
 
 /**
@@ -51,7 +52,7 @@ function traducir(mensaje: string, codigo: string | undefined): string {
     return "Ese correo ya está en el padrón y activo. Si la persona volvió al área, reactivá la fila que ya existe en lugar de crear otra.";
   }
   if (codigo === "42501" || /row-level security/i.test(mensaje)) {
-    return "Administrar el padrón es una acción de administrador.";
+    return "Administrar el padrón es de supervisor o administrador.";
   }
   if (codigo === "23514") {
     return `Ese rol no existe. Los válidos son: ${ROLES.join(", ")}.`;
@@ -81,8 +82,8 @@ export async function cuentasSinPadron(): Promise<
 > {
   const acceso = await conAdmin();
   if (!acceso) return { ok: false, mensaje: "Tu cuenta no está habilitada." };
-  if (!acceso.esAdmin) {
-    return { ok: false, mensaje: "Ver las cuentas pendientes es una acción de administrador." };
+  if (!acceso.administra) {
+    return { ok: false, mensaje: "Ver las cuentas pendientes es de supervisor o administrador." };
   }
 
   const { data, error } = await acceso.supabase.rpc("cuentas_sin_padron");
@@ -107,8 +108,8 @@ export async function darDeAlta(entrada: {
 }): Promise<Resultado> {
   const acceso = await conAdmin();
   if (!acceso) return { ok: false, mensaje: "Tu cuenta no está habilitada." };
-  if (!acceso.esAdmin) {
-    return { ok: false, mensaje: "Dar de alta a alguien es una acción de administrador." };
+  if (!acceso.administra) {
+    return { ok: false, mensaje: "Dar de alta a alguien es de supervisor o administrador." };
   }
 
   if (!ROLES.includes(entrada.rol)) {
@@ -142,8 +143,8 @@ export async function darDeAlta(entrada: {
 export async function cambiarRol(usuarioId: string, rol: RolPanel): Promise<Resultado> {
   const acceso = await conAdmin();
   if (!acceso) return { ok: false, mensaje: "Tu cuenta no está habilitada." };
-  if (!acceso.esAdmin) {
-    return { ok: false, mensaje: "Cambiar un rol es una acción de administrador." };
+  if (!acceso.administra) {
+    return { ok: false, mensaje: "Cambiar un rol es de supervisor o administrador." };
   }
   if (!ROLES.includes(rol)) {
     return { ok: false, mensaje: `Ese rol no existe. Los válidos son: ${ROLES.join(", ")}.` };
@@ -175,8 +176,8 @@ export async function cambiarRol(usuarioId: string, rol: RolPanel): Promise<Resu
 export async function cambiarEstado(usuarioId: string, activo: boolean): Promise<Resultado> {
   const acceso = await conAdmin();
   if (!acceso) return { ok: false, mensaje: "Tu cuenta no está habilitada." };
-  if (!acceso.esAdmin) {
-    return { ok: false, mensaje: "Dar de baja o reactivar es una acción de administrador." };
+  if (!acceso.administra) {
+    return { ok: false, mensaje: "Dar de baja o reactivar es de supervisor o administrador." };
   }
 
   const { error, data } = await acceso.supabase
@@ -202,7 +203,7 @@ export async function cambiarEstado(usuarioId: string, activo: boolean): Promise
 export async function guardarNotas(usuarioId: string, notas: string): Promise<Resultado> {
   const acceso = await conAdmin();
   if (!acceso) return { ok: false, mensaje: "Tu cuenta no está habilitada." };
-  if (!acceso.esAdmin) return { ok: false, mensaje: "Es una acción de administrador." };
+  if (!acceso.administra) return { ok: false, mensaje: "Es de supervisor o administrador." };
 
   const { error, data } = await acceso.supabase
     .from("personal_panel")

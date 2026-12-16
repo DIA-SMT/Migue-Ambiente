@@ -1,6 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
+  administraElPadron,
   CATEGORIA_FOTO_LEGIBLE,
   comparable,
   datosFaltantes,
@@ -572,5 +573,19 @@ describe("fechaLegible", () => {
     assert.ok(!soloFecha.includes(" "), "sin hora no tendría que traer espacios");
     assert.ok(fechaLegible(iso, true).startsWith(soloFecha), "la fecha va primero");
     assert.ok(fechaLegible(iso, true).length > soloFecha.length, "y la hora se agrega");
+  });
+});
+
+describe("administraElPadron", () => {
+  // Tiene que decir lo mismo que es_admin_panel() en la base (017). Hasta
+  // diciembre de 2026 el panel dejaba afuera al supervisor mientras la base lo
+  // dejaba pasar: la pantalla prometía un límite que la API no cumplía.
+  it("supervisor y admin administran el padrón", () => {
+    assert.equal(administraElPadron("supervisor"), true);
+    assert.equal(administraElPadron("admin"), true);
+  });
+
+  it("el operador no", () => {
+    assert.equal(administraElPadron("operador"), false);
   });
 });

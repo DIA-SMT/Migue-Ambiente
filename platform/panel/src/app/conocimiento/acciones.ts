@@ -152,7 +152,7 @@ export async function borrarFaq(id: string): Promise<Resultado> {
   // RLS no lanza error cuando el DELETE no alcanza ninguna fila: devuelve cero.
   // Sin este chequeo, un operador vería «borrada» y la fila seguiría ahí.
   if (!data || data.length === 0) {
-    return { ok: false, mensaje: "Borrar una respuesta es una acción de administrador." };
+    return { ok: false, mensaje: "Borrar una respuesta es de supervisor o administrador." };
   }
 
   refrescar();
@@ -240,7 +240,7 @@ export async function borrarFija(id: string): Promise<Resultado> {
     .select("id");
   if (error) return { ok: false, mensaje: traducir(error.message, error.code) };
   if (!data || data.length === 0) {
-    return { ok: false, mensaje: "Borrar una respuesta es una acción de administrador." };
+    return { ok: false, mensaje: "Borrar una respuesta es de supervisor o administrador." };
   }
 
   refrescar();

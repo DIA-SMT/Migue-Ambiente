@@ -1017,18 +1017,33 @@ export const ROLES_PANEL: Record<
   supervisor: {
     rotulo: "Supervisor",
     puede:
-      "Todo lo del operador, y además PUBLICA: lo que apruebe empieza a recibirlo un vecino. " +
-      "También cambia las reglas del bot.",
+      "Todo lo del operador, y además PUBLICA y borra respuestas: lo que apruebe empieza a " +
+      "recibirlo un vecino. También administra quién entra al panel.",
     tono: "curso",
   },
   admin: {
     rotulo: "Administrador",
     puede:
-      "Todo lo anterior, más borrar respuestas y administrar quién entra al panel. Es el único " +
-      "rol que puede dar de alta o de baja a alguien.",
+      "Lo mismo que el supervisor: publica, borra respuestas y administra quién entra al " +
+      "panel, incluidos otros administradores.",
     tono: "alerta",
   },
 };
+
+/**
+ * Si este rol puede administrar el padrón: dar de alta, cambiar roles, dar de
+ * baja y ver las cuentas pendientes.
+ *
+ * Supervisor Y admin, igual que `es_admin_panel()` en la base (migración 017),
+ * que es la que decide de verdad. Hasta diciembre de 2026 el panel lo
+ * restringía sólo a admin mientras la base dejaba pasar al supervisor: la
+ * pantalla prometía un límite que la API no cumplía. Ver
+ * docs/auditoria/2026-12-base-y-rls.md, hallazgo A1. Si alguna vez la regla
+ * cambia, se cambia primero en la base.
+ */
+export function administraElPadron(rol: RolPanel): boolean {
+  return rol === "admin" || rol === "supervisor";
+}
 
 /**
  * Por qué esta persona no se puede editar desde acá.
@@ -1047,9 +1062,9 @@ export function porQueNoSePuedeEditar(
 ): string | null {
   if (persona.usuario_id !== yoSoy) return null;
   return (
-    "Sos vos. Nadie puede cambiarse el rol ni darse de baja a sí mismo: si fueras el único " +
-    "administrador, el panel quedaría sin nadie que lo administre y no habría forma de " +
-    "arreglarlo desde acá. Pedile a otro administrador que lo haga."
+    "Sos vos. Nadie puede cambiarse el rol ni darse de baja a sí mismo: si fueras la única " +
+    "persona que administra el padrón, el panel quedaría sin nadie que lo administre y no " +
+    "habría forma de arreglarlo desde acá. Pedile a otro supervisor o administrador que lo haga."
   );
 }
 
@@ -1085,8 +1100,9 @@ export const LO_QUE_NO_SE_PUEDE: readonly { que: string; porQue: string }[] = [
   {
     que: "Cambiarte el rol a vos mismo, o darte de baja",
     porQue:
-      "Lo impide la base. Si fueras el único administrador, el panel quedaría sin nadie que lo " +
-      "administre y no habría forma de arreglarlo desde acá. Otro administrador sí puede.",
+      "Lo impide la base. Si fueras la única persona que administra el padrón, el panel quedaría " +
+      "sin nadie que lo administre y no habría forma de arreglarlo desde acá. Otro supervisor o " +
+      "administrador sí puede.",
   },
   {
     que: "Borrar a alguien del padrón",

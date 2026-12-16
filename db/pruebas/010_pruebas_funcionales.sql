@@ -1928,7 +1928,7 @@ begin
    where id in (v_admin, v_otro, '33333333-cccc-3333-cccc-333333333333',
                 '44444444-dddd-4444-dddd-444444444444');
 end $$;
-\echo '   OK: nadie se autobloquea, el SQL Editor sigue pudiendo arreglar, y solo un admin ve las cuentas'
+\echo '   OK: nadie se autobloquea, el SQL Editor sigue pudiendo arreglar, y un operador no ve las cuentas'
 
 -- ===========================================================================
 \echo '== Q · alertas de asesor y veredicto de foto (037) =='
@@ -2236,6 +2236,133 @@ begin
   end if;
 end $$;
 \echo '   OK: los minutos de la encuesta le dan tiempo a terminar un tramite'
+
+-- ===========================================================================
+\echo '== R · el registro no se reescribe (044) y el supervisor administra el padron =='
+-- ===========================================================================
+-- Salio de la auditoria de diciembre de 2026 (docs/auditoria/2026-12-base-y-rls.md).
+-- Igual que el bloque J, se asume el rol `authenticated`: sin `set local role`
+-- se mide la definicion de la politica, no su efecto.
+do $$
+declare
+  v_oper uuid := '77777777-7777-7777-7777-777777777777';
+  v_sup  uuid := '88888888-8888-8888-8888-888888888888';
+  v_conv uuid := '99999999-9999-9999-9999-999999999999';
+  v_sr   uuid;
+  n int;
+  f boolean;
+begin
+  insert into auth.users (id, email, email_confirmed_at) values
+    (v_oper, 'operador.r@smt.gob.ar',   now()),
+    (v_sup,  'supervisor.r@smt.gob.ar', now())
+  on conflict (id) do nothing;
+  insert into public.personal_panel (usuario_id, correo, nombre, rol) values
+    (v_oper, 'operador.r@smt.gob.ar',   'Operador R',   'operador'),
+    (v_sup,  'supervisor.r@smt.gob.ar', 'Supervisor R', 'supervisor')
+  on conflict (usuario_id) do update set activo = true;
+
+  insert into public.conversaciones (id, canal, canal_usuario_id) values (v_conv, 'telegram', 'r-1')
+  on conflict (id) do nothing;
+  insert into public.mensajes (conversacion_id, direccion, texto)
+  values (v_conv, 'entrante', 'Lo que dijo el vecino R');
+  insert into public.tickets (ticket_type, status, address, chat_id, user_name, sla_deadline)
+  values ('Pedido No Habitual', 'En Proceso', 'Direccion de prueba R', '999', 'Vecino R', now() + interval '3 days');
+  insert into public.program_requests (program_type, institution_name, responsible_person, student_count, address, chat_id, user_name, status)
+  values ('educa', 'Escuela R', 'Responsable R', 10, 'Direccion de prueba R', '999', 'Vecino R', 'Pendiente');
+  insert into public.sin_respuesta (pregunta) values ('pregunta de prueba R') returning id into v_sr;
+
+  -- 1 - La bitacora no se edita: ni el operador ni el supervisor.
+  foreach f in array array[false, true] loop
+    perform set_config('request.jwt.claim.sub', (case when f then v_sup else v_oper end)::text, true);
+    set local role authenticated;
+    begin
+      update public.mensajes set texto = 'reescrito' where conversacion_id = v_conv;
+      reset role;
+      raise exception 'el panel pudo reescribir un mensaje del vecino (supervisor: %)', f;
+    exception when insufficient_privilege then null;
+    end;
+    begin
+      update public.conversaciones set estado = 'cerrada' where id = v_conv;
+      reset role;
+      raise exception 'el panel pudo modificar una conversacion (supervisor: %)', f;
+    exception when insufficient_privilege then null;
+    end;
+    begin
+      update public.sin_respuesta set pregunta = 'otra' where id = v_sr;
+      reset role;
+      raise exception 'el panel pudo editar una pregunta sin responder por fuera de las funciones (supervisor: %)', f;
+    exception when insufficient_privilege then null;
+    end;
+    reset role;
+  end loop;
+
+  -- 2 - En los pedidos, sólo lo que el equipo gestiona.
+  perform set_config('request.jwt.claim.sub', v_oper::text, true);
+  set local role authenticated;
+  begin
+    update public.tickets set address = 'otra' where address = 'Direccion de prueba R';
+    reset role;
+    raise exception 'el panel pudo cambiar la direccion de un ticket';
+  exception when insufficient_privilege then null;
+  end;
+  begin
+    update public.tickets set photo_verdict = 'valida' where address = 'Direccion de prueba R';
+    reset role;
+    raise exception 'el panel pudo cambiar el veredicto de la foto';
+  exception when insufficient_privilege then null;
+  end;
+  begin
+    update public.program_requests set institution_name = 'otra' where address = 'Direccion de prueba R';
+    reset role;
+    raise exception 'el panel pudo cambiar los datos de una solicitud de programa';
+  exception when insufficient_privilege then null;
+  end;
+
+  -- 3 - Y lo que el panel SI hace sigue andando. Sin esto, un revoke de mas
+  --     pasaria la prueba y dejaria al equipo sin poder cerrar casos.
+  update public.tickets set status = 'Resuelto', resolved_at = now(), notes = 'nota R'
+   where address = 'Direccion de prueba R';
+  get diagnostics n = row_count;
+  if n <> 1 then reset role; raise exception 'el panel no pudo cambiar el estado ni las notas de un ticket (%)', n; end if;
+  update public.program_requests set status = 'Resuelto', resolved_at = now()
+   where address = 'Direccion de prueba R';
+  get diagnostics n = row_count;
+  if n <> 1 then reset role; raise exception 'el panel no pudo cambiar el estado de una solicitud (%)', n; end if;
+  -- Descartar una pregunta va por su funcion, que corre como duena de la tabla.
+  perform public.descartar_sin_respuesta(v_sr, 'prueba R');
+  reset role;
+
+  -- 4 - El bot conserva todo: usa service_role.
+  set local role service_role;
+  update public.mensajes set texto = 'el bot si puede' where conversacion_id = v_conv;
+  get diagnostics n = row_count;
+  reset role;
+  if n <> 1 then raise exception 'service_role perdio el UPDATE sobre mensajes'; end if;
+
+  -- 5 - La regla del padron, confirmada el 16/12/2026: el supervisor tambien lo
+  --     administra. Queda fijada aca para que cambiarla sea una decision y no un
+  --     efecto lateral de tocar es_admin_panel().
+  perform set_config('request.jwt.claim.sub', v_sup::text, true);
+  if not public.es_admin_panel() then
+    raise exception 'el supervisor dejo de poder administrar el padron';
+  end if;
+  set local role authenticated;
+  update public.personal_panel set rol = 'supervisor' where usuario_id = v_oper;
+  get diagnostics n = row_count;
+  reset role;
+  if n <> 1 then raise exception 'el supervisor no pudo cambiar un rol del padron (%)', n; end if;
+
+  -- Limpieza, con el claim limpio para que el trigger de la 027 no se meta.
+  perform set_config('request.jwt.claim.sub', '', true);
+  delete from public.sin_respuesta where id = v_sr;
+  delete from public.mensajes where conversacion_id = v_conv;
+  delete from public.conversaciones where id = v_conv;
+  delete from public.tickets where address = 'Direccion de prueba R';
+  delete from public.program_requests where address = 'Direccion de prueba R';
+  delete from public.personal_panel where usuario_id in (v_oper, v_sup);
+  delete from auth.users where id in (v_oper, v_sup);
+end $$;
+\echo '   OK: la bitacora no se edita, los pedidos solo cambian de estado, el bot conserva todo y el supervisor administra el padron'
 
 \echo '=============================================='
 \echo ' TODAS LAS PRUEBAS FUNCIONALES PASARON'
