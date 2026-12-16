@@ -1,0 +1,38 @@
+<!-- Ilustración para la demo del video: el vecino manda esta «foto» de sus escombros. -->
+<svg width="1200" height="900" viewBox="0 0 1200 900" xmlns="http://www.w3.org/2000/svg">
+<defs>
+ <linearGradient id="cielo" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#cfe3ef"/><stop offset="1" stop-color="#eef3f2"/></linearGradient>
+ <linearGradient id="pared" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#d9c9a8"/><stop offset="1" stop-color="#c7b48f"/></linearGradient>
+ <linearGradient id="vereda" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#a9a39a"/><stop offset="1" stop-color="#8e887f"/></linearGradient>
+ <linearGradient id="bolsa" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f4f1ea"/><stop offset="1" stop-color="#cfc8b9"/></linearGradient>
+ <pattern id="trama" width="10" height="10" patternUnits="userSpaceOnUse"><path d="M0 5h10M5 0v10" stroke="#b8b09f" stroke-width="1.2" opacity=".55"/></pattern>
+ <filter id="ruido"><feTurbulence baseFrequency=".9" numOctaves="2" seed="4"/><feColorMatrix values="0 0 0 0 .5  0 0 0 0 .5  0 0 0 0 .5  0 0 0 .12 0"/><feComposite in2="SourceGraphic" operator="in"/></filter>
+ <radialGradient id="sombra"><stop offset="0" stop-color="#000" stop-opacity=".35"/><stop offset="1" stop-color="#000" stop-opacity="0"/></radialGradient>
+</defs>
+<rect width="1200" height="900" fill="url(#cielo)"/>
+<rect y="90" width="1200" height="520" fill="url(#pared)"/>
+<g stroke="#b7a37c" stroke-width="3" opacity=".7">
+ <path d="M0 200h1200M0 320h1200M0 440h1200M0 560h1200"/>
+ <path d="M150 90v110M450 90v110M750 90v110M1050 90v110M300 200v120M600 200v120M900 200v120M150 320v120M450 320v120M750 320v120M1050 320v120M300 440v120M600 440v120M900 440v120"/>
+</g>
+<rect x="820" y="150" width="260" height="460" fill="#5a4636"/><rect x="838" y="168" width="224" height="442" fill="#6e5643"/>
+<circle cx="1040" cy="400" r="9" fill="#c9a24a"/>
+<rect y="600" width="1200" height="300" fill="url(#vereda)"/>
+<g stroke="#77726a" stroke-width="3" opacity=".8"><path d="M0 680h1200M0 790h1200M200 600l-40 300M520 600l-20 300M840 600l0 300M1120 600l30 300"/></g>
+<rect y="600" width="1200" height="300" filter="url(#ruido)"/>
+<ellipse cx="470" cy="760" rx="380" ry="70" fill="url(#sombra)"/>
+<g>
+ <path d="M140 760 q-20 -150 40 -210 q60 -40 120 -10 q50 40 40 220 q-100 25 -200 0z" fill="url(#bolsa)"/>
+ <path d="M140 760 q-20 -150 40 -210 q60 -40 120 -10 q50 40 40 220 q-100 25 -200 0z" fill="url(#trama)"/>
+ <path d="M185 548 q55 -30 110 0" stroke="#9b917e" stroke-width="5" fill="none"/>
+ <path d="M330 770 q-25 -170 50 -230 q70 -40 135 -5 q55 45 40 235 q-115 30 -225 0z" fill="url(#bolsa)"/>
+ <path d="M330 770 q-25 -170 50 -230 q70 -40 135 -5 q55 45 40 235 q-115 30 -225 0z" fill="url(#trama)"/>
+ <path d="M380 538 q60 -32 125 2" stroke="#9b917e" stroke-width="5" fill="none"/>
+ <path d="M540 765 q-15 -140 45 -195 q55 -35 110 -5 q45 40 35 200 q-95 22 -190 0z" fill="url(#bolsa)"/>
+ <path d="M540 765 q-15 -140 45 -195 q55 -35 110 -5 q45 40 35 200 q-95 22 -190 0z" fill="url(#trama)"/>
+ <path d="M240 790 q-10 -120 40 -165 q50 -30 100 -5 q40 35 30 170 q-85 22 -170 0z" fill="url(#bolsa)"/>
+ <path d="M240 790 q-10 -120 40 -165 q50 -30 100 -5 q40 35 30 170 q-85 22 -170 0z" fill="url(#trama)"/>
+ <g fill="#b0563a"><rect x="610" y="760" width="70" height="30" rx="4" transform="rotate(-12 645 775)"/><rect x="700" y="775" width="60" height="26" rx="4" transform="rotate(18 730 788)"/><rect x="110" y="780" width="55" height="24" rx="3" transform="rotate(8 137 792)"/></g>
+ <g fill="#9a958c"><circle cx="760" cy="760" r="14"/><circle cx="790" cy="775" r="10"/><circle cx="585" cy="790" r="12"/><path d="M430 800l30-18 22 20-14 18z"/><path d="M180 545l18-14 16 10-8 16z" fill="#8a857c"/><path d="M400 532l20-10 14 12-10 14z" fill="#8a857c"/><path d="M590 565l16-12 14 10-6 14z" fill="#8a857c"/></g>
+</g>
+</svg>

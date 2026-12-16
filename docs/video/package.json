@@ -1,0 +1,14 @@
+{
+  "name": "video-migue-ambiente",
+  "private": true,
+  "description": "El video que explica cómo funciona Migue Ambiente. Ver LEEME.md.",
+  "type": "module",
+  "scripts": {
+    "narrar": "node fuente/narrar.mjs",
+    "grabar-chat": "node fuente/grabar-chat.mjs",
+    "renderizar": "node fuente/renderizar.mjs"
+  },
+  "dependencies": {
+    "gsap": "^3.13.0"
+  }
+}

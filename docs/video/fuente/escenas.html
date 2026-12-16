@@ -1,0 +1,1127 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Migue Ambiente · Cómo funciona</title>
+<!--
+  Las escenas del video. Cada cuadro se dibuja con `window.dibujar(t)`: la línea
+  de tiempo se arma con los tiempos de cada palabra de la narración, así cada
+  cosa aparece cuando la voz la nombra. `renderizar.mjs` la recorre cuadro por
+  cuadro; abierta a mano (con el servidor de renderizar.mjs, ver LEEME), `?t=42`
+  muestra el segundo 42 y la barra espaciadora la reproduce con sonido.
+
+  Colores y trazos: los del panel (platform/panel/src/app/global.css y
+  componentes/Botanica.tsx). Verde profundo es territorio; azul es acción.
+-->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;600;700;800&family=Asap:wght@400;500;600;700&family=JetBrains+Mono:wght@500&display=block" rel="stylesheet">
+<style>
+  :root {
+    --azul: #0066ff; --celeste: #2eb1ff; --amarillo: #f4dc00;
+    --verde-profundo: #0e3b2a; --verde-barra: #114532; --verde-medio: #1b5e43;
+    --verde-vivo: #2e9e6b; --verde-acento: #3fbf85;
+    --sobre-verde: #dcebe2; --sobre-verde-suave: rgba(220,235,226,.62); --sobre-verde-tenue: rgba(220,235,226,.34);
+    --fondo: #f2f7f3; --papel: #ffffff; --papel-2: #f6faf7; --linea: #d7e5db; --linea-suave: #e9f1ec;
+    --tinta: #10231c; --tinta-media: #3c5349; --tinta-suave: #5c7568; --tinta-fuerte: #0e3b2a;
+    --alerta: #c74438; --ocre: #d6a51f;
+    --sombra: 0 1px 2px rgba(16,35,28,.06), 0 8px 24px rgba(16,35,28,.08);
+    --sombra-alta: 0 2px 4px rgba(16,35,28,.08), 0 18px 48px rgba(16,35,28,.14);
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { background: #000; }
+  body { width: 1920px; height: 1080px; overflow: hidden; font-family: Asap, system-ui, sans-serif; color: var(--tinta); -webkit-font-smoothing: antialiased; }
+  #lienzo { position: relative; width: 1920px; height: 1080px; overflow: hidden; background: var(--fondo); }
+  .escena { position: absolute; inset: 0; visibility: hidden; opacity: 0; }
+  .clara { background: radial-gradient(1400px 900px at 70% 20%, #fbfdfb 0%, var(--fondo) 60%, #e9f2ec 100%); }
+  .oscura { background: radial-gradient(1300px 1000px at 72% 38%, #1d6347 0%, #134a35 38%, var(--verde-profundo) 72%, #0a2c20 100%); color: #fff; }
+  .abs { position: absolute; }
+  svg.ico { width: 1em; height: 1em; display: block; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+
+  /* --- encabezado de cada escena --- */
+  .kicker { position: absolute; left: 120px; top: 92px; font: 700 22px/1 Asap; letter-spacing: .18em; text-transform: uppercase; color: var(--verde-vivo); }
+  .oscura .kicker { color: var(--verde-acento); }
+  .titulo { position: absolute; left: 118px; top: 128px; font: 800 64px/1.05 Archivo; letter-spacing: -.01em; color: var(--tinta-fuerte); }
+  .oscura .titulo { color: #fff; }
+
+  /* --- piezas comunes --- */
+  .tarjeta { background: var(--papel); border: 1px solid var(--linea); border-radius: 22px; box-shadow: var(--sombra); }
+  .pastilla { display: inline-flex; align-items: center; gap: 10px; border-radius: 999px; font: 600 24px/1 Asap; padding: 12px 20px; }
+  .chip { display: inline-flex; align-items: center; gap: 8px; border-radius: 999px; font: 600 20px/1 Asap; padding: 9px 15px; background: var(--linea-suave); color: var(--tinta-media); }
+  .chip.verde { background: #dff3e8; color: #17603f; }
+  .chip.azul { background: #e3eeff; color: #0047b3; }
+  .chip.ocre { background: #fbf0d0; color: #6b5310; }
+  .chip.rojo { background: #fbe3e0; color: #8f2a22; }
+  .mono { font-family: "JetBrains Mono", ui-monospace, monospace; font-weight: 500; }
+  .circulo { display: grid; place-items: center; border-radius: 50%; }
+
+  /* --- teléfono --- */
+  .telefono { position: absolute; border-radius: 58px; background: linear-gradient(145deg, #2b3a34, #0d1512); padding: 14px; box-shadow: 0 30px 80px rgba(0,0,0,.35), inset 0 0 0 2px rgba(255,255,255,.06); }
+  .telefono .pantalla { width: 100%; height: 100%; border-radius: 46px; overflow: hidden; background: #efeae2; }
+  .telefono .pantalla img { width: 100%; height: 100%; display: block; object-fit: cover; object-position: top; }
+
+  /* --- subtítulos --- */
+  #subtitulo { position: absolute; left: 0; right: 0; bottom: 40px; display: flex; justify-content: center; pointer-events: none; z-index: 50; }
+  #subtitulo span { max-width: 1480px; text-align: center; font: 600 35px/1.32 Asap; color: #fff; background: rgba(8,28,20,.84); padding: 10px 26px 12px; border-radius: 14px; box-shadow: 0 6px 24px rgba(0,0,0,.18); }
+  #subtitulo span:empty { display: none; }
+  #negro { position: absolute; inset: 0; background: #000; opacity: 0; z-index: 60; }
+
+  /* ===================================================== APERTURA */
+  #e-apertura .logo { left: 120px; top: 72px; display: flex; align-items: center; gap: 16px; font: 600 24px/1.2 Asap; color: var(--sobre-verde); }
+  #e-apertura .logo img { width: 58px; height: 58px; }
+  #e-apertura .hojas { left: -50px; bottom: -230px; width: 560px; color: rgba(63,191,133,.16); }
+  #e-apertura .secretaria { left: 124px; top: 318px; font: 700 24px/1.3 Asap; letter-spacing: .16em; color: var(--verde-acento); text-transform: uppercase; }
+  #e-apertura .nombre { left: 114px; top: 372px; font: 800 140px/1 Archivo; letter-spacing: -.02em; }
+  #e-apertura .nombre b { color: var(--verde-acento); font-weight: 800; }
+  #e-apertura .bajada { left: 122px; top: 548px; font: 500 48px/1.2 Asap; color: var(--sobre-verde); }
+  #e-apertura .tres { left: 120px; top: 650px; display: flex; gap: 18px; }
+  #e-apertura .tres .pastilla { background: rgba(255,255,255,.08); border: 1px solid rgba(255,255,255,.16); color: #fff; }
+  #e-apertura .tres .pastilla svg { font-size: 30px; color: var(--verde-acento); }
+  #e-apertura .migue { right: -10px; bottom: -30px; height: 1060px; }
+
+  /* ===================================================== QUÉ HACE */
+  #e-que-hace .consultas { left: 120px; top: 262px; width: 520px; height: 640px; padding: 40px 38px; }
+  .bloque-titulo { display: flex; align-items: center; gap: 16px; font: 800 40px/1 Archivo; color: var(--tinta-fuerte); }
+  .bloque-titulo .circulo { width: 64px; height: 64px; font-size: 34px; background: #dff3e8; color: var(--verde-vivo); }
+  #e-que-hace .consultas .filas { margin-top: 44px; display: grid; gap: 22px; }
+  #e-que-hace .consultas .fila { display: flex; align-items: center; gap: 18px; font: 600 32px/1 Asap; padding: 20px 24px; border-radius: 18px; background: var(--papel-2); border: 1px solid var(--linea-suave); }
+  #e-que-hace .consultas .fila svg { font-size: 34px; color: var(--verde-vivo); }
+  #e-que-hace .consultas .nota { margin-top: 40px; font: 500 24px/1.35 Asap; color: var(--tinta-suave); }
+  #e-que-hace .tramites-titulo { left: 700px; top: 262px; }
+  #e-que-hace .tramite { width: 530px; height: 286px; padding: 28px 30px; display: flex; flex-direction: column; }
+  #e-que-hace .tramite .cab { display: flex; align-items: center; gap: 16px; }
+  #e-que-hace .tramite .cab .circulo { width: 58px; height: 58px; font-size: 30px; background: #e3eeff; color: var(--azul); flex: none; }
+  #e-que-hace .tramite h3 { font: 700 33px/1.1 Archivo; color: var(--tinta-fuerte); }
+  #e-que-hace .tramite p { margin-top: 16px; font: 500 25px/1.3 Asap; color: var(--tinta-media); }
+  #e-que-hace .tramite .chips { margin-top: 14px; display: flex; gap: 10px; flex-wrap: wrap; }
+  #e-que-hace .tramite .genera { margin-top: auto; font: 500 21px/1 Asap; color: var(--tinta-suave); display: flex; align-items: center; gap: 8px; }
+  #e-que-hace .tramite .genera b { color: var(--tinta-media); font-weight: 700; }
+
+  /* ===================================================== CANALES */
+  #e-canales .canal { left: 120px; width: 380px; height: 122px; padding: 0 26px; display: flex; align-items: center; gap: 20px; }
+  #e-canales .canal .circulo { width: 66px; height: 66px; font-size: 34px; color: #fff; flex: none; }
+  #e-canales .canal h3 { font: 700 32px/1 Archivo; color: var(--tinta-fuerte); }
+  #e-canales .canal small { display: block; margin-top: 8px; font: 500 21px/1 Asap; color: var(--tinta-suave); }
+  #e-canales .canal.apagado { border-style: dashed; border-width: 2px; background: rgba(255,255,255,.6); }
+  #e-canales .adaptador { left: 590px; width: 230px; height: 86px; border-radius: 18px; background: var(--papel); border: 2px solid var(--azul); display: grid; place-items: center; text-align: center; font: 700 25px/1.1 Asap; color: var(--azul); box-shadow: var(--sombra); }
+  #e-canales .adaptador small { display: block; font: 500 19px/1 Asap; color: var(--tinta-suave); margin-top: 5px; }
+  #e-canales .salida-chip { left: 600px; }
+  #e-canales .cerebro { left: 1210px; top: 330px; width: 400px; height: 400px; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #2a7a58, var(--verde-profundo) 70%); color: #fff; display: grid; place-content: center; text-align: center; box-shadow: 0 30px 80px rgba(14,59,42,.35), 0 0 0 14px rgba(46,158,107,.12), 0 0 0 30px rgba(46,158,107,.06); }
+  #e-canales .cerebro svg { font-size: 92px; margin: 0 auto 14px; color: var(--verde-acento); stroke-width: 1.3; }
+  #e-canales .cerebro b { font: 800 42px/1.05 Archivo; }
+  #e-canales .cerebro .mono { margin-top: 14px; font-size: 21px; color: var(--sobre-verde-suave); }
+  #e-canales .ficha { width: 34px; height: 34px; border-radius: 10px; left: 0; top: 0; z-index: 5; box-shadow: 0 4px 10px rgba(0,0,0,.15); }
+  #e-canales .forma { left: 1210px; top: 762px; width: 400px; text-align: center; }
+  #e-canales .forma .chip { white-space: nowrap; }
+  #e-canales .nuevo { left: 120px; top: 808px; width: 380px; height: 96px; padding: 0 26px; display: flex; align-items: center; gap: 16px; border: 2px dashed var(--azul); background: rgba(227,238,255,.55); border-radius: 22px; font: 700 28px/1 Archivo; color: var(--azul); }
+  #e-canales .nuevo svg { font-size: 34px; }
+  #e-canales .adaptador.nuevo-ad { top: 813px; border-style: dashed; }
+  #e-canales .no-otro { left: 860px; top: 828px; font: 700 30px/1.1 Archivo; color: var(--tinta-fuerte); }
+
+  /* ===================================================== DEMO */
+  #e-demo .telefono { left: 300px; top: 70px; width: 410px; height: 858px; }
+  #e-demo .kicker, #e-demo .titulo { left: 860px; }
+  #e-demo .titulo { width: 960px; font-size: 60px; }
+  #e-demo .pasos { left: 860px; top: 304px; width: 940px; display: grid; gap: 14px; }
+  #e-demo .paso { display: flex; align-items: center; gap: 24px; padding: 16px 24px; border-radius: 20px; background: rgba(255,255,255,.05); border: 1px solid rgba(255,255,255,.09); }
+  #e-demo .paso .num { width: 56px; height: 56px; flex: none; font: 800 26px/1 Archivo; border: 2px solid var(--sobre-verde-tenue); color: var(--sobre-verde); position: relative; }
+  #e-demo .paso .num .ok { position: absolute; inset: -2px; border-radius: 50%; background: var(--verde-acento); display: grid; place-items: center; color: var(--verde-profundo); font-size: 30px; opacity: 0; }
+  #e-demo .paso h4 { font: 700 31px/1.1 Archivo; color: #fff; }
+  #e-demo .paso p { margin-top: 6px; font: 500 22px/1.25 Asap; color: var(--sobre-verde-suave); }
+  #e-demo .real { left: 862px; top: 884px; font: 500 20px/1 Asap; color: var(--sobre-verde-tenue); display: flex; align-items: center; gap: 10px; }
+  #e-demo .real i { width: 12px; height: 12px; border-radius: 50%; background: #ff5a4f; display: inline-block; box-shadow: 0 0 0 4px rgba(255,90,79,.2); }
+
+  /* ===================================================== ORQUESTADOR */
+  #e-orquestador .escalera { left: 210px; top: 262px; width: 760px; }
+  #e-orquestador .riel { left: 156px; top: 290px; width: 4px; height: 470px; background: var(--linea); border-radius: 2px; }
+  #e-orquestador .peldano { position: absolute; left: 0; width: 760px; height: 124px; display: flex; align-items: center; gap: 24px; padding: 0 28px; }
+  #e-orquestador .peldano .num { width: 64px; height: 64px; flex: none; font: 800 30px/1 Archivo; background: var(--linea-suave); color: var(--tinta-media); }
+  #e-orquestador .peldano h3 { font: 700 34px/1 Archivo; color: var(--tinta-fuerte); }
+  #e-orquestador .peldano p { margin-top: 8px; font: 500 23px/1.2 Asap; color: var(--tinta-suave); }
+  #e-orquestador .mensaje { left: 128px; top: 214px; width: 60px; height: 40px; border-radius: 12px; background: var(--azul); color: #fff; display: grid; place-items: center; font-size: 24px; box-shadow: 0 6px 16px rgba(0,102,255,.35); z-index: 4; }
+  #e-orquestador .telefono { left: 1300px; top: 120px; width: 380px; height: 794px; padding: 12px; border-radius: 52px; }
+  #e-orquestador .telefono .pantalla { border-radius: 42px; }
+  #e-orquestador .salidas { left: 1040px; top: 300px; width: 760px; display: grid; gap: 16px; }
+  #e-orquestador .salida { display: flex; align-items: center; gap: 18px; padding: 22px 26px; font: 600 28px/1.2 Asap; color: var(--tinta-media); }
+  #e-orquestador .salida svg { font-size: 34px; color: var(--azul); flex: none; }
+  #e-orquestador .salida.migue { background: #fffbe0; border-color: #ecd96a; color: var(--tinta-fuerte); }
+  #e-orquestador .salida.migue small { display: block; margin-top: 6px; font: 500 22px/1.25 Asap; color: var(--tinta-media); }
+  #e-orquestador .salida.migue img { width: 64px; height: 64px; border-radius: 50%; object-fit: cover; object-position: 50% 6%; flex: none; background: #0e3b2a; }
+  #e-orquestador .como { left: 1040px; top: 236px; display: flex; gap: 12px; }
+
+  /* ===================================================== CONOCIMIENTO */
+  #e-conocimiento .escalon { left: 200px; width: 860px; height: 150px; padding: 0 30px; display: flex; align-items: center; gap: 26px; }
+  #e-conocimiento .escalon .circulo { width: 76px; height: 76px; font-size: 38px; flex: none; }
+  #e-conocimiento .escalon h3 { font: 700 36px/1 Archivo; color: var(--tinta-fuerte); }
+  #e-conocimiento .escalon p { margin-top: 10px; font: 500 24px/1.25 Asap; color: var(--tinta-media); }
+  #e-conocimiento .escalon .chip { margin-left: auto; flex: none; }
+  #e-conocimiento .certeza { left: 104px; top: 290px; width: 50px; height: 500px; }
+  #e-conocimiento .certeza .barra { position: absolute; left: 18px; top: 40px; bottom: 40px; width: 14px; border-radius: 7px; background: linear-gradient(var(--verde-vivo), #a7d8bd 60%, #e6efe9); }
+  #e-conocimiento .certeza span { position: absolute; left: -6px; width: 70px; text-align: center; font: 700 17px/1.1 Asap; color: var(--tinta-suave); text-transform: uppercase; letter-spacing: .08em; }
+  #e-conocimiento .telefono { left: 1270px; top: 120px; width: 380px; height: 794px; padding: 12px; border-radius: 52px; }
+  #e-conocimiento .telefono .pantalla { border-radius: 42px; }
+  #e-conocimiento .nosabe { left: 1160px; top: 300px; width: 640px; padding: 30px 34px; }
+  #e-conocimiento .burbuja { background: #fff; border-radius: 0 18px 18px 18px; padding: 18px 22px; font: 400 25px/1.35 Poppins, Asap; color: #111b21; box-shadow: 0 1px .5px rgba(11,20,26,.13); border: 1px solid #eee; }
+  #e-conocimiento .nosabe .de { font: 700 20px/1 Asap; color: var(--tinta-suave); text-transform: uppercase; letter-spacing: .12em; margin-bottom: 14px; }
+  #e-conocimiento .lista { left: 1160px; top: 640px; width: 640px; padding: 26px 30px; }
+  #e-conocimiento .lista .cab { display: flex; align-items: center; gap: 12px; font: 700 22px/1 Asap; color: var(--tinta-suave); }
+  #e-conocimiento .lista .cab svg { font-size: 26px; color: var(--ocre); }
+  #e-conocimiento .lista .item { margin-top: 18px; display: flex; align-items: center; gap: 14px; font: 600 26px/1.2 Asap; color: var(--tinta-fuerte); padding: 14px 18px; border-radius: 14px; background: #fffaf0; border: 1px solid #f1e2b6; }
+  #e-conocimiento .lista .item .chip { margin-left: auto; }
+
+  /* ===================================================== FOTOS */
+  #e-fotos .columna { top: 262px; font: 800 36px/1 Archivo; color: var(--tinta-fuerte); display: flex; align-items: center; gap: 14px; }
+  #e-fotos .columna .circulo { width: 52px; height: 52px; font: 800 26px/1 Archivo; background: var(--verde-profundo); color: #fff; }
+  #e-fotos .foto { left: 120px; top: 340px; width: 560px; height: 420px; border-radius: 22px; overflow: hidden; box-shadow: var(--sombra-alta); }
+  #e-fotos .foto img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  #e-fotos .escaner { position: absolute; left: 0; right: 0; height: 90px; top: -90px; background: linear-gradient(rgba(46,177,255,0), rgba(46,177,255,.35) 80%, rgba(46,177,255,.9)); border-bottom: 3px solid var(--celeste); }
+  #e-fotos .marco { position: absolute; border: 4px solid var(--amarillo); border-radius: 14px; left: 20px; top: 190px; width: 350px; height: 200px; box-shadow: 0 0 0 9999px rgba(0,0,0,.12); }
+  #e-fotos .modelo { left: 120px; top: 784px; display: flex; gap: 12px; }
+  #e-fotos .veredictos { left: 720px; top: 340px; width: 330px; display: grid; gap: 16px; }
+  #e-fotos .veredicto { padding: 18px 20px; }
+  #e-fotos .veredicto .chip { margin-bottom: 10px; }
+  #e-fotos .veredicto p { font: 500 22px/1.25 Asap; color: var(--tinta-media); }
+  #e-fotos .divisor { left: 1110px; top: 262px; width: 2px; height: 640px; background: var(--linea); }
+  #e-fotos .despues { left: 1170px; top: 340px; width: 630px; }
+  #e-fotos .nodo { position: absolute; left: 0; width: 630px; height: 120px; display: flex; align-items: center; gap: 22px; padding: 0 26px; }
+  #e-fotos .nodo .circulo { width: 70px; height: 70px; font-size: 36px; flex: none; }
+  #e-fotos .nodo h4 { font: 700 30px/1 Archivo; color: var(--tinta-fuerte); }
+  #e-fotos .nodo p { margin-top: 8px; font: 500 22px/1.2 Asap; color: var(--tinta-suave); }
+  #e-fotos .nodo img.mini { width: 120px; height: 84px; border-radius: 10px; object-fit: cover; margin-left: auto; }
+  #e-fotos .flecha { position: absolute; left: 60px; width: 4px; height: 40px; background: var(--linea); }
+  #e-fotos .flecha::after { content: ""; position: absolute; left: -8px; bottom: -6px; border: 10px solid transparent; border-top: 12px solid var(--linea); }
+  #e-fotos .ya { left: 1170px; top: 850px; }
+
+  /* ===================================================== PANEL */
+  #e-panel .maqueta { left: 300px; top: 238px; width: 1320px; height: 700px; border-radius: 20px; overflow: hidden; box-shadow: 0 30px 90px rgba(16,35,28,.22); background: var(--fondo); display: flex; border: 1px solid var(--linea); }
+  #e-panel .barra { width: 300px; flex: none; background: var(--verde-barra); color: var(--sobre-verde); padding: 26px 18px; }
+  #e-panel .marca { display: flex; align-items: center; gap: 12px; padding: 0 10px 24px; border-bottom: 1px solid rgba(255,255,255,.09); }
+  #e-panel .marca img { width: 44px; height: 44px; border-radius: 50%; object-fit: cover; object-position: 50% 6%; background: #0b2e21; }
+  #e-panel .marca b { font: 800 22px/1 Archivo; color: #fff; }
+  #e-panel .marca b em { font-style: normal; color: var(--verde-acento); }
+  #e-panel .grupo { margin-top: 18px; padding: 0 10px 8px; font: 700 14px/1 Asap; letter-spacing: .14em; text-transform: uppercase; color: var(--sobre-verde-tenue); }
+  #e-panel .item { display: flex; align-items: center; gap: 12px; padding: 11px 12px; border-radius: 12px; font: 600 19px/1 Asap; color: var(--sobre-verde); position: relative; }
+  #e-panel .item svg { font-size: 22px; color: var(--sobre-verde-suave); }
+  #e-panel .item .luz { position: absolute; inset: 0; border-radius: 12px; background: rgba(255,255,255,.12); box-shadow: inset 3px 0 0 var(--verde-acento); opacity: 0; }
+  #e-panel .principal { position: relative; flex: 1; padding: 30px 36px; }
+  #e-panel .vista { position: absolute; inset: 30px 36px; opacity: 0; }
+  #e-panel .vista h3 { font: 800 34px/1 Archivo; color: var(--tinta-fuerte); }
+  #e-panel .vista .sub { margin-top: 8px; font: 500 20px/1.2 Asap; color: var(--tinta-suave); }
+  #e-panel .tabla { margin-top: 26px; border-radius: 16px; overflow: hidden; border: 1px solid var(--linea); background: var(--papel); }
+  #e-panel .tabla .fila { display: flex; align-items: center; gap: 16px; padding: 18px 22px; border-top: 1px solid var(--linea-suave); font: 600 21px/1.2 Asap; color: var(--tinta); }
+  #e-panel .tabla .fila:first-child { border-top: 0; }
+  #e-panel .tabla .fila svg { font-size: 26px; color: var(--tinta-suave); }
+  #e-panel .tabla .fila .chip { margin-left: auto; font-size: 17px; padding: 7px 12px; }
+  #e-panel .campo { margin-top: 18px; border-radius: 14px; border: 2px solid var(--azul); background: var(--papel); padding: 16px 20px; font: 500 23px/1.35 Asap; color: var(--tinta); box-shadow: 0 0 0 4px rgba(0,102,255,.12); }
+  #e-panel .clave { margin-top: 24px; font: 500 17px/1 "JetBrains Mono", monospace; color: var(--tinta-suave); }
+  #e-panel .cursor { display: inline-block; width: 2px; height: 26px; background: var(--azul); vertical-align: -5px; margin-left: 2px; }
+  #e-panel .boton { display: inline-flex; margin-top: 18px; background: var(--azul); color: #fff; font: 700 20px/1 Asap; padding: 13px 22px; border-radius: 12px; }
+  #e-panel .casos { margin-top: 24px; display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+  #e-panel .caso { padding: 16px; display: flex; gap: 16px; align-items: center; }
+  #e-panel .caso img { width: 120px; height: 90px; border-radius: 10px; object-fit: cover; }
+  #e-panel .caso b { font: 700 21px/1.2 Archivo; color: var(--tinta-fuerte); display: block; }
+  #e-panel .caso small { display: block; margin: 6px 0 10px; font: 500 18px/1.2 Asap; color: var(--tinta-suave); }
+  #e-panel .caso .chip { font-size: 16px; padding: 6px 11px; }
+  #e-panel .kpis { margin-top: 26px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; }
+  #e-panel .kpi { padding: 22px 24px; }
+  #e-panel .kpi small { font: 600 18px/1.2 Asap; color: var(--tinta-suave); }
+  #e-panel .kpi b { display: block; margin-top: 12px; font: 800 52px/1 Archivo; color: var(--tinta-fuerte); }
+  #e-panel .barras { margin-top: 20px; height: 200px; display: flex; align-items: flex-end; gap: 14px; padding: 20px 24px 0; }
+  #e-panel .barras i { flex: 1; border-radius: 8px 8px 0 0; background: var(--verde-vivo); opacity: .85; }
+  #e-panel .votos { margin-top: 26px; padding: 26px; display: grid; gap: 18px; }
+  #e-panel .voto { display: flex; align-items: center; gap: 16px; font: 600 22px/1.2 Asap; }
+  #e-panel .voto .riel2 { flex: 1; height: 18px; border-radius: 9px; background: var(--linea-suave); overflow: hidden; }
+  #e-panel .voto .riel2 i { display: block; height: 100%; border-radius: 9px; }
+  #e-panel .ejemplo { position: absolute; right: 16px; top: 14px; font: 700 15px/1 Asap; letter-spacing: .1em; text-transform: uppercase; color: var(--tinta-suave); background: var(--papel); border: 1px solid var(--linea); border-radius: 999px; padding: 7px 12px; z-index: 3; }
+  #e-panel .sincro { left: 1530px; top: 600px; width: 300px; padding: 20px 22px; display: flex; align-items: center; gap: 16px; z-index: 6; }
+  #e-panel .sincro .circulo { width: 62px; height: 62px; font-size: 34px; background: #e3eeff; color: var(--azul); flex: none; }
+  #e-panel .sincro b { font: 800 30px/1 Archivo; color: var(--tinta-fuerte); display: block; }
+  #e-panel .sincro small { font: 500 19px/1.2 Asap; color: var(--tinta-suave); }
+
+  /* ===================================================== INFRAESTRUCTURA */
+  #e-infraestructura .caja { border-radius: 26px; border: 1.5px solid rgba(255,255,255,.16); background: rgba(255,255,255,.04); }
+  #e-infraestructura .caja .rotulo { position: absolute; left: 28px; top: -18px; background: #12402f; padding: 6px 14px; border-radius: 10px; font: 700 21px/1 Asap; letter-spacing: .06em; color: var(--sobre-verde); display: flex; gap: 10px; align-items: center; }
+  #e-infraestructura .caja .rotulo svg { font-size: 24px; color: var(--verde-acento); }
+  #e-infraestructura .vps { left: 120px; top: 262px; width: 820px; height: 600px; }
+  #e-infraestructura .proc { width: 370px; height: 150px; border-radius: 20px; background: rgba(255,255,255,.08); border: 1px solid rgba(255,255,255,.14); padding: 20px 22px; }
+  #e-infraestructura .proc .mono { font-size: 25px; color: #fff; }
+  #e-infraestructura .proc p { margin-top: 10px; font: 500 21px/1.25 Asap; color: var(--sobre-verde-suave); }
+  #e-infraestructura .proc .punto { position: absolute; right: 20px; top: 24px; width: 12px; height: 12px; border-radius: 50%; background: var(--verde-acento); box-shadow: 0 0 0 5px rgba(63,191,133,.2); }
+  #e-infraestructura .redis { left: 150px; top: 682px; width: 760px; height: 132px; border-radius: 20px; background: rgba(220,56,44,.12); border: 1px solid rgba(255,140,120,.3); padding: 20px 24px; display: flex; align-items: center; gap: 20px; }
+  #e-infraestructura .redis svg { font-size: 54px; color: #ff8f80; flex: none; }
+  #e-infraestructura .redis b { font: 700 27px/1 Archivo; }
+  #e-infraestructura .redis p { margin-top: 8px; font: 500 21px/1.25 Asap; color: var(--sobre-verde-suave); }
+  #e-infraestructura .supa { left: 1040px; top: 262px; width: 760px; height: 420px; }
+  #e-infraestructura .serv { left: 30px; width: 700px; height: 104px; border-radius: 18px; background: rgba(62,207,142,.1); border: 1px solid rgba(62,207,142,.28); padding: 0 22px; display: flex; align-items: center; gap: 20px; }
+  #e-infraestructura .serv svg { font-size: 44px; color: #6fe0ad; flex: none; }
+  #e-infraestructura .serv b { font: 700 27px/1 Archivo; }
+  #e-infraestructura .serv p { margin-top: 6px; font: 500 21px/1.2 Asap; color: var(--sobre-verde-suave); }
+  #e-infraestructura .serv .chip { margin-left: auto; }
+  #e-infraestructura .or { left: 1040px; top: 722px; width: 760px; height: 140px; }
+  #e-infraestructura .or .dentro { position: absolute; left: 30px; top: 34px; right: 30px; display: flex; align-items: center; gap: 20px; }
+  #e-infraestructura .or .grande svg { font-size: 50px; color: var(--celeste); }
+  #e-infraestructura .or .grande { flex: none; }
+  #e-infraestructura .or b { font: 700 27px/1 Archivo; }
+  #e-infraestructura .or p { margin-top: 8px; font: 500 21px/1.25 Asap; color: var(--sobre-verde-suave); }
+  #e-infraestructura svg.lineas { position: absolute; inset: 0; width: 1920px; height: 1080px; pointer-events: none; z-index: 3; }
+  #e-infraestructura .proc .chip { margin-top: 10px; font-size: 17px; padding: 6px 11px; }
+  #e-infraestructura .etiqueta { font: 700 19px/1 Asap; padding: 8px 14px; border-radius: 999px; z-index: 4; white-space: nowrap; display: flex; align-items: center; gap: 8px; }
+  #e-infraestructura .etiqueta svg { font-size: 22px; }
+
+  /* ===================================================== PRINCIPIOS */
+  #e-principios .idea { top: 300px; width: 540px; height: 470px; padding: 44px 40px; }
+  #e-principios .idea .n { font: 800 120px/1 Archivo; color: var(--verde-vivo); opacity: .9; }
+  #e-principios .idea h3 { margin-top: 26px; font: 800 44px/1.08 Archivo; color: var(--tinta-fuerte); }
+  #e-principios .idea p { margin-top: 22px; font: 500 27px/1.35 Asap; color: var(--tinta-media); }
+  #e-principios .idea .ico-grande { position: absolute; right: 36px; top: 44px; font-size: 64px; color: var(--linea); }
+
+  /* ===================================================== CIERRE */
+  #e-cierre .migue { left: 120px; bottom: -40px; height: 1000px; }
+  #e-cierre .nombre { left: 820px; top: 300px; font: 800 132px/1 Archivo; letter-spacing: -.02em; }
+  #e-cierre .nombre b { color: var(--verde-acento); font-weight: 800; }
+  #e-cierre .lemas { left: 826px; top: 470px; display: grid; gap: 16px; }
+  #e-cierre .lema { font: 600 40px/1.1 Asap; color: var(--sobre-verde); display: flex; align-items: center; gap: 18px; }
+  #e-cierre .lema i { width: 14px; height: 14px; border-radius: 50%; background: var(--verde-acento); flex: none; }
+  #e-cierre .firmas { left: 826px; top: 760px; display: flex; align-items: center; gap: 44px; }
+  #e-cierre .firmas .muni { display: flex; align-items: center; gap: 14px; font: 600 23px/1.2 Asap; color: var(--sobre-verde); }
+  #e-cierre .firmas .muni img { width: 62px; }
+  #e-cierre .firmas .dia { display: grid; gap: 8px; font: 600 17px/1 Asap; letter-spacing: .12em; text-transform: uppercase; color: var(--sobre-verde-tenue); }
+  #e-cierre .firmas .dia img { height: 64px; }
+  #e-cierre .sep { width: 1px; height: 80px; background: rgba(255,255,255,.18); }
+</style>
+</head>
+<body>
+<div id="lienzo">
+
+  <!-- ============================================================ APERTURA -->
+  <section class="escena oscura" id="e-apertura">
+    <svg class="abs hojas" viewBox="0 0 200 200" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M34 196C34 150 46 104 74 68 96 40 128 20 166 8"/>
+      <path d="M48 150c-14-6-26-2-34 8 10 10 24 12 34 4 8-6 10-14 8-22-3 4-6 8-8 10z"/>
+      <path d="M62 112c-16-3-28 3-34 15 12 8 26 7 34-3 6-7 6-15 3-23-2 5-2 8-3 11z"/>
+      <path d="M84 76c-15-6-28-2-36 9 11 9 25 10 34 1 7-7 8-15 6-23-2 5-3 9-4 13z"/>
+      <path d="M86 74c4-15 15-24 29-25-2 14-11 25-23 28-4 1-6 0-6-3z"/>
+      <path d="M110 48c6-14 18-21 32-20-4 14-14 23-27 25-4 0-6-2-5-5z"/>
+      <path d="M138 24c8-11 20-16 33-13-6 12-17 19-30 19-3 0-4-3-3-6z"/>
+    </svg>
+    <img class="abs migue" src="/marca/fotos/migue-ambiente-fondo.png" alt="">
+    <div class="abs logo"><img src="/marca/logos/muni.png" alt=""><span>Municipalidad de<br>San Miguel de Tucumán</span></div>
+    <div class="abs secretaria">Secretaría de Ambiente y Desarrollo Sustentable</div>
+    <div class="abs nombre">Migue <b>Ambiente</b></div>
+    <div class="abs bajada">Cómo funciona por dentro</div>
+    <div class="abs tres">
+      <span class="pastilla" data-i="persona">Lo que ve el vecino</span>
+      <span class="pastilla" data-i="tablero">Lo que ve el equipo</span>
+      <span class="pastilla" data-i="engranaje">Lo que pasa en el medio</span>
+    </div>
+  </section>
+
+  <!-- ============================================================ QUÉ HACE -->
+  <section class="escena clara" id="e-que-hace">
+    <div class="kicker">01 · Qué hace</div>
+    <div class="titulo">Consultas y trámites</div>
+    <div class="abs tarjeta consultas">
+      <div class="bloque-titulo"><span class="circulo" data-i="lupa"></span>Consultas</div>
+      <div class="filas">
+        <div class="fila" data-i="bolsa">Residuos</div>
+        <div class="fila" data-i="pin">Puntos Verdes</div>
+        <div class="fila" data-i="camion">Recolección</div>
+      </div>
+      <div class="nota">Responde con lo que el área le enseñó.</div>
+    </div>
+    <div class="abs bloque-titulo tramites-titulo"><span class="circulo" data-i="carpeta" style="background:#e3eeff;color:var(--azul)"></span>Trámites</div>
+    <div class="abs tarjeta tramite" id="t-retiro" style="left:700px;top:350px">
+      <div class="cab"><span class="circulo" data-i="ladrillos"></span><h3>Retiro de residuos<br>no habituales</h3></div>
+      <div class="chips"><span class="chip ocre">Escombros</span><span class="chip verde">Poda</span><span class="chip azul">Muebles</span></div>
+      <div class="genera" data-i="ticket">Genera un ticket · <b>Pedido No Habitual</b></div>
+    </div>
+    <div class="abs tarjeta tramite" id="t-reclamo" style="left:1270px;top:350px">
+      <div class="cab"><span class="circulo" data-i="camion"></span><h3>Falta de<br>recolección</h3></div>
+      <p>Cuando no pasó el camión.</p>
+      <div class="genera" data-i="ticket">Genera un ticket · <b>Falta de Recolección</b></div>
+    </div>
+    <div class="abs tarjeta tramite" id="t-basural" style="left:700px;top:660px;height:250px">
+      <div class="cab"><span class="circulo" data-i="alerta"></span><h3>Basural o<br>volcadero</h3></div>
+      <div class="genera" data-i="ticket">Genera un ticket · <b>Basural o Volcadero</b></div>
+    </div>
+    <div class="abs tarjeta tramite" id="t-programas" style="left:1270px;top:660px;height:250px">
+      <div class="cab"><span class="circulo" data-i="birrete"></span><h3>Programas</h3></div>
+      <div class="chips"><span class="chip verde">Educa</span><span class="chip azul">Transforma</span><span class="chip ocre">Separá</span></div>
+      <div class="genera" data-i="carpeta">Genera una <b>solicitud</b></div>
+    </div>
+  </section>
+
+  <!-- ============================================================ CANALES -->
+  <section class="escena clara" id="e-canales">
+    <div class="kicker">02 · Canales</div>
+    <div class="titulo">Varias puertas, un solo cerebro</div>
+    <div class="abs tarjeta canal" id="c-telegram" style="top:290px"><span class="circulo" style="background:#229ed9" data-i="avion"></span><div><h3>Telegram</h3><small>@MigueAmbienteBot</small></div></div>
+    <div class="abs tarjeta canal" id="c-web" style="top:450px"><span class="circulo" style="background:var(--verde-vivo)" data-i="ventana"></span><div><h3>Chat web</h3><small>la página de Migue</small></div></div>
+    <div class="abs tarjeta canal apagado" id="c-whatsapp" style="top:610px"><span class="circulo" style="background:#25d366" data-i="tel"></span><div><h3>WhatsApp</h3><small>listo para encenderse</small></div></div>
+    <div class="abs adaptador" id="a-telegram" style="top:308px">traductor<small>de ida y vuelta</small></div>
+    <div class="abs adaptador" id="a-web" style="top:468px">traductor<small>de ida y vuelta</small></div>
+    <div class="abs adaptador" id="a-whatsapp" style="top:628px">traductor<small>de ida y vuelta</small></div>
+    <svg class="abs" id="c-lineas" style="left:0;top:0;width:1920px;height:1080px" viewBox="0 0 1920 1080" fill="none" stroke-linecap="round">
+      <g stroke="#c6d8cc" stroke-width="3">
+        <path d="M500 351H590"/><path d="M500 511H590"/><path d="M500 671H590"/>
+        <path d="M820 351C960 351 1040 470 1214 515"/><path d="M820 511H1210"/><path d="M820 671C960 671 1040 560 1214 545"/>
+      </g>
+    </svg>
+    <div class="abs cerebro" id="cerebro"><span data-i="cerebro"></span><b>Un solo<br>cerebro</b><div class="mono">procesarMensaje()</div></div>
+    <div class="abs forma"><span class="chip azul">el mismo mensaje para todos</span></div>
+    <div class="abs ficha" id="f-tg" style="background:#229ed9"></div>
+    <div class="abs ficha" id="f-web" style="background:var(--verde-vivo)"></div>
+    <div class="abs ficha" id="f-wa" style="background:#25d366"></div>
+    <div class="abs ficha" id="g-tg" style="background:var(--azul);border-radius:50%"></div>
+    <div class="abs ficha" id="g-web" style="background:var(--azul);border-radius:50%"></div>
+    <div class="abs ficha" id="g-wa" style="background:var(--azul);border-radius:50%"></div>
+    <div class="abs chip azul salida-chip" id="s-botones" style="top:404px;left:612px">→ botones</div>
+    <div class="abs chip azul salida-chip" id="s-burbujas" style="top:564px;left:604px">→ burbujas</div>
+    <div class="abs chip azul salida-chip" id="s-listas" style="top:724px;left:628px">→ listas</div>
+    <div class="abs nuevo"><span data-i="mas"></span>Canal nuevo</div>
+    <div class="abs adaptador nuevo-ad">traductor<small>nuevo</small></div>
+    <div class="abs no-otro">…y no otro bot.</div>
+  </section>
+
+  <!-- ============================================================ DEMO -->
+  <section class="escena oscura" id="e-demo">
+    <div class="telefono"><div class="pantalla"><img id="clip-retiro" alt=""></div></div>
+    <div class="kicker">03 · En el chat web</div>
+    <div class="titulo">Un retiro de escombros,<br>de punta a punta</div>
+    <div class="abs pasos">
+      <div class="paso" id="p1"><span class="circulo num">1<span class="ok" data-i="check"></span></span><div><h4>Requisitos y foto</h4><p>Y la regla de oro: no sacar nada a la vereda todavía</p></div></div>
+      <div class="paso" id="p2"><span class="circulo num">2<span class="ok" data-i="check"></span></span><div><h4>Qué es y cuánto hay</h4><p>4 bolsas de escombros: entra en el retiro gratuito</p></div></div>
+      <div class="paso" id="p3"><span class="circulo num">3<span class="ok" data-i="check"></span></span><div><h4>Dónde</h4><p>Calle y número, o la ubicación de Google Maps</p></div></div>
+      <div class="paso" id="p4"><span class="circulo num">4<span class="ok" data-i="check"></span></span><div><h4>Pedido registrado</h4><p>Con el plazo que se promete y la fecha en que vence</p></div></div>
+      <div class="paso" id="p5"><span class="circulo num">5<span class="ok" data-i="check"></span></span><div><h4>¿Te resultó fácil?</h4><p>Una sola pregunta al final</p></div></div>
+    </div>
+    <div class="abs real"><i></i>Grabación real del chat web, en modo demostración: sin datos de vecinos</div>
+  </section>
+
+  <!-- ============================================================ ORQUESTADOR -->
+  <section class="escena clara" id="e-orquestador">
+    <div class="kicker">04 · El orquestador</div>
+    <div class="titulo">El orden es la política</div>
+    <div class="abs riel"></div>
+    <div class="abs mensaje" data-i="sobre"></div>
+    <div class="abs escalera">
+      <div class="peldano tarjeta" id="o1" style="top:0"><span class="circulo num">1</span><div><h3>Exclusiones</h3><p>gas, agua, alumbrado… se deriva en el acto</p></div></div>
+      <div class="peldano tarjeta" id="o2" style="top:140px"><span class="circulo num">2</span><div><h3>Voto</h3><p>¿tocó un botón para votar?</p></div></div>
+      <div class="peldano tarjeta" id="o3" style="top:280px"><span class="circulo num">3</span><div><h3>Trámite a medias</h3><p>sigue donde quedó</p></div></div>
+      <div class="peldano tarjeta" id="o4" style="top:420px"><span class="circulo num">4</span><div><h3>Clasificar qué quiere</h3><p>atajos para lo obvio · modelo para el resto</p></div></div>
+    </div>
+    <div class="abs chip rojo" id="o-interrumpe" style="left:640px;top:220px">aunque haya un trámite a medias</div>
+    <div class="telefono"><div class="pantalla"><img id="clip-gas" alt=""></div></div>
+    <div class="abs como"><span class="chip verde" id="o-atajos">atajos: saludo, /start, «gracias»</span><span class="chip azul" id="o-modelo">modelo de lenguaje</span></div>
+    <div class="abs salidas">
+      <div class="salida tarjeta" data-i="carpeta">Empieza un trámite</div>
+      <div class="salida tarjeta" data-i="lupa">Busca en lo que sabe</div>
+      <div class="salida tarjeta" data-i="mano">Saludo, menú o pedido de hablar con una persona</div>
+      <div class="salida tarjeta migue"><img src="/marca/fotos/migue-ambiente-fondo.png" alt=""><div>¿No es de Ambiente?<small>Va a Migue, el asistente general de la Municipalidad</small></div></div>
+    </div>
+  </section>
+
+  <!-- ============================================================ CONOCIMIENTO -->
+  <section class="escena clara" id="e-conocimiento">
+    <div class="kicker">05 · Las consultas</div>
+    <div class="titulo">Tres escalones de confianza</div>
+    <div class="abs certeza"><span style="top:0">más<br>certeza</span><div class="barra"></div><span style="bottom:0">menos</span></div>
+    <div class="abs tarjeta escalon" id="k1" style="top:290px"><span class="circulo" style="background:#dff3e8;color:var(--verde-vivo)" data-i="comillas"></span><div><h3>Respuesta fija</h3><p>Se manda tal cual la escribió el equipo</p></div><span class="chip verde">sin modelo</span></div>
+    <div class="abs tarjeta escalon" id="k2" style="top:465px"><span class="circulo" style="background:#e3eeff;color:var(--azul)" data-i="globo"></span><div><h3>Pregunta frecuente</h3><p>La escribió el área; el modelo la adapta</p></div><span class="chip azul">el modelo adapta</span></div>
+    <div class="abs tarjeta escalon" id="k3" style="top:640px"><span class="circulo" style="background:#fbf0d0;color:#8a6a10" data-i="documento"></span><div><h3>Documento oficial</h3><p>El modelo arma la respuesta con los fragmentos</p></div><span class="chip ocre">el modelo redacta</span></div>
+    <div class="telefono"><div class="pantalla"><img id="clip-cubiertas" alt=""></div></div>
+    <div class="abs tarjeta nosabe">
+      <div class="de">Migue, ante la duda</div>
+      <div class="burbuja">No tengo esa información con la certeza suficiente para respondértela. Ya la registré para que el equipo de Ambiente la revise.</div>
+    </div>
+    <div class="abs tarjeta lista">
+      <div class="cab"><span data-i="pregunta"></span>Panel · Lo que no supo contestar</div>
+      <div class="item">¿Reciclan telgopor?<span class="chip ocre">para escribir una FAQ</span></div>
+    </div>
+  </section>
+
+  <!-- ============================================================ FOTOS -->
+  <section class="escena clara" id="e-fotos">
+    <div class="kicker">06 · Las fotos</div>
+    <div class="titulo">Dos momentos</div>
+    <div class="abs columna" id="col1" style="left:120px;top:262px"><span class="circulo">1</span>Durante la charla</div>
+    <div class="abs foto"><img src="../salida/chat/escombros.jpg" alt=""><div class="escaner"></div><div class="marco"></div></div>
+    <div class="abs modelo"><span class="chip azul" data-i="ojo">modelo de visión</span></div>
+    <div class="abs veredictos">
+      <div class="tarjeta veredicto" id="v1"><span class="chip verde">válida</span><p>Muestra residuos no habituales: queda en el ticket</p></div>
+      <div class="tarjeta veredicto" id="v2"><span class="chip ocre">no corresponde</span><p>Pide otra foto, una sola vez</p></div>
+      <div class="tarjeta veredicto" id="v3"><span class="chip">no evaluada</span><p>Si la visión falla, el trámite sigue</p></div>
+    </div>
+    <div class="abs divisor"></div>
+    <div class="abs columna" id="col2" style="left:1170px;top:262px"><span class="circulo">2</span>Después</div>
+    <div class="abs despues">
+      <div class="nodo tarjeta" id="n1" style="top:0"><span class="circulo" style="background:#e3eeff;color:var(--azul)" data-i="engranaje"></span><div><h4>Un proceso aparte</h4><p class="mono" style="font-size:19px">migue-worker · cola de trabajos</p></div></div>
+      <div class="flecha" id="fl1" style="top:132px"></div>
+      <div class="nodo tarjeta" id="n2" style="top:184px"><span class="circulo" style="background:#dff3e8;color:var(--verde-vivo)" data-i="cubo"></span><div><h4>Guarda la foto</h4><p>en el depósito de archivos</p></div></div>
+      <div class="flecha" id="fl2" style="top:316px"></div>
+      <div class="nodo tarjeta" id="n3" style="top:368px"><span class="circulo" style="background:#fbf0d0;color:#8a6a10" data-i="ticket"></span><div><h4>Junto al pedido</h4><p>Pedido No Habitual</p></div><img class="mini" src="../salida/chat/escombros.jpg" alt=""></div>
+    </div>
+    <div class="abs ya"><span class="chip verde" data-i="check">el vecino ya tiene su respuesta</span></div>
+  </section>
+
+  <!-- ============================================================ PANEL -->
+  <section class="escena clara" id="e-panel">
+    <div class="kicker">07 · El panel</div>
+    <div class="titulo">Lo que ve el equipo</div>
+    <div class="abs maqueta">
+      <div class="barra">
+        <div class="marca"><img src="/marca/fotos/migue-ambiente-fondo.png" alt=""><b>Migue <em>Ambiente</em></b></div>
+        <div class="item" id="m-tablero" style="margin-top:16px"><i class="luz"></i><span data-i="tablero"></span>Tablero</div>
+        <div class="grupo">Lo que Migue sabe</div>
+        <div class="item" id="m-documentos"><i class="luz"></i><span data-i="p-documentos"></span>Documentos</div>
+        <div class="item" id="m-conocimiento"><i class="luz"></i><span data-i="p-respuestas"></span>Conocimiento</div>
+        <div class="item" id="m-reglas"><i class="luz"></i><span data-i="p-reglas"></span>Reglas</div>
+        <div class="grupo">El día a día</div>
+        <div class="item" id="m-clima"><i class="luz"></i><span data-i="p-clima"></span>Clima</div>
+        <div class="item" id="m-interacciones"><i class="luz"></i><span data-i="p-mensajes"></span>Interacciones</div>
+        <div class="item" id="m-asesor"><i class="luz"></i><span data-i="p-asesor"></span>Pedidos de asesor</div>
+        <div class="item" id="m-casos"><i class="luz"></i><span data-i="p-casos"></span>Pedidos y reclamos</div>
+        <div class="item" id="m-metricas"><i class="luz"></i><span data-i="p-metricas"></span>Métricas</div>
+        <div class="grupo">Administración</div>
+        <div class="item" id="m-personal"><i class="luz"></i><span data-i="p-personal"></span>Personal</div>
+      </div>
+      <div class="principal">
+        <span class="ejemplo">Ilustración · datos de ejemplo</span>
+        <div class="vista" id="v-tablero"><h3>Tablero</h3><div class="sub">Cómo viene el día</div>
+          <div class="kpis">
+            <div class="kpi tarjeta"><small>Conversaciones hoy</small><b>48</b></div>
+            <div class="kpi tarjeta"><small>Pedidos nuevos</small><b>6</b></div>
+            <div class="kpi tarjeta"><small>Piden un asesor</small><b>2</b></div>
+          </div>
+          <div class="tabla" style="margin-top:22px">
+            <div class="fila"><span data-i="p-casos"></span>Pedido No Habitual · Lamadrid 50<span class="chip verde">nuevo</span></div>
+            <div class="fila"><span data-i="p-asesor"></span>Un vecino quiere hablar con alguien del área<span class="chip rojo">sin atender</span></div>
+            <div class="fila"><span data-i="pregunta"></span>3 preguntas sin respuesta esta semana<span class="chip ocre">para revisar</span></div>
+          </div></div>
+        <div class="vista" id="v-documentos"><h3>Documentos</h3><div class="sub">Lo que Migue lee para responder</div>
+          <div class="tabla">
+            <div class="fila"><span data-i="p-documentos"></span>Guía de separación de residuos.pdf<span class="chip verde">indexado</span></div>
+            <div class="fila"><span data-i="p-documentos"></span>Puntos Verdes de la ciudad.pdf<span class="chip verde">indexado</span></div>
+            <div class="fila"><span data-i="p-documentos"></span>Programa Separá.docx<span class="chip ocre">indexando…</span></div>
+          </div></div>
+        <div class="vista" id="v-conocimiento"><h3>Conocimiento</h3><div class="sub">Preguntas frecuentes escritas por el área</div>
+          <div class="tabla">
+            <div class="fila"><span data-i="p-respuestas"></span>¿Qué días pasa el camión por mi barrio?<span class="chip azul">FAQ</span></div>
+            <div class="fila"><span data-i="p-respuestas"></span>¿Dónde queda el Punto Verde más cercano?<span class="chip azul">FAQ</span></div>
+            <div class="fila"><span data-i="p-respuestas"></span>¿Qué hago con las pilas usadas?<span class="chip azul">FAQ</span></div>
+          </div></div>
+        <div class="vista" id="v-reglas"><h3>Textos y reglas</h3><div class="sub">Cada frase que Migue le dice al vecino</div>
+          <div class="clave">retiro_pedir_foto</div>
+          <div class="campo">Por favor, enviame ahora la foto de los residuos.<span class="cursor"></span></div>
+          <span class="boton">Guardar</span></div>
+        <div class="vista" id="v-casos"><h3>Pedidos y reclamos</h3><div class="sub">Con la foto y lo que dijo la visión</div>
+          <div class="casos">
+            <div class="caso tarjeta"><img src="../salida/chat/escombros.jpg" alt=""><div><b>Pedido No Habitual</b><small>Lamadrid 50 · 4 bolsas</small><span class="chip verde">foto válida</span></div></div>
+            <div class="caso tarjeta"><img src="../salida/chat/escombros.jpg" alt="" style="filter:hue-rotate(60deg) saturate(.6)"><div><b>Falta de Recolección</b><small>hace 2 días sin servicio</small><span class="chip ocre">dudosa</span></div></div>
+          </div></div>
+        <div class="vista" id="v-asesor"><h3>Pedidos de asesor</h3><div class="sub">Vecinos que pidieron hablar con una persona</div>
+          <div class="tabla">
+            <div class="fila"><span data-i="p-asesor"></span>Quiere hablar con alguien del área · hace 5 min<span class="chip rojo">sin atender</span></div>
+            <div class="fila"><span data-i="p-asesor"></span>Consulta por un reclamo anterior · hace 1 h<span class="chip verde">atendido</span></div>
+            <div class="fila"><span data-i="p-asesor"></span>Pregunta por los Puntos Verdes · ayer<span class="chip verde">atendido</span></div>
+          </div></div>
+        <div class="vista" id="v-clima"><h3>Clima</h3><div class="sub">Los votos del vecino, junto a la respuesta que valoró</div>
+          <div class="tarjeta votos">
+            <div class="voto">👍 Le sirvió<div class="riel2"><i style="width:78%;background:var(--verde-vivo)"></i></div></div>
+            <div class="voto">👎 No le sirvió<div class="riel2"><i style="width:22%;background:var(--alerta)"></i></div></div>
+          </div></div>
+        <div class="vista" id="v-metricas"><h3>Métricas</h3><div class="sub">A cuánta gente atendió, cómo resolvió y cuánto costó</div>
+          <div class="kpis">
+            <div class="kpi tarjeta"><small>Personas atendidas</small><b>1.240</b></div>
+            <div class="kpi tarjeta"><small>Resueltas por Migue</small><b>86 %</b></div>
+            <div class="kpi tarjeta"><small>Costo de los modelos</small><b>US$ 9</b></div>
+          </div>
+          <div class="tarjeta barras"><i style="height:40%"></i><i style="height:55%"></i><i style="height:48%"></i><i style="height:70%"></i><i style="height:62%"></i><i style="height:84%"></i><i style="height:76%"></i><i style="height:92%"></i></div></div>
+      </div>
+    </div>
+    <div class="abs tarjeta sincro"><span class="circulo" data-i="reloj"></span><div><b>&lt; 1 minuto</b><small>del panel al bot, sin reiniciar nada</small></div></div>
+  </section>
+
+  <!-- ============================================================ INFRAESTRUCTURA -->
+  <section class="escena oscura" id="e-infraestructura">
+    <div class="kicker">08 · Por dentro</div>
+    <div class="titulo">Dónde corre cada cosa</div>
+    <div class="abs caja vps"><div class="rotulo"><span data-i="servidor"></span>Servidor virtual · PM2 detrás de nginx</div></div>
+    <div class="abs proc" id="pr-bot" style="left:150px;top:310px"><i class="punto"></i><div class="mono">migue-ambiente</div><p>el bot: canales y lógica</p></div>
+    <div class="abs proc" id="pr-worker" style="left:540px;top:310px"><i class="punto"></i><div class="mono">migue-worker</div><p>documentos y fotos, aparte</p></div>
+    <div class="abs proc" id="pr-panel" style="left:540px;top:490px"><i class="punto"></i><div class="mono">migue-panel</div><p>el panel de gestión</p><span class="chip ocre" id="e-llaves">sin llaves maestras</span></div>
+    <div class="abs proc" id="pr-chat" style="left:150px;top:490px"><i class="punto"></i><div class="mono">migue-chat</div><p>la página del chat</p></div>
+    <div class="abs redis" id="redis"><span data-i="cilindro"></span><div><b>Redis · lo pasajero</b><p>trámites a medias y sesiones del chat</p></div></div>
+    <div class="abs caja supa"><div class="rotulo"><span data-i="nube"></span>Supabase · São Paulo</div></div>
+    <div class="abs serv" id="sv-pg" style="left:1070px;top:300px"><span data-i="cilindro"></span><div><b>Base de datos</b><p>catálogo, charlas, pedidos, votos</p></div><span class="chip verde" id="rls" data-i="escudo">RLS</span></div>
+    <div class="abs serv" id="sv-st" style="left:1070px;top:424px"><span data-i="cubo"></span><div><b>Archivos</b><p>documentos y fotos de los vecinos</p></div></div>
+    <div class="abs serv" id="sv-auth" style="left:1070px;top:548px"><span data-i="llave"></span><div><b>Cuentas</b><p>las del personal del panel</p></div></div>
+    <div class="abs caja or"><div class="rotulo"><span data-i="chispa"></span>OpenRouter</div><div class="dentro"><span class="grande" data-i="chispa"></span><div><b>Modelos de lenguaje</b><p>clasificar, responder y mirar fotos</p></div></div></div>
+    <svg class="lineas" viewBox="0 0 1920 1080" fill="none" stroke-linecap="round">
+      <path id="l-supa" d="M942 420H1038" stroke="#3fbf85" stroke-width="4"/>
+      <path id="l-or" d="M942 800H1038" stroke="#2eb1ff" stroke-width="4"/>
+    </svg>
+    <div class="abs etiqueta" id="e-personal" style="left:1380px;top:244px;background:#174f39;color:#bdf0d6"><span data-i="escudo"></span>solo ve datos el personal del área</div>
+  </section>
+
+  <!-- ============================================================ PRINCIPIOS -->
+  <section class="escena clara" id="e-principios">
+    <div class="kicker">09 · Principios</div>
+    <div class="titulo">Tres ideas que sostienen todo</div>
+    <div class="abs tarjeta idea" id="i1" style="left:120px"><span class="ico-grande" data-i="pregunta"></span><div class="n">1</div><h3>Ante la duda, preguntar</h3><p>O admitir que no se sabe. Una pregunta de más cuesta menos que un dato inventado.</p></div>
+    <div class="abs tarjeta idea" id="i2" style="left:690px"><span class="ico-grande" data-i="escudo"></span><div class="n">2</div><h3>Nada que falle corta la conversación</h3><p>Ni un pedido que no se pudo guardar, ni la visión, ni la encuesta.</p></div>
+    <div class="abs tarjeta idea" id="i3" style="left:1260px"><span class="ico-grande" data-i="comillas"></span><div class="n">3</div><h3>Textos y reglas son datos</h3><p>No código: los maneja el área desde el panel, sin esperar una actualización.</p></div>
+  </section>
+
+  <!-- ============================================================ CIERRE -->
+  <section class="escena oscura" id="e-cierre">
+    <img class="abs migue" src="/marca/fotos/migue-ambiente-fondo.png" alt="">
+    <div class="abs nombre">Migue <b>Ambiente</b></div>
+    <div class="abs lemas">
+      <div class="lema" id="l1"><i></i>Un solo cerebro</div>
+      <div class="lema" id="l2"><i></i>Varios canales</div>
+      <div class="lema" id="l3"><i></i>Un equipo que le enseña todos los días</div>
+    </div>
+    <div class="abs firmas">
+      <div class="muni"><img src="/marca/logos/muni.png" alt=""><span>Municipalidad de<br>San Miguel de Tucumán</span></div>
+      <div class="sep"></div>
+      <div class="dia">Desarrollado por<img src="/platform/panel/public/marca/dia-sobre-oscuro.png" alt=""></div>
+    </div>
+  </section>
+
+  <div id="subtitulo"><span></span></div>
+  <div id="negro"></div>
+</div>
+
+<script src="../node_modules/gsap/dist/gsap.min.js"></script>
+<script type="module">
+// ===========================================================================
+// Íconos: la misma gramática que los del panel (viewBox 20, trazo 1,6,
+// puntas redondas). Los `p-*` son copia textual de componentes/Botanica.tsx.
+// ===========================================================================
+const ICONOS = {
+  "p-documentos": '<path d="M11.5 2.5H6a1.5 1.5 0 0 0-1.5 1.5v11A1.5 1.5 0 0 0 6 16.5h8a1.5 1.5 0 0 0 1.5-1.5V6.5z"/><path d="M11.5 2.5v4h4"/><path d="M7.5 10.5h5M7.5 13h3.5"/>',
+  "p-respuestas": '<path d="M17 9.5c0 3.3-3.1 6-7 6-.9 0-1.7-.1-2.5-.4L3.5 17l.9-3.1A5.6 5.6 0 0 1 3 9.5c0-3.3 3.1-6 7-6s7 2.7 7 6z"/><path d="M7.5 9.5l1.8 1.8 3.2-3.4"/>',
+  "p-reglas": '<path d="M10 3v14M6 17h8"/><path d="M4 6.5h12"/><path d="M4 6.5 2 11.5a2.6 2.6 0 0 0 4 0z"/><path d="M16 6.5l2 5a2.6 2.6 0 0 1-4 0z"/>',
+  "p-casos": '<path d="M2.5 6.5h8v7h-8z"/><path d="M10.5 9h3.2l2.3 2.6v1.9h-5.5z"/><circle cx="6" cy="15" r="1.6"/><circle cx="13.5" cy="15" r="1.6"/>',
+  "p-metricas": '<path d="M3 17h14"/><path d="M6 17V11M10 17V5.5M14 17V8.5"/>',
+  "p-personal": '<circle cx="8" cy="7" r="2.7"/><path d="M2.8 16.5c0-2.6 2.3-4.4 5.2-4.4s5.2 1.8 5.2 4.4"/><path d="M13.5 5.2a2.6 2.6 0 0 1 0 5"/><path d="M15 12.5c1.4.6 2.3 1.9 2.3 3.6"/>',
+  "p-mensajes": '<path d="M3 6a2.5 2.5 0 0 1 2.5-2.5h9A2.5 2.5 0 0 1 17 6v5.5a2.5 2.5 0 0 1-2.5 2.5H8l-3.5 3v-3A2.5 2.5 0 0 1 3 11.5z"/><path d="M6.5 7.5h7M6.5 10.3h4.5"/>',
+  "p-clima": '<path d="M7.4 6.6a3 3 0 1 1 4.3 3.2"/><path d="M7.6 2.9v1.2M3.6 6.6h1.2M4.6 3.5l.9.9M10.6 3.5l-.9.9" stroke-width="1.4"/><path d="M6.4 16.5a3 3 0 0 1-.3-6 4 4 0 0 1 7.5 1.1 2.5 2.5 0 0 1-.4 4.9z"/>',
+  "p-asesor": '<path d="M4.2 3.4l2.3-.9 1.7 3.4-1.5 1.5a9.5 9.5 0 0 0 3.9 3.9l1.5-1.5 3.4 1.7-.9 2.3c-.3.8-1.1 1.3-1.9 1.1A13 13 0 0 1 3.1 5.3c-.2-.8.3-1.6 1.1-1.9z"/>',
+  tablero: '<rect x="3" y="3.5" width="14" height="13" rx="2.2"/><path d="M8.6 3.5v13"/><path d="M8.6 10h8.4"/>',
+  persona: '<circle cx="10" cy="6.5" r="3"/><path d="M4 17c0-3.2 2.7-5.3 6-5.3s6 2.1 6 5.3"/>',
+  engranaje: '<circle cx="10" cy="10" r="2.6"/><path d="M10 2.8v2M10 15.2v2M17.2 10h-2M4.8 10h-2M15.1 4.9l-1.4 1.4M6.3 13.7l-1.4 1.4M15.1 15.1l-1.4-1.4M6.3 6.3 4.9 4.9"/>',
+  lupa: '<circle cx="8.8" cy="8.8" r="5.3"/><path d="m12.8 12.8 4.2 4.2"/>',
+  bolsa: '<path d="M5 7.5h10l-1 9H6z"/><path d="M7.5 7.5c0-2 1.1-4 2.5-4s2.5 2 2.5 4"/><path d="M8 5.2 6.6 3.4M12 5.2l1.4-1.8"/>',
+  pin: '<path d="M10 17.5s5.5-5 5.5-9.3a5.5 5.5 0 0 0-11 0c0 4.3 5.5 9.3 5.5 9.3z"/><path d="M10 11c-1.6 0-2.4-1.2-2.4-2.6 1.6 0 2.4 1 2.4 2.6zm0 0c0-1.8 1-3 2.6-3 0 1.6-1 3-2.6 3z"/>',
+  camion: '<path d="M2.5 6.5h8v7h-8z"/><path d="M10.5 9h3.2l2.3 2.6v1.9h-5.5z"/><circle cx="6" cy="15" r="1.6"/><circle cx="13.5" cy="15" r="1.6"/>',
+  carpeta: '<path d="M2.8 6.2a1.7 1.7 0 0 1 1.7-1.7h3.2l1.6 1.8h6.2a1.7 1.7 0 0 1 1.7 1.7v6.8a1.7 1.7 0 0 1-1.7 1.7H4.5a1.7 1.7 0 0 1-1.7-1.7z"/>',
+  ladrillos: '<rect x="2.5" y="4" width="15" height="12" rx="1.2"/><path d="M2.5 8h15M2.5 12h15M7.5 4v4M12.5 8v4M7.5 12v4"/>',
+  alerta: '<path d="M10 3.2 17.4 16H2.6z"/><path d="M10 8v3.6M10 13.8v.2"/>',
+  birrete: '<path d="M10 4 2.5 7.6 10 11.2l7.5-3.6z"/><path d="M5.5 9.1v3.6c1.2 1.3 2.8 2 4.5 2s3.3-.7 4.5-2V9.1"/><path d="M17.5 7.6v4.2"/>',
+  ticket: '<path d="M3 6.2A1.2 1.2 0 0 1 4.2 5h11.6A1.2 1.2 0 0 1 17 6.2V8a2 2 0 0 0 0 4v1.8a1.2 1.2 0 0 1-1.2 1.2H4.2A1.2 1.2 0 0 1 3 13.8V12a2 2 0 0 0 0-4z"/><path d="M12 5v10" stroke-dasharray="1.5 2"/>',
+  avion: '<path d="M17.5 3.2 2.6 9.1c-.6.3-.6 1.1 0 1.3l3.6 1.3 1.4 4.4c.2.6.9.7 1.3.3l2-2 3.7 2.8c.5.4 1.2.1 1.3-.5l2.4-12.4c.1-.8-.5-1.3-1.2-1.1z"/><path d="m6.2 11.7 8.3-5.6-6 6.9"/>',
+  ventana: '<rect x="2.5" y="3.5" width="15" height="13" rx="2"/><path d="M2.5 7h15"/><path d="M6 10.5h5.5a1.5 1.5 0 0 1 1.5 1.5v.5a1.5 1.5 0 0 1-1.5 1.5H8l-2 1.3z"/>',
+  tel: '<path d="M10 2.8a7.2 7.2 0 0 0-6.2 10.9L2.8 17.2l3.6-1a7.2 7.2 0 1 0 3.6-13.4z"/><path d="M7.3 7.1c.3 2.4 2.6 4.8 5.3 5.5l1-1.3-1.7-1-.9.8c-.9-.4-1.9-1.4-2.3-2.3l.8-.9-1-1.7z"/>',
+  cerebro: '<circle cx="10" cy="10" r="2.2"/><circle cx="4.5" cy="5" r="1.5"/><circle cx="15.5" cy="5" r="1.5"/><circle cx="4.5" cy="15" r="1.5"/><circle cx="15.5" cy="15" r="1.5"/><path d="M5.6 6.1 8.4 8.5M14.4 6.1l-2.8 2.4M5.6 13.9l2.8-2.4M14.4 13.9l-2.8-2.4"/>',
+  mas: '<circle cx="10" cy="10" r="7.2"/><path d="M10 6.5v7M6.5 10h7"/>',
+  check: '<path d="m4.5 10.5 3.5 3.5 7.5-8"/>',
+  sobre: '<rect x="3" y="5" width="14" height="10" rx="1.6"/><path d="m3.5 6 6.5 5 6.5-5"/>',
+  mano: '<path d="M6.5 10V5.2a1.2 1.2 0 0 1 2.4 0V9M8.9 8.6V4a1.2 1.2 0 0 1 2.4 0v4.6M11.3 8.6V5a1.2 1.2 0 0 1 2.4 0v4.6M13.7 9V7.2a1.2 1.2 0 0 1 2.4 0V12a5.5 5.5 0 0 1-5.5 5.5h-.4a5.5 5.5 0 0 1-4.3-2.1L3.4 12.3a1.3 1.3 0 0 1 2-1.6l1.1 1.2"/>',
+  comillas: '<path d="M8 5.5C6 6.4 4.7 8.2 4.7 10.3c0 1.7 1 2.9 2.4 2.9 1.3 0 2.2-.9 2.2-2.1 0-1.2-.8-2-1.9-2-.3 0-.5 0-.7.1.2-1.1 1-2.1 2.2-2.7z"/><path d="M15.6 5.5c-2 .9-3.3 2.7-3.3 4.8 0 1.7 1 2.9 2.4 2.9 1.3 0 2.2-.9 2.2-2.1 0-1.2-.8-2-1.9-2-.3 0-.5 0-.7.1.2-1.1 1-2.1 2.2-2.7z"/>',
+  globo: '<path d="M3 6a2.5 2.5 0 0 1 2.5-2.5h9A2.5 2.5 0 0 1 17 6v5.5a2.5 2.5 0 0 1-2.5 2.5H8l-3.5 3v-3A2.5 2.5 0 0 1 3 11.5z"/><path d="M8 7.6a2 2 0 0 1 3.9.4c0 1.2-1.9 1.4-1.9 2.6"/><path d="M10 12.3v.2" stroke-width="2"/>',
+  documento: '<path d="M11.5 2.5H6a1.5 1.5 0 0 0-1.5 1.5v11A1.5 1.5 0 0 0 6 16.5h8a1.5 1.5 0 0 0 1.5-1.5V6.5z"/><path d="M11.5 2.5v4h4"/><path d="M7.5 10.5h5M7.5 13h3.5"/>',
+  pregunta: '<circle cx="10" cy="10" r="7.2"/><path d="M8.1 7.8a2 2 0 0 1 3.9.6c0 1.3-1.9 1.6-1.9 3"/><path d="M10 14.2v.4" stroke-width="2"/>',
+  ojo: '<path d="M2 10s3-5.5 8-5.5S18 10 18 10s-3 5.5-8 5.5S2 10 2 10z"/><circle cx="10" cy="10" r="2.5"/>',
+  cubo: '<path d="M3.5 6.5 10 3l6.5 3.5v7L10 17l-6.5-3.5z"/><path d="M3.5 6.5 10 10l6.5-3.5M10 10v7"/>',
+  reloj: '<circle cx="10" cy="10" r="7.2"/><path d="M10 6v4.3l2.8 1.8"/>',
+  servidor: '<rect x="3" y="3.5" width="14" height="5.5" rx="1.4"/><rect x="3" y="11" width="14" height="5.5" rx="1.4"/><path d="M6 6.2h.01M6 13.7h.01" stroke-width="2.2"/>',
+  cilindro: '<ellipse cx="10" cy="5" rx="6" ry="2.3"/><path d="M4 5v10c0 1.3 2.7 2.3 6 2.3s6-1 6-2.3V5"/><path d="M4 10c0 1.3 2.7 2.3 6 2.3s6-1 6-2.3"/>',
+  nube: '<path d="M6 15.5a3.5 3.5 0 0 1-.4-7 4.6 4.6 0 0 1 8.8 1 3 3 0 0 1-.4 6z"/>',
+  llave: '<circle cx="6.5" cy="10" r="3.3"/><path d="M9.8 10h7.4M14.5 10v2.6M16.9 10v2"/>',
+  escudo: '<path d="M10 2.8 16 5v4.6c0 3.8-2.6 6.4-6 7.6-3.4-1.2-6-3.8-6-7.6V5z"/><path d="m7.4 10 1.9 1.9 3.4-3.6"/>',
+  chispa: '<path d="M10 2.5c.6 3.8 1.7 4.9 5.5 5.5-3.8.6-4.9 1.7-5.5 5.5-.6-3.8-1.7-4.9-5.5-5.5 3.8-.6 4.9-1.7 5.5-5.5z"/><path d="M15.5 13c.3 1.6.9 2.2 2.5 2.5-1.6.3-2.2.9-2.5 2.5-.3-1.6-.9-2.2-2.5-2.5 1.6-.3 2.2-.9 2.5-2.5z"/>',
+};
+const svg = (n) => `<svg class="ico" viewBox="0 0 20 20">${ICONOS[n] ?? ""}</svg>`;
+for (const el of document.querySelectorAll("[data-i]")) {
+  // Las pastillas y filas llevan el ícono delante del texto; los círculos, adentro.
+  el.insertAdjacentHTML("afterbegin", svg(el.dataset.i));
+}
+
+// ===========================================================================
+// Datos: los tiempos de la narración y los de cada toma del chat
+// ===========================================================================
+const leer = (r) => fetch(r).then((x) => x.json());
+const [tiempos, ...tomas] = await Promise.all([
+  leer("../salida/tiempos.json"),
+  leer("../salida/chat/retiro/eventos.json"),
+  leer("../salida/chat/gas/eventos.json"),
+  leer("../salida/chat/cubiertas/eventos.json"),
+]);
+const TOMAS = { retiro: tomas[0], gas: tomas[1], cubiertas: tomas[2] };
+const ESC = Object.fromEntries(tiempos.escenas.map((e) => [e.id, e]));
+const DURACION = tiempos.duracion;
+
+const limpiar = (s) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+
+/** El segundo en que la voz dice `texto` (la n-ésima vez) en la escena. */
+function cuando(escena, texto, n = 1, campo = "inicio") {
+  const buscada = texto.split(/\s+/).map(limpiar);
+  const ps = ESC[escena].palabras;
+  let vista = 0;
+  for (let i = 0; i + buscada.length <= ps.length; i++) {
+    if (buscada.every((b, k) => limpiar(ps[i + k].texto) === b) && ++vista === n) {
+      return campo === "fin" ? ps[i + buscada.length - 1].fin : ps[i].inicio;
+    }
+  }
+  throw new Error(`«${texto}» no está en la escena ${escena}`);
+}
+
+// ===========================================================================
+// La línea de tiempo
+// ===========================================================================
+const tl = gsap.timeline({ paused: true, defaults: { ease: "power3.out", duration: 0.6 } });
+const $ = (s, raiz = document) => raiz.querySelector(s);
+const $$ = (s, raiz = document) => [...raiz.querySelectorAll(s)];
+const entra = (sel, t, desde = { y: 24 }, extra = {}) =>
+  tl.fromTo(sel, { autoAlpha: 0, ...desde }, { autoAlpha: 1, x: 0, y: 0, scale: 1, ...extra }, t);
+
+// Cada escena entra fundiéndose sobre la anterior.
+const ids = tiempos.escenas.map((e) => e.id);
+ids.forEach((id, i) => {
+  const s = $(`#e-${id}`);
+  const { inicio, fin } = ESC[id];
+  tl.set(s, { autoAlpha: 0 }, 0);
+  tl.to(s, { autoAlpha: 1, duration: i === 0 ? 0.01 : 0.7, ease: "power1.inOut" }, Math.max(0, inicio - 0.35));
+  if (i < ids.length - 1) tl.set(s, { autoAlpha: 0 }, fin + 0.4);
+  // Lo que tiene que estar oculto antes de su momento.
+  tl.set($$(".kicker, .titulo", s), { autoAlpha: 0 }, 0);
+  entra($$(".kicker", s), inicio + 0.1, { x: -20, y: 0 });
+  entra($$(".titulo", s), inicio + 0.2, { y: 30 }, { duration: 0.8 });
+});
+
+// ---------------------------------------------------------------- apertura
+{
+  const e = "apertura";
+  const s = "#e-apertura ";
+  const trazos = $$(s + ".hojas path");
+  trazos.forEach((p) => {
+    const l = p.getTotalLength();
+    tl.set(p, { strokeDasharray: l, strokeDashoffset: l }, 0);
+    tl.to(p, { strokeDashoffset: 0, duration: 3.2, ease: "power2.inOut" }, 0.2 + Math.random() * 0.6);
+  });
+  entra(s + ".logo", 0.3, { y: -16 });
+  entra(s + ".migue", 0.2, { y: 60, scale: 0.98 }, { duration: 1.6 });
+  tl.to(s + ".migue", { y: -14, duration: 3.5, ease: "sine.inOut", repeat: 3, yoyo: true }, 1.8);
+  entra(s + ".nombre", cuando(e, "Migue") - 0.25, { y: 40 }, { duration: 0.9 });
+  entra(s + ".secretaria", cuando(e, "Secretaría") - 0.2, { x: -20, y: 0 });
+  entra(s + ".bajada", cuando(e, "cuento") - 0.1, { y: 20 });
+  const ps = $$(s + ".tres .pastilla");
+  entra(ps[0], cuando(e, "vecino"), { y: 20, scale: 0.94 });
+  entra(ps[1], cuando(e, "equipo"), { y: 20, scale: 0.94 });
+  entra(ps[2], cuando(e, "medio"), { y: 20, scale: 0.94 });
+}
+
+// ---------------------------------------------------------------- qué hace
+{
+  const e = "que-hace";
+  const s = "#e-que-hace ";
+  entra(s + ".consultas", ESC[e].inicio + 0.4, { y: 40 });
+  tl.set($$(s + ".consultas .fila, " + s + ".consultas .nota"), { autoAlpha: 0 }, 0);
+  const filas = $$(s + ".consultas .fila");
+  entra(filas[0], cuando(e, "residuos,"), { x: -24, y: 0 });
+  entra(filas[1], cuando(e, "Puntos"), { x: -24, y: 0 });
+  entra(filas[2], cuando(e, "recolección."), { x: -24, y: 0 });
+  entra(s + ".consultas .nota", cuando(e, "recolección.") + 0.6, { y: 10 });
+  entra(s + ".tramites-titulo", cuando(e, "trámites:"), { x: -20, y: 0 });
+  entra(s + "#t-retiro", cuando(e, "retiro"), { y: 40 });
+  const chips = $$(s + "#t-retiro .chip");
+  tl.set(chips, { autoAlpha: 0 }, 0);
+  entra(chips[0], cuando(e, "escombros,"), { scale: 0.8, y: 0 });
+  entra(chips[1], cuando(e, "poda"), { scale: 0.8, y: 0 });
+  entra(chips[2], cuando(e, "muebles"), { scale: 0.8, y: 0 });
+  entra(s + "#t-reclamo", cuando(e, "reclamo"), { y: 40 });
+  entra(s + "#t-basural", cuando(e, "aviso"), { y: 40 });
+  entra(s + "#t-programas", cuando(e, "programas"), { y: 40 });
+  const prog = $$(s + "#t-programas .chip");
+  tl.set(prog, { autoAlpha: 0 }, 0);
+  entra(prog[0], cuando(e, "Educa,"), { scale: 0.8, y: 0 });
+  entra(prog[1], cuando(e, "Transforma"), { scale: 0.8, y: 0 });
+  entra(prog[2], cuando(e, "Separá."), { scale: 0.8, y: 0 });
+}
+
+// ---------------------------------------------------------------- canales
+{
+  const e = "canales";
+  const s = "#e-canales ";
+  entra(s + "#c-telegram", cuando(e, "Telegram"), { x: -40, y: 0 });
+  entra(s + "#c-web", cuando(e, "chat"), { x: -40, y: 0 });
+  entra(s + "#c-whatsapp", cuando(e, "WhatsApp"), { x: -40, y: 0 }, { autoAlpha: 0.8 });
+  entra(s + "#cerebro", cuando(e, "Pero") + 0.1, { scale: 0.7, y: 0 }, { duration: 0.9, ease: "back.out(1.6)" });
+  tl.set($$(s + ".adaptador:not(.nuevo-ad), #c-lineas"), { autoAlpha: 0 }, 0);
+  entra($$(s + ".adaptador:not(.nuevo-ad)"), cuando(e, "traductor:"), { x: -20, y: 0 }, { stagger: 0.12 });
+  entra(s + "#c-lineas", cuando(e, "traductor:") + 0.2, { y: 0 });
+
+  // Las fichas: entran de colores distintos, salen del adaptador iguales.
+  const ida = cuando(e, "convierte");
+  const filas = [["tg", 351], ["web", 511], ["wa", 671]];
+  const destino = [[1214, 515], [1210, 511], [1214, 545]];
+  filas.forEach(([id, y], i) => {
+    const f = s + `#f-${id}`, g = s + `#g-${id}`;
+    tl.set([f, g], { autoAlpha: 0, x: 0, y: 0 }, 0);
+    tl.set(f, { x: 470, y: y - 17, autoAlpha: 1 }, ida + i * 0.15);
+    tl.to(f, { x: 600, duration: 0.7, ease: "none" }, ida + i * 0.15);
+    tl.set(f, { autoAlpha: 0 }, ida + i * 0.15 + 0.7);
+    tl.set(g, { x: 788, y: y - 17, autoAlpha: 1 }, ida + i * 0.15 + 0.7);
+    tl.to(g, { x: destino[i][0] - 17, y: destino[i][1] - 17, duration: 1.1, ease: "power1.in" }, ida + i * 0.15 + 0.7);
+    tl.set(g, { autoAlpha: 0 }, ida + i * 0.15 + 1.8);
+    // Y vuelven: del cerebro al adaptador, y del adaptador al canal.
+    const vuelta = cuando(e, "traduce") + i * 0.15;
+    tl.set(g, { x: destino[i][0] - 17, y: destino[i][1] - 17, autoAlpha: 1 }, vuelta);
+    tl.to(g, { x: 788, y: y - 17, duration: 1.0, ease: "power1.out" }, vuelta);
+    tl.set(g, { autoAlpha: 0 }, vuelta + 1.0);
+    tl.set(f, { x: 600, y: y - 17, autoAlpha: 1 }, vuelta + 1.0);
+    tl.to(f, { x: 470, duration: 0.6, ease: "none" }, vuelta + 1.0);
+    tl.set(f, { autoAlpha: 0 }, vuelta + 1.6);
+  });
+  tl.fromTo(s + "#cerebro", { scale: 1 }, { scale: 1.05, duration: 0.25, yoyo: true, repeat: 1, ease: "sine.inOut" }, ida + 1.8);
+  tl.set(s + ".forma", { autoAlpha: 0 }, 0);
+  entra(s + ".forma", cuando(e, "misma"), { y: 12 });
+  tl.set(s + ".salida-chip", { autoAlpha: 0 }, 0);
+  entra(s + "#s-botones", cuando(e, "botones,"), { scale: 0.8, y: 0 });
+  entra(s + "#s-listas", cuando(e, "listas"), { scale: 0.8, y: 0 });
+  entra(s + "#s-burbujas", cuando(e, "burbujas."), { scale: 0.8, y: 0 });
+  tl.set($$(s + ".nuevo, " + s + ".nuevo-ad, " + s + ".no-otro"), { autoAlpha: 0 }, 0);
+  entra(s + ".nuevo", cuando(e, "sumar"), { x: -40, y: 0 });
+  entra(s + ".nuevo-ad", cuando(e, "escribir"), { x: -20, y: 0 });
+  entra(s + ".no-otro", cuando(e, "no hacer"), { x: -20, y: 0 });
+}
+
+// ---------------------------------------------------------------- tomas del chat
+/**
+ * Cómo se reparte el tiempo de una toma contra el de la voz. Cada ancla dice
+ * «el evento que en la grabación pasó en el segundo c tiene que verse en el
+ * segundo v del video». Entre dos anclas la grabación corre a velocidad real y
+ * llega justo a tiempo: si sobra tiempo, espera quieta AL PRINCIPIO del tramo
+ * (con el campo vacío, antes de que el vecino empiece a tipear), así el mensaje
+ * sale exactamente cuando la voz lo cuenta. Si falta, se acelera.
+ */
+function mapear(anclas) {
+  return (v) => {
+    if (v <= anclas[0][1]) return anclas[0][0];
+    for (let i = 0; i < anclas.length - 1; i++) {
+      const [c0, v0] = anclas[i];
+      const [c1, v1] = anclas[i + 1];
+      if (v <= v1) return c1 - c0 <= v1 - v0 ? Math.max(c0, c1 - (v1 - v)) : c0 + ((v - v0) * (c1 - c0)) / (v1 - v0);
+    }
+    const [c, w] = anclas.at(-1);
+    return c + (v - w);
+  };
+}
+const ev = (toma, nombre) => TOMAS[toma].eventos[nombre];
+const asentado = (toma, nombre, mas = 0.35) => ev(toma, nombre) + mas;
+const CLIPS = [];
+function clip(toma, img, desde, hasta, anclas) {
+  CLIPS.push({ toma, img: $(img), desde, hasta, mapa: mapear(anclas), actual: -1 });
+}
+
+// ---------------------------------------------------------------- demo
+{
+  const e = "demo";
+  const s = "#e-demo ";
+  const t0 = ESC[e].inicio;
+  entra(s + ".telefono", t0 - 0.2, { y: 50 }, { duration: 1 });
+  // El bot de la demo contesta al instante: el mensaje del vecino y la
+  // respuesta entran juntos, con un desplazamiento de ~0,3 s. Por eso se ancla
+  // el final de ese movimiento (`asentado`), no el clic.
+  const anclas = [
+    [0.4, t0],
+    [asentado("retiro", "pide"), cuando(e, "escombros.", 1, "fin") + 0.1],
+    [ev("retiro", "requisitos"), cuando(e, "Migue")],
+    [asentado("retiro", "foto"), cuando(e, "foto.", 1, "fin") + 0.2],
+    [asentado("retiro", "cantidad"), cuando(e, "cuatro") + 0.25],
+    [asentado("retiro", "direccion"), cuando(e, "Y listo:") + 0.3],
+    [asentado("retiro", "encuesta", 0), cuando(e, "Al final,")],
+    [asentado("retiro", "voto"), cuando(e, "fácil.", 1, "fin") + 0.15],
+  ];
+  clip("retiro", "#clip-retiro", t0 - 1, ESC[e].fin + 0.5, anclas);
+
+  const pasos = $$(s + ".paso");
+  tl.set(pasos, { autoAlpha: 0.35 }, 0);
+  const activo = (i, t) => tl.to(pasos[i], { autoAlpha: 1, background: "rgba(255,255,255,.1)", borderColor: "rgba(63,191,133,.55)", duration: 0.4 }, t);
+  const hecho = (i, t) => {
+    tl.fromTo(pasos[i].querySelector(".ok"), { autoAlpha: 0, scale: 0.4 }, { autoAlpha: 1, scale: 1, duration: 0.45, ease: "back.out(2)" }, t);
+    tl.to(pasos[i], { background: "rgba(255,255,255,.05)", borderColor: "rgba(255,255,255,.09)", duration: 0.4 }, t + 0.3);
+  };
+  activo(0, cuando(e, "Migue"));
+  hecho(0, cuando(e, "foto.", 1, "fin"));
+  activo(1, cuando(e, "Después,"));
+  hecho(1, cuando(e, "cuatro") + 0.2);
+  activo(2, cuando(e, "Falta"));
+  hecho(2, cuando(e, "Y listo:"));
+  activo(3, cuando(e, "Y listo:") + 0.1);
+  hecho(3, cuando(e, "registrado,"));
+  activo(4, cuando(e, "Al final,"));
+  hecho(4, cuando(e, "fácil.", 1, "fin"));
+  tl.set(s + ".real", { autoAlpha: 0 }, 0);
+  entra(s + ".real", t0 + 1, { y: 10 });
+}
+
+// ---------------------------------------------------------------- orquestador
+{
+  const e = "orquestador";
+  const s = "#e-orquestador ";
+  const t0 = ESC[e].inicio;
+  const ps = $$(s + ".peldano");
+  tl.set([...ps, s + ".riel", s + ".mensaje", s + "#o-interrumpe", s + ".telefono", s + ".como", ...$$(s + ".salida")], { autoAlpha: 0 }, 0);
+  entra(s + ".riel", cuando(e, "orquestador,"), { scaleY: 0, transformOrigin: "top", y: 0 }, { scaleY: 1, duration: 1 });
+  entra(ps, cuando(e, "orden"), { x: -30, y: 0 }, { stagger: 0.15, autoAlpha: 0.55 });
+  entra(s + ".mensaje", cuando(e, "Cada"), { y: -30 });
+  const pisar = (i, t) => {
+    ps.forEach((p, j) => { if (j !== i) tl.to(p, { autoAlpha: 0.55, duration: 0.3 }, t); });
+    tl.to(ps[i], { autoAlpha: 1, duration: 0.3 }, t);
+    ps.forEach((p, j) => {
+      const si = j === i;
+      tl.to(p, { borderColor: si ? "#0066ff" : "#d7e5db", boxShadow: si ? "0 0 0 3px rgba(0,102,255,.18), 0 18px 48px rgba(16,35,28,.14)" : "0 1px 2px rgba(16,35,28,.06), 0 8px 24px rgba(16,35,28,.08)", duration: 0.3 }, t);
+      tl.to(p.querySelector(".num"), { backgroundColor: si ? "#0066ff" : "#e9f1ec", color: si ? "#ffffff" : "#3c5349", duration: 0.3 }, t);
+    });
+    tl.to(s + ".mensaje", { y: 90 + i * 140, duration: 0.5, ease: "power2.inOut" }, t - 0.2);
+  };
+  pisar(0, cuando(e, "Primero,"));
+  // La toma del gas: el mensaje sale cuando la voz dice «gas».
+  entra(s + ".telefono", cuando(e, "Primero,") - 0.5, { x: 60, y: 0 }, { duration: 0.7 });
+  clip("gas", "#clip-gas", cuando(e, "Primero,") - 1, cuando(e, "Después,") + 0.5, [
+    [0.6, cuando(e, "Primero,")],
+    [asentado("gas", "pide"), cuando(e, "gas,", 1, "fin") + 0.2],
+  ]);
+  entra(s + "#o-interrumpe", cuando(e, "aunque"), { scale: 0.85, y: 0 });
+  tl.to(s + ".telefono", { autoAlpha: 0, x: 60, duration: 0.5 }, cuando(e, "Después,") - 0.3);
+  tl.to(s + "#o-interrumpe", { autoAlpha: 0, duration: 0.4 }, cuando(e, "Después,"));
+  pisar(1, cuando(e, "Después,"));
+  pisar(2, cuando(e, "Después,", 2));
+  pisar(3, cuando(e, "recién"));
+  const salidas = $$(s + ".salida");
+  entra(salidas.slice(0, 3), cuando(e, "clasifica"), { x: 30, y: 0 }, { stagger: 0.15 });
+  entra(s + ".como", cuando(e, "atajos"), { y: 12 });
+  tl.set(s + "#o-atajos, " + s + "#o-modelo", { autoAlpha: 0 }, 0);
+  entra(s + "#o-atajos", cuando(e, "atajos"), { scale: 0.85, y: 0 });
+  entra(s + "#o-modelo", cuando(e, "modelo"), { scale: 0.85, y: 0 });
+  entra(salidas[3], cuando(e, "Si no es"), { x: 30, y: 0 }, { duration: 0.7 });
+  tl.to(salidas[3], { scale: 1.03, duration: 0.3, yoyo: true, repeat: 1 }, cuando(e, "Migue,"));
+}
+
+// ---------------------------------------------------------------- conocimiento
+{
+  const e = "conocimiento";
+  const s = "#e-conocimiento ";
+  const t0 = ESC[e].inicio;
+  tl.set([s + ".certeza", ...$$(s + ".escalon"), s + ".nosabe", s + ".lista", s + ".telefono"], { autoAlpha: 0 }, 0);
+  entra(s + ".telefono", t0 + 0.3, { x: 60, y: 0 }, { duration: 0.8 });
+  clip("cubiertas", "#clip-cubiertas", t0 - 0.5, cuando(e, "Ante") + 0.5, [
+    [0.6, t0 + 0.5],
+    [asentado("cubiertas", "pide"), cuando(e, "Primero,")],
+    [asentado("cubiertas", "fija"), cuando(e, "fijas,", 1, "fin") + 0.1],
+  ]);
+  entra(s + ".certeza", cuando(e, "tres escalones."), { y: 0, scaleY: 0, transformOrigin: "top" }, { scaleY: 1, duration: 0.9 });
+  entra(s + "#k1", cuando(e, "Primero,"), { x: -40, y: 0 });
+  tl.to(s + "#k1", { boxShadow: "0 0 0 3px rgba(46,158,107,.35), 0 18px 48px rgba(16,35,28,.14)", duration: 0.4 }, cuando(e, "fijas,"));
+  tl.to(s + "#k1", { boxShadow: "0 1px 2px rgba(16,35,28,.06), 0 8px 24px rgba(16,35,28,.08)", duration: 0.4 }, cuando(e, "Después,"));
+  entra(s + "#k2", cuando(e, "Después,"), { x: -40, y: 0 });
+  entra(s + "#k3", cuando(e, "Y por último,"), { x: -40, y: 0 });
+  tl.to(s + ".telefono", { autoAlpha: 0, x: 60, duration: 0.5 }, cuando(e, "Ante") - 0.4);
+  entra(s + ".nosabe", cuando(e, "Ante"), { x: 40, y: 0 });
+  entra(s + ".lista", cuando(e, "pregunta"), { y: 30 });
+}
+
+// ---------------------------------------------------------------- fotos
+{
+  const e = "fotos";
+  const s = "#e-fotos ";
+  tl.set([s + "#col1", s + ".foto", s + ".modelo", ...$$(s + ".veredicto"), s + ".divisor", s + "#col2", ...$$(s + ".nodo, " + s + ".flecha"), s + ".ya", s + ".marco"], { autoAlpha: 0 }, 0);
+  entra(s + "#col1", cuando(e, "Durante"), { x: -20, y: 0 });
+  entra(s + ".foto", cuando(e, "Durante") + 0.15, { y: 30, scale: 0.97 });
+  entra(s + ".modelo", cuando(e, "modelo"), { y: 10 });
+  tl.fromTo(s + ".escaner", { top: -90 }, { top: 420, duration: 1.8, ease: "power1.inOut", repeat: 1 }, cuando(e, "mira") - 0.3);
+  entra(s + ".marco", cuando(e, "muestra"), { scale: 1.1, y: 0 }, { duration: 0.5 });
+  const vs = $$(s + ".veredicto");
+  entra(vs[0], cuando(e, "muestra"), { x: 30, y: 0 });
+  entra(vs[1], cuando(e, "Si no ve"), { x: 30, y: 0 });
+  entra(vs[2], cuando(e, "Y si"), { x: 30, y: 0 });
+  entra(s + ".divisor", cuando(e, "Después,") - 0.3, { scaleY: 0, transformOrigin: "top", y: 0 }, { scaleY: 1 });
+  entra(s + "#col2", cuando(e, "Después,"), { x: -20, y: 0 });
+  entra(s + "#n1", cuando(e, "proceso"), { y: 24 });
+  entra(s + "#fl1", cuando(e, "guarda") - 0.2, { y: -10 });
+  entra(s + "#n2", cuando(e, "guarda"), { y: 24 });
+  entra(s + "#fl2", cuando(e, "junto") - 0.2, { y: -10 });
+  entra(s + "#n3", cuando(e, "junto"), { y: 24 });
+  entra(s + ".ya", cuando(e, "sin demorar"), { scale: 0.9, y: 0 });
+}
+
+// ---------------------------------------------------------------- panel
+{
+  const e = "panel";
+  const s = "#e-panel ";
+  const t0 = ESC[e].inicio;
+  tl.set([...$$(s + ".vista"), s + ".sincro"], { autoAlpha: 0 }, 0);
+  entra(s + ".maqueta", t0 + 0.3, { y: 50, scale: 0.98 }, { duration: 1 });
+  let anterior = null;
+  const mostrar = (item, vista, t) => {
+    if (anterior) {
+      tl.to(s + `#m-${anterior[0]} .luz`, { autoAlpha: 0, duration: 0.3 }, t);
+      tl.to(s + `#v-${anterior[1]}`, { autoAlpha: 0, y: -10, duration: 0.3 }, t);
+    }
+    tl.fromTo(s + `#m-${item} .luz`, { autoAlpha: 0 }, { autoAlpha: 1, duration: 0.35 }, t);
+    tl.fromTo(s + `#v-${vista}`, { autoAlpha: 0, y: 16 }, { autoAlpha: 1, y: 0, duration: 0.45 }, t + 0.1);
+    anterior = [item, vista];
+  };
+  mostrar("tablero", "tablero", t0 + 0.8);
+  mostrar("documentos", "documentos", cuando(e, "documentos,"));
+  mostrar("conocimiento", "conocimiento", cuando(e, "preguntas"));
+  mostrar("reglas", "reglas", cuando(e, "textos"));
+  tl.fromTo(s + ".cursor", { autoAlpha: 1 }, { autoAlpha: 0, duration: 0.01, repeat: 9, yoyo: true, repeatDelay: 0.45 }, cuando(e, "textos"));
+  entra(s + ".sincro", cuando(e, "lo que se cambia"), { x: 40, y: 0 }, { duration: 0.7 });
+  tl.to(s + ".sincro", { autoAlpha: 0, x: 40, duration: 0.5 }, cuando(e, "Y también") + 0.2);
+  mostrar("casos", "casos", cuando(e, "pedidos"));
+  mostrar("asesor", "asesor", cuando(e, "vecinos"));
+  mostrar("clima", "clima", cuando(e, "votos"));
+  mostrar("metricas", "metricas", cuando(e, "métricas:"));
+  tl.from($$(s + "#v-metricas .barras i"), { scaleY: 0, transformOrigin: "bottom", stagger: 0.06, duration: 0.6 }, cuando(e, "métricas:") + 0.3);
+}
+
+// ---------------------------------------------------------------- infraestructura
+{
+  const e = "infraestructura";
+  const s = "#e-infraestructura ";
+  const caps = [".vps", "#pr-bot", "#pr-worker", "#pr-panel", "#pr-chat", "#redis", ".supa", "#sv-pg", "#sv-st", "#sv-auth", ".or", "#e-llaves", "#e-personal", "#rls"];
+  tl.set(caps.map((c) => s + c), { autoAlpha: 0 }, 0);
+  entra(s + ".vps", cuando(e, "servidor"), { scale: 0.97, y: 0 });
+  entra(s + "#pr-bot", cuando(e, "bot,"), { y: 20 });
+  entra(s + "#pr-worker", cuando(e, "procesador"), { y: 20 });
+  entra(s + "#pr-panel", cuando(e, "panel"), { y: 20 });
+  entra(s + "#pr-chat", cuando(e, "chat"), { y: 20 });
+  entra(s + ".supa", cuando(e, "Supabase:") - 0.2, { scale: 0.97, y: 0 });
+  entra(s + "#sv-pg", cuando(e, "base"), { x: 30, y: 0 });
+  entra(s + "#sv-st", cuando(e, "archivos"), { x: 30, y: 0 });
+  entra(s + "#sv-auth", cuando(e, "cuentas"), { x: 30, y: 0 });
+  entra(s + "#redis", cuando(e, "pasajero,"), { y: 24 });
+  entra(s + ".or", cuando(e, "modelos"), { y: 24 });
+  const trazar = (id, t) => {
+    const p = $(s + id);
+    const l = p.getTotalLength();
+    tl.set(p, { strokeDasharray: l, strokeDashoffset: l }, 0);
+    tl.to(p, { strokeDashoffset: 0, duration: 0.6, ease: "power2.inOut" }, t);
+  };
+  trazar("#l-supa", cuando(e, "Supabase:"));
+  trazar("#l-or", cuando(e, "OpenRouter."));
+  entra(s + "#rls", cuando(e, "seguridad"), { scale: 0.6, y: 0 }, { ease: "back.out(2)" });
+  tl.to(s + "#sv-pg", { boxShadow: "0 0 0 3px rgba(63,191,133,.55)", duration: 0.4 }, cuando(e, "seguridad"));
+  entra(s + "#e-llaves", cuando(e, "llaves"), { scale: 0.7, y: 0 }, { ease: "back.out(2)" });
+  tl.to(s + "#pr-panel", { borderColor: "rgba(244,220,0,.7)", duration: 0.4 }, cuando(e, "llaves"));
+  entra(s + "#e-personal", cuando(e, "sólo"), { scale: 0.9, y: 0 });
+}
+
+// ---------------------------------------------------------------- principios
+{
+  const e = "principios";
+  const s = "#e-principios ";
+  tl.set($$(s + ".idea"), { autoAlpha: 0 }, 0);
+  entra(s + "#i1", cuando(e, "Ante"), { y: 50 });
+  entra(s + "#i2", cuando(e, "Nada"), { y: 50 });
+  entra(s + "#i3", cuando(e, "Y los textos"), { y: 50 });
+}
+
+// ---------------------------------------------------------------- cierre
+{
+  const e = "cierre";
+  const s = "#e-cierre ";
+  const t0 = ESC[e].inicio;
+  tl.set([s + ".nombre", ...$$(s + ".lema"), s + ".firmas"], { autoAlpha: 0 }, 0);
+  entra(s + ".migue", t0, { x: -40, y: 0 }, { duration: 1.4 });
+  entra(s + ".nombre", cuando(e, "Migue") - 0.2, { y: 30 }, { duration: 0.9 });
+  entra(s + "#l1", cuando(e, "solo"), { x: -20, y: 0 });
+  entra(s + "#l2", cuando(e, "varios"), { x: -20, y: 0 });
+  entra(s + "#l3", cuando(e, "equipo"), { x: -20, y: 0 });
+  entra(s + ".firmas", cuando(e, "desarrolló"), { y: 24 }, { duration: 0.8 });
+  tl.to("#negro", { opacity: 1, duration: 0.9, ease: "power1.in" }, DURACION - 0.9);
+}
+
+// ===========================================================================
+// Subtítulos: frases cortas, cortadas en la puntuación
+// ===========================================================================
+const SUELTAS = new Set("de del la las el los lo le un una unos y o a al en con por para que se su sus sin como si".split(" "));
+const FRASES = [];
+for (const escena of tiempos.escenas) {
+  let actual = [];
+  const cerrar = () => { if (actual.length) FRASES.push(actual); actual = []; };
+  escena.palabras.forEach((p, i) => {
+    actual.push(p);
+    const texto = actual.map((x) => x.texto).join(" ");
+    const siguiente = escena.palabras[i + 1];
+    const puntoFuerte = /[.:;?!]$/.test(p.texto);
+    const coma = /,$/.test(p.texto) && texto.length > 26;
+    const largo = siguiente && (texto + " " + siguiente.texto).length > 52;
+    if (puntoFuerte || coma || !siguiente) return cerrar();
+    if (!largo) return;
+    // Cortada por largo, una línea no termina en «de la» ni en «y»: esas
+    // palabras pasan a la línea siguiente, que es adonde pertenecen.
+    const pasan = [];
+    while (actual.length > 3 && SUELTAS.has(limpiar(actual.at(-1).texto)) && !/[,]$/.test(actual.at(-1).texto)) pasan.unshift(actual.pop());
+    cerrar();
+    actual = pasan;
+  });
+}
+const SUBS = FRASES.map((f, i) => {
+  const desde = f[0].inicio - 0.08;
+  const proxima = FRASES[i + 1] ? FRASES[i + 1][0].inicio - 0.08 : Infinity;
+  return { texto: f.map((p) => p.texto).join(" "), desde, hasta: Math.min(f.at(-1).fin + 0.7, proxima - 0.02) };
+});
+const subtitulo = $("#subtitulo span");
+const conSubtitulos = !new URLSearchParams(location.search).has("sinsubs");
+
+// ===========================================================================
+// Dibujar un instante
+// ===========================================================================
+async function dibujar(t) {
+  tl.seek(t, false);
+  const sub = conSubtitulos ? SUBS.find((x) => t >= x.desde && t < x.hasta) : null;
+  const texto = sub?.texto ?? "";
+  if (subtitulo.textContent !== texto) subtitulo.textContent = texto;
+  const esperas = [];
+  for (const c of CLIPS) {
+    if (t < c.desde || t > c.hasta) continue;
+    const toma = TOMAS[c.toma];
+    const n = Math.max(0, Math.min(toma.cuadros - 1, Math.round(c.mapa(t) * toma.fps)));
+    if (n !== c.actual) {
+      c.actual = n;
+      c.img.src = `../salida/chat/${c.toma}/${String(n).padStart(5, "0")}.jpg`;
+      esperas.push(c.img.decode().catch(() => {}));
+    }
+  }
+  await Promise.all(esperas);
+}
+
+await document.fonts.ready;
+await Promise.all($$("img[src]").map((i) => i.decode().catch(() => {})));
+window.DURACION = DURACION;
+window.dibujar = dibujar;
+window.SUBS = SUBS;
+const q = new URLSearchParams(location.search);
+await dibujar(Number(q.get("t") ?? 0));
+window.listo = true;
+
+// Para mirarlo a mano: barra espaciadora reproduce con sonido desde donde está.
+let reproduciendo = null;
+addEventListener("keydown", async (k) => {
+  if (k.code !== "Space") return;
+  if (reproduciendo) { reproduciendo.pause(); reproduciendo = null; return; }
+  const audio = new Audio("../salida/narracion.wav");
+  audio.currentTime = tl.time();
+  await audio.play();
+  reproduciendo = audio;
+  const paso = async () => { if (reproduciendo !== audio) return; await dibujar(audio.currentTime); requestAnimationFrame(paso); };
+  paso();
+});
+</script>
+</body>
+</html>

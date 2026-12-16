@@ -1,0 +1,50 @@
+{
+  "titulo": "Migue Ambiente · Cómo funciona",
+  "nota": "Fuente única del video. La narración, los subtítulos y los tiempos de cada escena salen de acá. Verificado contra el código y docs/arquitectura.md el 16/12/2026.",
+  "escenas": [
+    {
+      "id": "apertura",
+      "narracion": "Este es Migue Ambiente, el asistente virtual de la Secretaría de Ambiente y Desarrollo Sustentable de San Miguel de Tucumán. En unos minutos te cuento cómo funciona: qué ve el vecino, qué ve el equipo del área, y qué pasa en el medio."
+    },
+    {
+      "id": "que-hace",
+      "narracion": "Migue responde consultas sobre residuos, Puntos Verdes y recolección. Y también toma trámites: el retiro de residuos no habituales, como escombros, poda o muebles viejos; el reclamo cuando no pasó el camión; el aviso de un basural; y los pedidos para los programas Educa, Transforma y Separá."
+    },
+    {
+      "id": "canales",
+      "narracion": "El vecino llega por Telegram o por el chat web, y el canal de WhatsApp ya está listo para encenderse. Pero hay un solo cerebro. Cada canal es un traductor: convierte lo que llega en un mensaje con la misma forma para todos, y después traduce la respuesta a botones, listas o burbujas. Por eso, sumar un canal es escribir un traductor, no hacer otro bot."
+    },
+    {
+      "id": "demo",
+      "narracion": "Veámoslo en el chat web. Un vecino pide que le retiren unos escombros. Migue le cuenta qué necesita y le pide una foto. Después, qué tipo de residuo es y cuánto hay: cuatro bolsas entran en el retiro gratuito. Falta la dirección, o la ubicación de Google Maps si la calle no tiene nombre. Y listo: el pedido queda registrado, con el plazo que se le promete y la fecha en que vence. Al final, una sola pregunta: si le resultó fácil."
+    },
+    {
+      "id": "orquestador",
+      "narracion": "Cada mensaje pasa por el orquestador, y el orden en que decide es la política. Primero, las exclusiones: si alguien escribe que hay olor a gas, se lo deriva en el acto a quien corresponde, aunque esté en medio de otro trámite. Después, si tocó un botón para votar. Después, si tiene un trámite a medias. Y recién ahí se clasifica qué quiere: con atajos para lo obvio, como un saludo, y con un modelo de lenguaje para el resto. Si no es un tema de Ambiente, lo manda a Migue, el asistente general de la Municipalidad."
+    },
+    {
+      "id": "conocimiento",
+      "narracion": "Para responder consultas, Migue busca en lo que el área le enseñó, en tres escalones. Primero, las respuestas fijas, que se mandan tal cual las escribió el equipo. Después, las preguntas frecuentes, que el modelo adapta. Y por último, los documentos oficiales, de donde el modelo arma la respuesta. Ante la duda, Migue no inventa: admite que no sabe, y la pregunta queda anotada para que el equipo la responda."
+    },
+    {
+      "id": "fotos",
+      "narracion": "Las fotos tienen dos momentos. Durante la charla, un modelo de visión mira la imagen y dice si muestra residuos y de qué tipo. Si no ve residuos, pide otra foto, una sola vez. Y si la visión falla, el trámite sigue igual. Después, un proceso aparte guarda la foto junto al pedido, sin demorar a nadie."
+    },
+    {
+      "id": "panel",
+      "narracion": "Del otro lado está el panel de gestión, para el personal del área. Ahí se suben los documentos, se escriben las preguntas frecuentes y se editan los textos y las reglas de Migue, sin programar: lo que se cambia en el panel llega al bot en menos de un minuto. Y también se siguen los pedidos y reclamos con su foto, los vecinos que pidieron hablar con una persona, los votos y las métricas: cuánta gente se atendió, cómo se resolvió y cuánto costó."
+    },
+    {
+      "id": "infraestructura",
+      "narracion": "Por dentro, cuatro procesos corren en un servidor virtual: el bot, el procesador de documentos y fotos, el panel y el chat web. Lo que tiene que durar está en Supabase: la base de datos, los archivos y las cuentas del personal. Lo pasajero, como un trámite a medias, vive en Redis. Los modelos de lenguaje se usan a través de OpenRouter. Y la seguridad la pone la propia base de datos: el panel no tiene llaves maestras, y sólo ve datos quien figura como personal del área."
+    },
+    {
+      "id": "principios",
+      "narracion": "Todo se sostiene en tres ideas. Ante la duda, preguntar o admitir que no se sabe: una pregunta de más cuesta menos que un dato inventado. Nada que falle corta la conversación. Y los textos y las reglas son datos, no código: los maneja el área."
+    },
+    {
+      "id": "cierre",
+      "narracion": "Eso es Migue Ambiente: un solo cerebro, varios canales y un equipo que le enseña todos los días. Lo desarrolló la Dirección de Inteligencia Artificial de la Municipalidad de San Miguel de Tucumán."
+    }
+  ]
+}
