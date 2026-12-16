@@ -52,6 +52,13 @@ export const MARCADORES_POR_TEXTO: Readonly<Record<string, readonly string[]>> =
   // `retiroNoHabitual.ts`, la repregunta cuando la foto no corresponde.
   // `{detalle}` es la explicación del modelo de visión.
   retiro_foto_no_corresponde: ["{detalle}"],
+  // `reclamoBasural.ts`, paso de confirmación: los mismos cuatro que los otros.
+  basural_confirmacion: MARCADORES_DE_CONFIRMACION,
+  // `reclamoRecoleccion.ts`, la pregunta cuando la foto muestra un volcadero.
+  reclamo_foto_parece_basural: ["{detalle}"],
+  // `reglas/ubicacion.ts`, para quien no tiene calle ni altura. `{como}` son
+  // las instrucciones para mandar la ubicación, que cambian con el canal.
+  ubicacion_sin_direccion: ["{como}"],
 };
 
 /**

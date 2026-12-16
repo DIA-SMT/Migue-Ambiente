@@ -15,6 +15,9 @@ export const IconoClip = (p: Props) => (
 export const IconoCamara = (p: Props) => (
   <Trazo {...p} d="M4 8h3l1.600-2.500h6.800L17 8h3a1.500 1.500 0 0 1 1.500 1.500v8A1.500 1.500 0 0 1 20 19H4a1.500 1.500 0 0 1-1.500-1.500v-8A1.500 1.500 0 0 1 4 8Zm8 8.500a3.500 3.500 0 1 0 0-7 3.500 3.500 0 0 0 0 7Z" />
 );
+export const IconoUbicacion = (p: Props) => (
+  <Trazo {...p} d="M12 21s-6.500-5.800-6.500-11a6.500 6.500 0 0 1 13 0c0 5.200-6.500 11-6.500 11Zm0-8.500a2.500 2.500 0 1 0 0-5 2.500 2.500 0 0 0 0 5Z" />
+);
 export const IconoCerrar = (p: Props) => <Trazo {...p} d="M6 6l12 12M18 6 6 18" />;
 export const IconoBajar = (p: Props) => <Trazo {...p} d="m6 9 6 6 6-6" />;
 export const IconoLista = (p: Props) => <Trazo {...p} d="M8 7h12M8 12h12M8 17h12M4 7h.01M4 12h.01M4 17h.01" />;

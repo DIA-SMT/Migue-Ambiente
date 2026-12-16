@@ -106,6 +106,24 @@ describe("TRANSFORMÁ · murales y carteles", () => {
     assert.equal(efectoDe(s.efectos, "guardar_media")?.referencia, "foto-t2");
     assert.ok(dijo(s.dichos, "Recibí la foto"));
   });
+  it("REGRESIÓN · «ya te la pasé», «1400» y «9 de julio» terminan en una dirección", () => {
+    // La charla de la captura que mandó el área: el bot leyó «ya te la pase»
+    // como una calle, tomó el 9 de «9 de julio» como altura, y abandonó.
+    const s = simular(flujoProgramaTransforma, [
+      { texto: "ya te la pase" },
+      { texto: "1400" },
+      { texto: "9 de julio" },
+    ]);
+    assert.ok(!dijo(s.dichos, "altura de ya te la pase"));
+    assert.ok(dijo(s.dichos, "no me quedó guardada"), "pide perdón y la vuelve a pedir");
+    assert.equal(s.abandonadoPor, undefined);
+    assert.equal(efectoDe(s.efectos, "crear_solicitud_programa")?.datos.direccion, "9 de julio 1400");
+  });
+
+  it("acepta una esquina", () => {
+    const s = simular(flujoProgramaTransforma, [{ texto: "9 de Julio y Matheu" }]);
+    assert.equal(efectoDe(s.efectos, "crear_solicitud_programa")?.datos.direccion, "Esquina 9 de Julio y Matheu");
+  });
 });
 
 describe("SEPARÁ · la información va primero", () => {

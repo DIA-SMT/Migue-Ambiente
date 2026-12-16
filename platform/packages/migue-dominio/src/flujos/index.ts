@@ -10,6 +10,7 @@ export {
 
 export { flujoRetiroNoHabitual } from "./retiroNoHabitual.ts";
 export { flujoReclamoRecoleccion } from "./reclamoRecoleccion.ts";
+export { flujoReclamoBasural } from "./reclamoBasural.ts";
 export {
   flujoProgramaEduca,
   flujoProgramaTransforma,
@@ -29,5 +30,6 @@ export type {
   Transicion,
   DefinicionPaso,
   DefinicionFlujo,
+  Arranque,
   ResultadoAvance,
 } from "./tipos.ts";

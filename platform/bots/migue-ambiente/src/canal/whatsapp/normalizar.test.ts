@@ -77,7 +77,7 @@ describe("traducción por tipo", () => {
     );
   });
 
-  it("location: el GPS se registra pero la dirección se sigue pidiendo escrita", () => {
+  it("location: llegan las coordenadas, que los flujos toman como el lugar", () => {
     const e = normalizarMensaje(
       crudo("location", { location: { latitude: -26.83, longitude: -65.2 } }),
     )!;

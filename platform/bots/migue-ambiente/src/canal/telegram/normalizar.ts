@@ -52,12 +52,15 @@ function extraerMedia(mensaje: Message): MediaEntrante | null {
   }
 
   if (mensaje.location) {
-    // La spec descarta el GPS a propósito: «para evitar errores de precisión,
-    // el usuario debe escribirla». Se registra que llegó una ubicación, pero la
-    // referencia son las coordenadas y ningún flujo la usa como dirección.
+    // La spec descartaba el GPS («el usuario debe escribirla»), pero el área
+    // lo pidió en diciembre de 2026: hay vecinos cuya calle no tiene nombre ni
+    // altura. Los flujos que piden un lugar la toman como dirección; la
+    // precisión, si Telegram la trae, va tercera, como en el chat web.
+    const { latitude, longitude, horizontal_accuracy: precision } = mensaje.location;
     return {
       tipo: "ubicacion",
-      referencia: `${mensaje.location.latitude},${mensaje.location.longitude}`,
+      referencia:
+        `${latitude},${longitude}` + (precision === undefined ? "" : `,${Math.round(precision)}`),
       mime: null,
       bytes: null,
     };

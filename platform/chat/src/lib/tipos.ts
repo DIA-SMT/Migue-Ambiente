@@ -4,6 +4,13 @@ export interface Opcion {
   readonly etiqueta: string;
 }
 
+/** Lo que da el GPS del teléfono. `precision` en metros, como la informa. */
+export interface Ubicacion {
+  readonly lat: number;
+  readonly lon: number;
+  readonly precision: number;
+}
+
 export interface MensajeDelBot {
   readonly id: string;
   readonly texto: string;
@@ -45,4 +52,6 @@ export interface Mensaje {
   readonly enRespuestaA?: string | undefined;
   /** La referencia que dio el bot al recibir la foto. */
   readonly fotoSubida?: string | undefined;
+  /** El vecino mandó dónde está, con el botón 📍. */
+  readonly ubicacion?: Ubicacion | undefined;
 }

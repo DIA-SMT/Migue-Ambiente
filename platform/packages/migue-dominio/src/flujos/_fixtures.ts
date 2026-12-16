@@ -152,18 +152,22 @@ const TEXTOS = new Map<string, string>([
   ["retiro_pedir_foto", "Por favor, enviame ahora la foto de los residuos."],
   ["retiro_foto_faltante", "Necesito una imagen para coordinar el retiro."],
   ["retiro_pedir_tipo", "¿Qué tipo de residuo es y qué cantidad aproximada?"],
-  ["retiro_pedir_direccion", "Indicame la Dirección Exacta (Calle y Número) y entre qué calles se encuentra."],
+  // Textual de la 043, que le sumó la ubicación de Google Maps a la de la 008.
+  [
+    "retiro_pedir_direccion",
+    "Indicame la Dirección Exacta (Calle y Número) y entre qué calles se encuentra. Si tu calle no tiene nombre ni número, mandame la ubicación de Google Maps.",
+  ],
   [
     "retiro_confirmacion",
     "✅ Solicitud registrada. {empresa} tiene un plazo de hasta {plazo} (vence el {vencimiento}).\n\nNo saques los residuos hasta que te confirmemos.",
   ],
-  // Textual de la migración 008. Importa que sea textual justo acá: este es el
-  // mensaje que PROMETE tres datos. El fixture prometía dos, así que ningún
-  // test podía ver que la foto prometida no se reclamaba nunca.
+  // Textual de la migración 043 (antes, 008). Importa que sea textual justo
+  // acá: este es el mensaje que PROMETE tres datos. El fixture prometía dos, así
+  // que ningún test podía ver que la foto prometida no se reclamaba nunca.
   [
     "reclamo_diagnostico",
     "Para verificar el recorrido del camión necesito tres cosas:\n\n" +
-      "- Tu dirección exacta\n" +
+      "- Tu dirección exacta (si tu calle no tiene nombre ni número, mandame la ubicación de Google Maps)\n" +
       "- Una foto de la basura no recolectada (opcional, pero ayuda)\n" +
       "- ¿Desde cuándo no pasa el servicio?",
   ],
@@ -236,6 +240,31 @@ const TEXTOS = new Map<string, string>([
     "retiro_foto_no_corresponde",
     "Mirá, en la foto no llego a ver residuos: {detalle}.\n\n¿Podés mandar otra donde se vea lo que hay que retirar? Si es la única que tenés, mandámela de nuevo y sigo igual.",
   ],
+  // Basurales y la ubicación de Google Maps (043). TEXTUALES de la migración.
+  [
+    "basural_pedir_ubicacion",
+    "Para que una cuadrilla lo encuentre necesito saber dónde está: una esquina (por ejemplo, 9 de Julio y Matheu), calle y altura, o la ubicación de Google Maps. Si tenés una foto del lugar, mandala también.",
+  ],
+  [
+    "basural_pedir_foto",
+    "¿Tenés una foto del lugar? Ayuda al equipo a saber qué hace falta para limpiarlo. Si no tenés, escribí «sin foto» y lo registro igual.",
+  ],
+  [
+    "basural_confirmacion",
+    "✅ Listo, registré el aviso del basural en {direccion}. El equipo de Ambiente lo va a revisar para programar la limpieza.",
+  ],
+  [
+    "ubicacion_sin_direccion",
+    "No hay problema. Mandame la ubicación del lugar: {como} Si no podés, contame cómo llegar: el barrio y algo que esté cerca, como una escuela, una plaza o un negocio.",
+  ],
+  [
+    "ubicacion_sin_salida",
+    "No te preocupes: registré tu pedido y le avisé a una persona del equipo de Ambiente para que te ayude a ubicar el lugar. Te responden por este chat en el horario de atención.",
+  ],
+  [
+    "reclamo_foto_parece_basural",
+    "En la foto veo {detalle}. Eso parece un basural o volcadero, y no la basura de tu casa sin retirar. ¿Qué querés reportar?",
+  ],
 ]);
 
 /**
@@ -305,6 +334,9 @@ export interface Turno {
   readonly imagen?: string;
   /** Lo que la visión falsa dijo de la imagen de este turno. */
   readonly veredicto?: VeredictoFoto;
+  /** Un pin compartido: «lat,lon» o «lat,lon,precisión», como lo arma el canal. */
+  readonly ubicacion?: string;
+  readonly canal?: MensajeEntrante["canal"];
 }
 
 export interface Simulacion {
@@ -313,14 +345,18 @@ export interface Simulacion {
   readonly dichos: string[];
   readonly efectos: Efecto[];
   readonly abandonadoPor: string | undefined;
+  /** El flujo le pasó la posta a otro (`cambiar_flujo`): a cuál y con qué. */
+  readonly cambiarA: { readonly flujo: string; readonly datos: Record<string, unknown> } | undefined;
 }
 
-function entrante(turno: Turno): MensajeEntrante {
+export function entrante(turno: Turno): MensajeEntrante {
   const media: MediaEntrante | null = turno.imagen
     ? { tipo: "imagen", referencia: turno.imagen, mime: "image/jpeg", veredicto: turno.veredicto ?? null }
-    : null;
+    : turno.ubicacion
+      ? { tipo: "ubicacion", referencia: turno.ubicacion, mime: null }
+      : null;
   return {
-    canal: "telegram",
+    canal: turno.canal ?? "telegram",
     canalUsuarioId: "123456",
     nombreUsuario: "Vecino Prueba",
     texto: turno.texto ?? null,
@@ -340,12 +376,24 @@ export function simular(
   definicion: DefinicionFlujo,
   turnos: readonly Turno[],
   ctx: ContextoFlujo = contextoPrueba(),
+  /**
+   * El mensaje con el que el vecino ARRANCÓ el trámite, escrito y no elegido
+   * del menú: los flujos con `iniciar` lo leen («hay un basural en 9 de Julio y
+   * Matheu» ya trae el lugar).
+   */
+  primerMensaje?: Turno,
 ): Simulacion {
-  const inicio = iniciarFlujo(definicion, ctx);
+  const inicio = iniciarFlujo(
+    definicion,
+    ctx,
+    {},
+    primerMensaje === undefined ? null : entrante(primerMensaje),
+  );
   let estado = inicio.estado;
   const dichos = inicio.salientes.map((m) => m.texto);
   const efectos: Efecto[] = [...inicio.efectos];
   let abandonadoPor: string | undefined;
+  let cambiarA: Simulacion["cambiarA"];
 
   for (const turno of turnos) {
     if (estado === null) break;
@@ -354,9 +402,10 @@ export function simular(
     dichos.push(...paso.salientes.map((m) => m.texto));
     efectos.push(...paso.efectos);
     if (paso.abandonadoPor) abandonadoPor = paso.abandonadoPor;
+    if (paso.cambiarA) cambiarA = paso.cambiarA;
   }
 
-  return { estado, dichos, efectos, abandonadoPor };
+  return { estado, dichos, efectos, abandonadoPor, cambiarA };
 }
 
 /** Busca un efecto por tipo. */

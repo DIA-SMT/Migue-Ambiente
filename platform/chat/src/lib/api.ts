@@ -1,5 +1,5 @@
 /** Los cuatro pedidos que la página le hace al bot. */
-import type { Apertura, MensajeDelBot, Turno } from "./tipos";
+import type { Apertura, MensajeDelBot, Turno, Ubicacion } from "./tipos";
 
 /** El bot contestó, y contestó que no. Reintentar lo mismo no sirve. */
 export class Rechazo extends Error {
@@ -40,6 +40,7 @@ export const mandarMensaje = (mensaje: {
   texto?: string | undefined;
   seleccion?: string | undefined;
   foto?: string | undefined;
+  ubicacion?: Ubicacion | undefined;
 }) => pedir<Turno>("mensaje", comoJson(mensaje));
 
 export const subirFoto = (foto: Blob) =>

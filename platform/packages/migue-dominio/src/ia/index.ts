@@ -24,4 +24,5 @@ export {
   VEREDICTO_NO_EVALUADO,
   type ImagenParaEvaluar,
   type ContextoVision,
+  type FlujoConVision,
 } from "./vision.ts";

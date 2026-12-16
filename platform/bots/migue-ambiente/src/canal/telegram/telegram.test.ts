@@ -104,6 +104,10 @@ describe("normalizarMensaje", () => {
     const ubi = normalizarMensaje(msg({ location: { latitude: -26.82, longitude: -65.2 } }));
     assert.equal(ubi.media?.tipo, "ubicacion");
     assert.equal(ubi.media?.referencia, "-26.82,-65.2");
+    const conPrecision = normalizarMensaje(
+      msg({ location: { latitude: -26.82, longitude: -65.2, horizontal_accuracy: 35.6 } }),
+    );
+    assert.equal(conPrecision.media?.referencia, "-26.82,-65.2,36");
   });
 
   it("no pide ni inventa el teléfono", () => {

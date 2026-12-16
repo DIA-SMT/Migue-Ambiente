@@ -82,17 +82,29 @@ export function iniciarFlujo(
   definicion: DefinicionFlujo,
   ctx: ContextoFlujo,
   datosIniciales: DatosFlujo = {},
+  /** El mensaje con que lo pidió, si lo escribió. Ver `DefinicionFlujo.iniciar`. */
+  entrante: MensajeEntrante | null = null,
 ): ResultadoAvance {
-  const paso = definicion.pasos[definicion.pasoInicial];
-  if (!paso) throw new PasoDesconocidoError(definicion.nombre, definicion.pasoInicial);
+  const arranque = definicion.iniciar?.(ctx, datosIniciales, entrante) ?? {
+    tipo: "en" as const,
+    paso: definicion.pasoInicial,
+  };
 
-  const salientes = paso.abrir?.(ctx, datosIniciales) ?? [];
+  if (arranque.tipo === "terminar") {
+    return { estado: null, salientes: arranque.mensajes, efectos: arranque.efectos ?? [] };
+  }
+
+  const paso = definicion.pasos[arranque.paso];
+  if (!paso) throw new PasoDesconocidoError(definicion.nombre, arranque.paso);
+
+  const datos = { ...datosIniciales, ...(arranque.datos ?? {}) };
+  const salientes = [...(arranque.mensajes ?? []), ...(paso.abrir?.(ctx, datos) ?? [])];
 
   return {
     estado: {
       flujo: definicion.nombre,
-      paso: definicion.pasoInicial,
-      datos: datosIniciales,
+      paso: arranque.paso,
+      datos,
       intentos: 0,
       iniciadoEn: ctx.ahora.toISOString(),
       opcionesOfrecidas: opcionesDe(salientes),
@@ -202,6 +214,17 @@ export function avanzarFlujo(
           { tipo: "cerrar_conversacion", motivo: transicion.motivo },
         ],
         abandonadoPor: transicion.motivo,
+      };
+
+    case "cambiar_flujo":
+      // Sin `cerrar_conversacion`: la charla sigue, en el otro trámite.
+      return {
+        estado: null,
+        salientes: transicion.mensajes ?? [],
+        efectos: [],
+        // Sólo lo que el flujo eligió pasar: los datos de un trámite no son los
+        // del otro, y arrastrarlos todos mezclaría campos que no se leen igual.
+        cambiarA: { flujo: transicion.a, datos: transicion.datos },
       };
   }
 }

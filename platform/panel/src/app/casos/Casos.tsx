@@ -18,6 +18,7 @@ import {
 } from "@/lib/tipos";
 import { cambiarEstado, type Resultado } from "./acciones";
 import { FichaCaso } from "./FichaCaso";
+import { Direccion } from "@/componentes/Direccion";
 
 type Filtro = "abiertos" | "vencidos" | "todos";
 
@@ -232,7 +233,9 @@ export function Casos({
                             <div className="detalle-problema">Falta: {faltan.join(", ")}</div>
                           )}
                         </td>
-                        <td style={{ maxWidth: 220 }}>{t.address ?? "—"}</td>
+                        <td style={{ maxWidth: 220 }}>
+                          <Direccion texto={t.address} />
+                        </td>
                         <td>
                           <span className={esEstadoConocido(t.status) ? "chip ok" : "chip pend"}>
                             {t.status}
@@ -309,7 +312,11 @@ export function Casos({
                       </td>
                       <td style={{ maxWidth: 220 }}>
                         {s.institution_name ?? "—"}
-                        {s.address && <div className="sub-fila">{s.address}</div>}
+                        {s.address && (
+                          <div className="sub-fila">
+                            <Direccion texto={s.address} />
+                          </div>
+                        )}
                       </td>
                       <td>
                         {s.responsible_person ?? "—"}

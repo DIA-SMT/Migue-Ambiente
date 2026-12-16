@@ -643,8 +643,8 @@ describe("elegir del menú escribiendo el número", () => {
     assert.deepEqual(base.registro.sinRespuesta, []);
   });
 
-  it("escribir «6» hace lo mismo que tocar el botón", async () => {
-    const { puertos } = await conversar([{ texto: "6" }], sinForzar);
+  it("escribir «7» hace lo mismo que tocar el botón", async () => {
+    const { puertos } = await conversar([{ texto: "7" }], sinForzar);
     assert.match(dicho(puertos), /escribime tu consulta/i);
   });
 
@@ -699,5 +699,75 @@ describe("elegir del menú escribiendo el número", () => {
     assert.ok(ticket, `no se creó el ticket. Dicho: ${dicho(puertos)}`);
     if (ticket?.tipo !== "crear_ticket") return;
     assert.equal(ticket.datos.tipoResiduo, "poda", "el «2» no eligió la segunda categoría");
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Basurales y la ubicación de Google Maps (pedido del área, diciembre de 2026)
+// ---------------------------------------------------------------------------
+
+describe("el aviso de basural o volcadero", () => {
+  it("«necesito que limpien un volcadero» arranca el trámite y pregunta dónde", async () => {
+    const { puertos, ultimo } = await conversar([{ texto: "necesito que limpien un volcadero" }], {
+      intencion: "reclamo_basural",
+      confianza: 0.95,
+    });
+    assert.equal(ultimo.flujoActivo, "reclamo_basural");
+    assert.match(dicho(puertos), /necesito saber dónde está/);
+  });
+
+  it("lo que el vecino ya escribió al pedirlo no se vuelve a preguntar", async () => {
+    const { puertos, ultimo } = await conversar(
+      [
+        {
+          texto:
+            "Vivo en 9 de Julio y Matheu. Desde hace 5 meses estan usando la esquina, para dejar residuos en la vereda.",
+        },
+      ],
+      { intencion: "reclamo_basural", confianza: 0.95 },
+    );
+    assert.equal(ultimo.flujoActivo, "reclamo_basural");
+    const todo = puertos.registro.salientes.map((s) => s.texto).join("\n");
+    assert.match(todo, /Anoté el lugar: 9 de Julio y Matheu/);
+    assert.doesNotMatch(todo, /necesito saber dónde/);
+  });
+
+  it("del reclamo al basural: la foto del volcadero cambia de trámite sin repreguntar nada", async () => {
+    const { puertos, ultimo } = await conversar(
+      [
+        { texto: "no pasó el camión" },
+        {
+          texto: "9 de Julio y Matheu",
+          media: { tipo: "imagen", referencia: "foto-v", mime: "image/jpeg" },
+        },
+        { seleccion: "es_basural" },
+      ],
+      {
+        intencion: "reclamo_recoleccion",
+        confianza: 0.95,
+        veredictoFoto: { veredicto: "valida", categoria: "volcadero", detalle: "escombros en la vereda" },
+      },
+    );
+    const textos = puertos.registro.salientes.map((s) => s.texto);
+    assert.ok(textos.some((t) => /En la foto veo escombros en la vereda/.test(t)));
+    assert.equal(ultimo.flujoActivo, null, "con lugar y foto, el aviso se registra de una");
+
+    const tickets = puertos.registro.efectos.filter((e) => e.tipo === "crear_ticket");
+    assert.equal(tickets.length, 1, "un solo caso: el de basural, no el de recolección");
+    const ticket = tickets[0] as Extract<(typeof tickets)[number], { tipo: "crear_ticket" }>;
+    assert.equal(ticket.datos.tipo, "Basural o Volcadero");
+    assert.equal(ticket.datos.direccion, "Esquina 9 de Julio y Matheu");
+    assert.equal(ticket.datos.fotoReferencia, "foto-v");
+    assert.ok(textos.some((t) => /registré el aviso del basural/.test(t)));
+  });
+});
+
+describe("una ubicación que llega sola", () => {
+  it("sin trámite en curso, se acusa recibo y se pregunta qué necesita", async () => {
+    const { puertos } = await conversar([
+      { media: { tipo: "ubicacion", referencia: "-26.8241,-65.2226", mime: null } },
+    ]);
+    assert.match(dicho(puertos), /Recibí la ubicación/);
+    assert.match(dicho(puertos), /basural o volcadero/);
   });
 });

@@ -11,18 +11,28 @@ import {
   type Ticket,
 } from "@/lib/tipos";
 import { guardarNota, urlDeFoto, type Resultado } from "./acciones";
+import { Direccion } from "@/componentes/Direccion";
 
 function esTicket(c: Ticket | SolicitudPrograma): c is Ticket {
   return "ticket_type" in c;
 }
 
 /** Un campo de la ficha. Se omite si no hay dato: una fila vacía es ruido. */
-function Dato({ rotulo, valor }: { rotulo: string; valor: string | number | null | undefined }) {
+function Dato({
+  rotulo,
+  valor,
+  comoDireccion = false,
+}: {
+  rotulo: string;
+  valor: string | number | null | undefined;
+  /** La dirección puede traer el enlace de un mapa: se muestra abrible. */
+  comoDireccion?: boolean;
+}) {
   if (valor === null || valor === undefined || valor === "") return null;
   return (
     <>
       <dt>{rotulo}</dt>
-      <dd>{valor}</dd>
+      <dd>{comoDireccion ? <Direccion texto={String(valor)} /> : valor}</dd>
     </>
   );
 }
@@ -96,7 +106,7 @@ export function FichaCaso({
           <dl className="ficha">
             {ticket ? (
               <>
-                <Dato rotulo="Dirección" valor={ticket.address} />
+                <Dato rotulo="Dirección" valor={ticket.address} comoDireccion />
                 <Dato rotulo="Tipo de residuo" valor={ticket.waste_type} />
                 <Dato rotulo="Cantidad" valor={ticket.quantity} />
                 <Dato
@@ -126,7 +136,7 @@ export function FichaCaso({
                 <Dato rotulo="Responsable" valor={solicitud!.responsible_person} />
                 <Dato rotulo="Teléfono" valor={solicitud!.contact_phone} />
                 <Dato rotulo="Personas" valor={solicitud!.student_count} />
-                <Dato rotulo="Dirección" valor={solicitud!.address} />
+                <Dato rotulo="Dirección" valor={solicitud!.address} comoDireccion />
                 <Dato rotulo="Horario preferido" valor={solicitud!.preferred_time} />
                 <Dato rotulo="Información extra" valor={solicitud!.additional_info} />
                 <Dato

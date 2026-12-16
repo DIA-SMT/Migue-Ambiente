@@ -27,6 +27,7 @@ import {
 } from "../flujos/motor.ts";
 import { flujoRetiroNoHabitual } from "../flujos/retiroNoHabitual.ts";
 import { flujoReclamoRecoleccion } from "../flujos/reclamoRecoleccion.ts";
+import { flujoReclamoBasural } from "../flujos/reclamoBasural.ts";
 import {
   flujoProgramaEduca,
   flujoProgramaSepara,
@@ -59,6 +60,7 @@ import {
 import { almacenEnMemoria, claveDeEstado, type AlmacenEstado } from "./almacen.ts";
 import { presentacion } from "./presentacion.ts";
 import type { DefinicionFlujo, Efecto, EstadoFlujo, NombreFlujo } from "../flujos/tipos.ts";
+import type { FlujoConVision } from "../ia/vision.ts";
 import type { Respuesta } from "../conocimiento/responder.ts";
 import type { EntranteRegistrado, OrigenRespuesta, TrazaMensaje } from "../datos/conversaciones.ts";
 import type { MotivoSinRespuesta, Procedencia } from "../datos/registros.ts";
@@ -68,6 +70,7 @@ import type { ResultadoEfecto } from "../datos/efectos.ts";
 const FLUJOS: Readonly<Record<NombreFlujo, DefinicionFlujo>> = {
   retiro_no_habitual: flujoRetiroNoHabitual,
   reclamo_recoleccion: flujoReclamoRecoleccion,
+  reclamo_basural: flujoReclamoBasural,
   programa_educa: flujoProgramaEduca,
   programa_transforma: flujoProgramaTransforma,
   programa_separa: flujoProgramaSepara,
@@ -147,7 +150,7 @@ export interface Puertos {
   readonly analizarFoto: (
     referencia: string,
     contexto: {
-      readonly flujo: "retiro_no_habitual" | "reclamo_recoleccion";
+      readonly flujo: FlujoConVision;
       /** La referencia es opaca y por canal: el bot elige de dónde descargar. */
       readonly canal: Canal;
     },
@@ -163,10 +166,15 @@ export interface Puertos {
  * El gate es (flujo, paso) y no sólo el flujo: una foto tardía en un paso que
  * la ignora pagaría descarga y modelo para que nadie lea el veredicto.
  */
-const PASOS_CON_VISION: ReadonlyMap<string, ReadonlySet<string>> = new Map([
+const PASOS_CON_VISION: ReadonlyMap<FlujoConVision, ReadonlySet<string>> = new Map([
   ["retiro_no_habitual", new Set(["foto"])],
-  ["reclamo_recoleccion", new Set(["diagnostico"])],
+  ["reclamo_recoleccion", new Set(["diagnostico", "ubicacion"])],
+  ["reclamo_basural", new Set(["ubicacion", "foto"])],
 ]);
+
+function tieneVision(flujo: NombreFlujo): flujo is FlujoConVision {
+  return PASOS_CON_VISION.has(flujo as FlujoConVision);
+}
 
 export interface Resultado {
   readonly salientes: readonly MensajeSaliente[];
@@ -399,11 +407,12 @@ export async function procesarMensaje(
       if (
         !saliendo &&
         entrante.media?.tipo === "imagen" &&
+        tieneVision(estadoPrevio.flujo) &&
         PASOS_CON_VISION.get(estadoPrevio.flujo)?.has(estadoPrevio.paso) === true
       ) {
         const veredicto = await puertos
           .analizarFoto(entrante.media.referencia, {
-            flujo: estadoPrevio.flujo as "retiro_no_habitual" | "reclamo_recoleccion",
+            flujo: estadoPrevio.flujo,
             canal: entrante.canal,
           })
           .catch(() => null);
@@ -412,12 +421,26 @@ export async function procesarMensaje(
         }
       }
 
-      const avance = saliendo
+      const ctxFlujo = { catalogo, ahora: puertos.ahora() };
+      const pasoDado = saliendo
         ? cancelar()
-        : avanzarFlujo(definicion, estadoPrevio, paraElFlujo, {
-            catalogo,
-            ahora: puertos.ahora(),
-          });
+        : avanzarFlujo(definicion, estadoPrevio, paraElFlujo, ctxFlujo);
+
+      // El flujo pidió seguir en otro —el reclamo cuya foto era un volcadero—:
+      // se arranca el destino con lo que ya se sabía, en el mismo turno.
+      const destino = pasoDado.cambiarA ? FLUJOS[pasoDado.cambiarA.flujo] : undefined;
+      const inicioDestino =
+        pasoDado.cambiarA && destino
+          ? iniciarFlujo(destino, ctxFlujo, pasoDado.cambiarA.datos)
+          : null;
+      const avance =
+        inicioDestino === null
+          ? pasoDado
+          : {
+              ...inicioDestino,
+              salientes: [...pasoDado.salientes, ...inicioDestino.salientes],
+              efectos: [...pasoDado.efectos, ...inicioDestino.efectos],
+            };
 
       if (avance.estado === null) {
         await puertos.almacen.borrar(clave);
@@ -482,11 +505,12 @@ export async function procesarMensaje(
   // gente saca la foto primero. Preguntarle qué necesita es mejor que mandarle
   // el mensaje de «no entendí» por algo que sí es un intento válido.
   if (texto === "" && entrante.media !== null && entrante.media !== undefined) {
+    const queLlego = entrante.media.tipo === "ubicacion" ? "la ubicación" : "la foto";
     return await responderCon(
       [
         decir(
-          "Recibí la foto. Contame qué necesitás y la uso para gestionarlo: " +
-            "¿es un pedido de retiro, o un reclamo porque no pasó el camión?",
+          `Recibí ${queLlego}. Contame qué necesitás: ¿es un pedido de retiro, ` +
+            "un reclamo porque no pasó el camión, o un aviso de basural o volcadero?",
           "texto",
         ),
       ],
@@ -724,7 +748,16 @@ export async function procesarMensaje(
 
     case "iniciar_flujo": {
       const definicion = FLUJOS[decision.flujo];
-      const inicio = iniciarFlujo(definicion, { catalogo, ahora: puertos.ahora() });
+      // El mensaje viaja al flujo sólo si el vecino lo ESCRIBIÓ: una elección
+      // del menú no trae nada que leer. Con él, el flujo que sabe hacerlo no
+      // vuelve a preguntar lo que ya está dicho —«vivo en 9 de Julio y Matheu y
+      // tiran basura en la esquina» ya dice dónde—.
+      const inicio = iniciarFlujo(
+        definicion,
+        { catalogo, ahora: puertos.ahora() },
+        {},
+        delMenu === null ? entrante : null,
+      );
 
       // Un flujo puede resolverse en su apertura sin necesitar más mensajes.
       if (inicio.estado !== null) {

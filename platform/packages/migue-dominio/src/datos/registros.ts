@@ -45,6 +45,7 @@ export async function crearTicket(
     notas.push("Retiro parcial: excede el límite gratuito, se retira hasta el máximo permitido.");
   }
   if (datos.derivadoA) notas.push(`Derivado a: ${datos.derivadoA}`);
+  if (datos.notas) notas.push(datos.notas);
 
   const { data, error } = await obtenerCliente()
     .from("tickets")
@@ -68,7 +69,7 @@ export async function crearTicket(
       photo_detail: datos.fotoDetalle ? recortar(datos.fotoDetalle, 500) : null,
       sla_deadline: datos.vencimiento.toISOString(),
       derived_to: datos.derivadoA,
-      notes: notas.length > 0 ? notas.join(" ") : null,
+      notes: notas.length > 0 ? recortar(notas.join(" "), 2000) : null,
       channel: procedencia.canal,
       chat_id: procedencia.canalUsuarioId,
       user_name: procedencia.nombreUsuario,

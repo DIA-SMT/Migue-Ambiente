@@ -5,7 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { abrirSesion, mandarMensaje, pedirNovedades, Rechazo, subirFoto } from "./api";
 import type { FotoLista } from "./foto";
 import { guardarHistorial, leerHistorial } from "./historial";
-import type { Mensaje, MensajeDelBot } from "./tipos";
+import type { Mensaje, MensajeDelBot, Ubicacion } from "./tipos";
 
 export type Conexion = "conectando" | "en línea" | "sin conexión";
 
@@ -21,6 +21,7 @@ export interface Envio {
   readonly seleccion?: string;
   readonly enRespuestaA?: string;
   readonly foto?: FotoLista;
+  readonly ubicacion?: Ubicacion;
 }
 
 export function useChat() {
@@ -142,6 +143,7 @@ export function useChat() {
             texto: mensaje.seleccion === undefined ? mensaje.texto : undefined,
             seleccion: mensaje.seleccion,
             foto: fotoSubida,
+            ubicacion: mensaje.ubicacion,
           });
           setEnCurso((n) => n - 1);
           if (charla.current !== deCual) return;
@@ -191,6 +193,7 @@ export function useChat() {
         seleccion: envio.seleccion,
         enRespuestaA: envio.enRespuestaA,
         foto: envio.foto?.miniatura,
+        ubicacion: envio.ubicacion,
       };
       if (envio.foto !== undefined) archivos.current.set(mensaje.id, envio.foto.archivo);
       ultimaActividad.current = Date.now();
