@@ -47,6 +47,8 @@ db/                migraciones SQL y sus pruebas
 docs/              documentación transversal: arquitectura y glosario
 infra/             deploy, diagnóstico y documentación de la VPS
 marca/             logos, fotos y pautas de identidad
+CLAUDE.md          cómo trabajar en el repo con Claude Code, y qué documento
+                   revisar según lo que se cambie
 ```
 
 Los documentos que el bot indexa para responder **no están en el repo**: se
@@ -110,9 +112,14 @@ la entrada desde Telegram. Nunca el de producción: le sacaría los mensajes.
 ```bash
 cd platform/packages/migue-dominio && pnpm test     # la logica de los flujos
 cd platform/bots/migue-ambiente    && pnpm test     # el bot
-cd platform/panel                  && pnpm typecheck
+cd platform/panel                  && node --test src/lib/*.test.ts && pnpm typecheck
 cd platform/chat                   && pnpm typecheck
+node docs/verificar.mjs                              # enlaces de la documentación
 ```
+
+`docs/verificar.mjs` se corre desde la raíz y no necesita instalar nada. Revisa
+que los enlaces entre documentos apunten a archivos y títulos que existen, y que
+cada migración tenga su línea en `db/README.md`.
 
 Las pruebas del esquema SQL corren aparte, contra una base descartable en la
 VPS. Verifican que las migraciones sean idempotentes, que una base vieja se
@@ -180,6 +187,7 @@ reglas de convivencia y las trampas que ya nos costaron tiempo.
 | Dónde | Qué cuenta |
 |---|---|
 | [`docs/arquitectura.md`](docs/arquitectura.md) | el mapa: procesos, el camino de un mensaje, las tablas y el glosario |
+| [`CLAUDE.md`](CLAUDE.md) | las reglas del repo, qué correr antes de dar algo por terminado, y qué documento revisar según lo que se cambie |
 | [`infra/subir-otro-proyecto.md`](infra/subir-otro-proyecto.md) | la VPS: qué hay, qué no se toca, cómo sumar algo |
 | [`infra/README.md`](infra/README.md) | la infraestructura multibot y cómo se montó |
 | [`db/README.md`](db/README.md) | migraciones, convenciones y pruebas del esquema |

@@ -436,3 +436,4 @@ romper cualquiera rompe algo en otro lado.
 | [`infra/README.md`](../infra/README.md) | La VPS, el runtime multibot y cómo publicar el chat |
 | [`infra/subir-otro-proyecto.md`](../infra/subir-otro-proyecto.md) | Las reglas de convivencia en la VPS compartida |
 | [`platform/packages/migue-dominio/herramientas/LEEME.md`](../platform/packages/migue-dominio/herramientas/LEEME.md) | Respaldos, restauración y diagnóstico |
+| [`CLAUDE.md`](../CLAUDE.md) | Cómo se trabaja en el repo, y qué documento hay que revisar según lo que se cambie |
