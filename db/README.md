@@ -75,6 +75,7 @@ PR.
 | `043_basurales_y_ubicacion_de_maps.sql` | Basurales y volcaderos, y la ubicación de Google Maps |
 | `044_el_registro_no_se_reescribe.sql` | El panel ya no reescribe mensajes ni conversaciones; de los pedidos sólo cambia estado y notas (auditoría de diciembre de 2026) |
 | `045_reglas_del_bot_del_area_y_zonas.sql` | Las reglas del bot de WhatsApp del área: la forma de cada zona, la zona y el seguimiento del pedido, la hora de corte de la orden, el horario de los asesores, «otro tipo de residuo», los electrónicos como voluminosos y «alguien tira basura» como reclamo |
+| `046_lo_que_ya_dijo_no_se_pregunta.sql` | El texto `reclamo_completar`: cuando el vecino ya dijo dónde al pedir el reclamo por falta de recolección, se le confirma el lugar y se le pide sólo lo que falta |
 
 ## Decisiones que conviene conocer
 

@@ -6,7 +6,14 @@
  */
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { leerPin, leerUbicacion, pedirUbicacion, type MemoriaUbicacion } from "./ubicacion.ts";
+import {
+  leerPin,
+  leerUbicacion,
+  pedirUbicacion,
+  ubicacionEnUnRelato,
+  ubicacionNombrada,
+  type MemoriaUbicacion,
+} from "./ubicacion.ts";
 
 const leer = (texto: string, previa?: MemoriaUbicacion) => leerUbicacion({ texto }, previa);
 
@@ -181,5 +188,89 @@ describe("quien no tiene calle ni altura", () => {
     const l = leer("Barrio Oeste II manzana C casa 14");
     assert.equal(l.ubicacion?.tipo, "referencia");
     assert.match(l.ubicacion!.texto, /manzana C casa 14/);
+  });
+});
+
+describe("lo que se cuenta en un reclamo no es un lugar", () => {
+  // Al probar «alguien tira basura» (diciembre de 2026): el lector tomaba la
+  // descripción del vehículo o la hora por calle y altura, y el reclamo
+  // quedaba registrado en un lugar que no existe.
+  for (const texto of [
+    "un Fiat 147 rojo",
+    "una Hilux patente AE 456 KL",
+    "Peugeot 208 negro",
+    "era un auto gris, patente AA 123 BB",
+    "andaba en un auto blanco modelo 2010",
+    "ayer a las 20, una camioneta blanca",
+    "a las 20",
+    "un Fiat y una moto",
+    "la camioneta y el carro",
+    "la camioneta de la casa 5",
+    "ropero y cama",
+    "heladera y lavarropas",
+  ]) {
+    it(`«${texto}» no es un lugar`, () => {
+      assert.equal(leer(texto).ubicacion, null);
+    });
+  }
+
+  it("las calles con nombre de color o con artículo se siguen leyendo", () => {
+    assert.equal(leer("Blanco Encalada 300").ubicacion?.texto, "Blanco Encalada 300");
+    assert.equal(leer("Las Heras 450").ubicacion?.texto, "Las Heras 450");
+  });
+});
+
+describe("la dirección dentro de una frase larga", () => {
+  it("después de «en», «por» o «sobre»", () => {
+    assert.equal(leer("una camioneta tira escombros en Lamadrid 550").ubicacion?.texto, "Lamadrid 550");
+    assert.equal(leer("no pasa el camión por Lamadrid 550 hace 3 días").ubicacion?.texto, "Lamadrid 550");
+    assert.equal(leer("tiran basura sobre Av. Mate de Luna 2300").ubicacion?.texto, "Av. Mate de Luna 2300");
+  });
+
+  it("y, al final, después de «de»", () => {
+    assert.equal(
+      leer("quiero que retiren 4 bolsas de escombros de Lamadrid 550").ubicacion?.texto,
+      "Lamadrid 550",
+    );
+  });
+
+  it("la cantidad que viene después de la coma no entra en la dirección", () => {
+    assert.equal(leer("Lamadrid 550, son 4 bolsas de escombros").ubicacion?.texto, "Lamadrid 550");
+    assert.equal(leer("Lamadrid 550, 4 bolsas de escombros").ubicacion?.texto, "Lamadrid 550");
+  });
+});
+
+describe("ubicacionNombrada: el lugar presentado como lugar", () => {
+  const nombrada = (texto: string) => ubicacionNombrada({ texto });
+
+  it("toma lo que sigue a «en», «por», «sobre» o «esquina»", () => {
+    assert.equal(nombrada("sin foto, fue en Lamadrid 550")?.texto, "Lamadrid 550");
+    assert.equal(nombrada("pasó por 9 de Julio y Matheu")?.legible, "9 de Julio y Matheu");
+  });
+
+  it("no toma calle y altura sueltas: en esos pasos el vecino describe vehículos", () => {
+    assert.equal(nombrada("Lamadrid 550"), null);
+    assert.equal(nombrada("un Corsa 2008"), null);
+  });
+
+  it("un pin o un enlace valen siempre", () => {
+    assert.equal(nombrada("https://www.google.com/maps?q=-26.81,-65.21")?.tipo, "coordenadas");
+    assert.equal(
+      ubicacionNombrada({ texto: "", media: { tipo: "ubicacion", referencia: "-26.81,-65.21", mime: null } })?.tipo,
+      "coordenadas",
+    );
+  });
+});
+
+describe("ubicacionEnUnRelato: el lugar en un pedido que enumera cosas", () => {
+  const enRelato = (texto: string) => ubicacionEnUnRelato({ texto });
+
+  it("calle y altura en cualquier parte", () => {
+    assert.equal(enRelato("Lamadrid 550, son 4 bolsas de escombros")?.texto, "Lamadrid 550");
+  });
+
+  it("una esquina, sólo si viene presentada", () => {
+    assert.equal(enRelato("retiro de escombros en 9 de Julio y Matheu")?.legible, "9 de Julio y Matheu");
+    assert.equal(enRelato("9 de Julio y Matheu"), null);
   });
 });

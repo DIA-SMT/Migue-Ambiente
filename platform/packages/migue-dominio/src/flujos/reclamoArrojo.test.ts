@@ -161,6 +161,37 @@ describe("lo que ya dijo no se vuelve a preguntar", () => {
     });
   }
 
+  it("REGRESIÓN · «una camioneta tira escombros en 9 de Julio y Matheu» anota el lugar y no lo pregunta", () => {
+    // Lo que se vio al probarlo (diciembre de 2026): el lugar del primer
+    // mensaje se perdía y después de la foto se preguntaba «¿Dónde pasó?».
+    const primero = { texto: "una camioneta tira escombros en 9 de Julio y Matheu" };
+    const s = simular(flujo, [], contextoPrueba(), primero);
+    assert.equal(s.estado?.paso, "foto_vehiculo");
+    assert.ok(dijo(s.dichos, "Anoté el lugar: 9 de Julio y Matheu"), "se lo confirma enseguida");
+
+    const s2 = simular(flujo, [{ texto: "sin foto" }], contextoPrueba(), primero);
+    assert.equal(s2.estado?.paso, "cuando");
+    assert.equal(s2.dichos.filter((m) => m.includes("Anoté el lugar")).length, 1, "y una sola vez");
+  });
+
+  it("«sin foto, fue en Lamadrid 550» mientras pide la foto: anota el lugar y lo que contó", () => {
+    const s = simular(flujo, [
+      { seleccion: "vehiculo" },
+      { texto: "sin foto, una camioneta blanca, fue en Lamadrid 550" },
+      { texto: "anoche" },
+    ]);
+    const t = efectoDe(s.efectos, "crear_ticket")!.datos;
+    assert.equal(t.direccion, "Lamadrid 550");
+    assert.match(t.notas ?? "", /camioneta blanca/);
+  });
+
+  it("«un Corsa 2008» mientras pide la foto describe el vehículo: no es el lugar", () => {
+    const s = simular(flujo, [{ seleccion: "vehiculo" }, { texto: "sin foto, un Corsa 2008" }]);
+    assert.equal(s.estado?.paso, "ubicacion");
+    const s2 = simular(flujo, [{ seleccion: "vehiculo" }, { texto: "Corsa 2008" }, { texto: "sin foto" }]);
+    assert.equal(s2.estado?.paso, "ubicacion");
+  });
+
   it("con la ubicación de Google Maps, el ticket lleva la zona", () => {
     const s = simular(flujo, [
       { seleccion: "persona" },

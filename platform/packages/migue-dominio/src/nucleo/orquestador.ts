@@ -32,7 +32,6 @@ import { flujoReclamoBasural } from "../flujos/reclamoBasural.ts";
 import { flujoReclamoArrojo } from "../flujos/reclamoArrojo.ts";
 import { flujoPedidoActivo, type ResumenPedido } from "../flujos/pedidoActivo.ts";
 import { mensajeDeAsesor } from "../flujos/asesor.ts";
-import { direccionParaUbicar } from "../flujos/ubicacionEnFlujo.ts";
 import { diceQueSeCumplio, respuestaSiNo } from "../reglas/cumplimiento.ts";
 import { enLocal } from "../reglas/sla.ts";
 import {
@@ -85,27 +84,6 @@ const FLUJOS: Readonly<Record<NombreFlujo, DefinicionFlujo>> = {
   programa_separa: flujoProgramaSepara,
   pedido_activo: flujoPedidoActivo,
 };
-
-/**
- * Los trámites que piden un lugar y terminan en un ticket. En ellos vale la pena
- * ubicar la dirección en el mapa: el punto dice la zona (y con ella el día de
- * carga del retiro) y pone el pedido en el mapa del panel.
- *
- * El valor dice en qué pasos: `null` es en cualquiera, también en el mensaje
- * con que arranca el trámite. En el reclamo por alguien que tira basura, sólo
- * en el paso que pregunta el lugar: en los otros el vecino describe vehículos,
- * y «una Hilux patente AE 456» se lee como calle y altura. Buscarla sería
- * mandar una patente a un servicio de afuera, y para nada.
- */
-const FLUJOS_CON_LUGAR: ReadonlyMap<NombreFlujo, ReadonlySet<string> | null> = new Map<
-  NombreFlujo,
-  ReadonlySet<string> | null
->([
-  ["retiro_no_habitual", null],
-  ["reclamo_recoleccion", null],
-  ["reclamo_basural", null],
-  ["reclamo_arrojo", new Set(["ubicacion"])],
-]);
 
 // ---------------------------------------------------------------------------
 // Puertos
@@ -1080,6 +1058,11 @@ function puedeHaberPasado(pedido: ResumenPedido, ahora: Date): boolean {
  * el geocodificador la encontró. Nunca lanza ni demora el turno más de lo que
  * tarde el geocodificador, que tiene su propio tiempo máximo.
  *
+ * Qué dirección buscar lo decide cada trámite con `lugarParaElMapa`: los que
+ * piden un lugar y terminan en un ticket, donde el punto dice la zona (y con
+ * ella el día de carga del retiro) y pone el pedido en el mapa del panel. Los
+ * demás no lo tienen y no se busca nada.
+ *
  * Se apaga desde el panel con `geocodificar_direcciones`: es lo que sale a
  * internet con la dirección del vecino (sólo la dirección, sin nombre ni
  * teléfono).
@@ -1093,11 +1076,11 @@ async function conPuntoDeLaDireccion(
   catalogo: Catalogo,
   puertos: Puertos,
 ): Promise<MensajeEntrante> {
-  if (!puertos.ubicarDireccion || !FLUJOS_CON_LUGAR.has(flujo)) return entrante;
-  const pasos = FLUJOS_CON_LUGAR.get(flujo) ?? null;
-  if (pasos !== null && (paso === null || !pasos.has(paso))) return entrante;
+  const lugarParaElMapa = FLUJOS[flujo].lugarParaElMapa;
+  if (!puertos.ubicarDireccion || !lugarParaElMapa) return entrante;
   if (leerConfig(catalogo, "geocodificar_direcciones", true) !== true) return entrante;
-  const consulta = direccionParaUbicar(datos, entrante);
+  if (entrante.seleccion != null) return entrante;
+  const consulta = lugarParaElMapa(paso, datos, entrante);
   if (consulta === null) return entrante;
   const punto = await puertos.ubicarDireccion(consulta).catch(() => null);
   return punto === null ? entrante : { ...entrante, geo: { consulta, lat: punto.lat, lon: punto.lon } };

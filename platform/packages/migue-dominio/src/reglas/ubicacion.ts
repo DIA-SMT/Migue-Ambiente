@@ -440,6 +440,49 @@ export function ubicacionDelPrimerMensaje(
   return leerUbicacion(turno).ubicacion;
 }
 
+/**
+ * El lugar que el vecino PRESENTÓ como lugar, en un mensaje que contestaba otra
+ * cosa: un pin, un enlace, o lo que sigue a «en», «por», «sobre», «frente a» o
+ * «esquina».
+ *
+ * Es para los pasos que no preguntan dónde y en los que el vecino describe
+ * cosas con números. Cuando el bot pide la foto de la patente, «fue en Lamadrid
+ * 550» dice dónde; «un Corsa 2008», no, aunque el lector lo pueda tomar por
+ * calle y altura: no hay padrón de calles que los distinga.
+ */
+export function ubicacionNombrada(
+  turno: { readonly texto: string; readonly media?: MediaEntrante | null },
+): Ubicacion | null {
+  const directa = leerUbicacion(turno).ubicacion;
+  if (directa !== null && (directa.tipo === "coordenadas" || directa.tipo === "enlace")) return directa;
+  const texto = turno.texto.trim();
+  for (const m of texto.matchAll(/\b(?:en|por|sobre|frente\s+al?|esquina(?:\s+de)?)\s+/gi)) {
+    const resto = texto.slice(m.index! + m[0].length);
+    const leida = leerUbicacion({ texto: resto, media: null }).ubicacion;
+    if (leida !== null) return leida;
+  }
+  return null;
+}
+
+/**
+ * El lugar dentro de un mensaje que cuenta otra cosa, como el pedido de un
+ * retiro: calle y altura en cualquier parte, un pin, un enlace, o un lugar
+ * presentado como lugar (`ubicacionNombrada`).
+ *
+ * Una esquina suelta no: «ropero y cama» tiene la forma de un cruce, y el
+ * lector no tiene un padrón de calles para saber que no lo es. Una esquina
+ * cuenta si viene presentada: «en 9 de Julio y Matheu».
+ */
+export function ubicacionEnUnRelato(
+  turno: { readonly texto: string; readonly media?: MediaEntrante | null },
+): Ubicacion | null {
+  const leida = leerUbicacion(turno).ubicacion;
+  if (leida !== null && (leida.tipo === "direccion" || leida.tipo === "coordenadas" || leida.tipo === "enlace")) {
+    return leida;
+  }
+  return ubicacionNombrada(turno);
+}
+
 // ---------------------------------------------------------------------------
 // Qué preguntar
 // ---------------------------------------------------------------------------

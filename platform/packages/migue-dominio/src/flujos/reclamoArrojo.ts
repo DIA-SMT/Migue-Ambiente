@@ -16,16 +16,25 @@
  *   quien            ¿un vehículo o una persona? (se saltea si lo dijo)
  *   foto_vehiculo    una foto con la patente legible
  *   foto_persona     una foto donde se vea a la persona o de dónde salió
- *   ubicacion        dónde pasó (se saltea si ya mandó el pin o el enlace)
+ *   ubicacion        dónde pasó (se saltea si ya lo dijo)
  *   cuando           qué día y a qué hora, y lo que sepa (la patente, quién)
  *
- * EL LUGAR, ANTES DE PREGUNTARLO, SÓLO SI ES INEQUÍVOCO. Un pin o un enlace de
- * Google Maps se toman en cualquier paso: el vecino que lo manda mientras se le
- * pide la foto ya dijo dónde, y preguntárselo de nuevo era lo que pasaba al
- * probarlo (diciembre de 2026). Una calle con altura o una esquina, no: en este
- * trámite el vecino describe vehículos, y el lector de direcciones toma
- * «un Fiat 147» o «una Hilux patente AE 456» por calle y altura, y «un Fiat y
- * una moto» por una esquina. Eso se lee recién en el paso que pregunta dónde.
+ * LO QUE YA DIJO NO SE VUELVE A PREGUNTAR, y el lugar se lee según lo que se le
+ * acaba de pedir (al probarlo, en diciembre de 2026, el bot preguntaba «¿Dónde
+ * pasó?» a quien ya lo había escrito o mandado):
+ *
+ *   - En el mensaje con que lo pide, todo lo que lee el lector: calle y altura,
+ *     una esquina, manzana y casa, un pin o un enlace. «una camioneta tira
+ *     escombros en 9 de Julio y Matheu» ya dice dónde.
+ *   - Mientras se le pregunta quién fue o se le pide la foto, sólo el lugar que
+ *     PRESENTA como lugar —«fue en Lamadrid 550»—, un pin o un enlace. Ahí el
+ *     bot le pide que cuente la patente o cómo era el vehículo, y no hay padrón
+ *     de calles que distinga «Lamadrid 550» de «un Corsa 2008».
+ *   - En el paso de cuándo, sólo un pin o un enlace, que corrigen el lugar: lo
+ *     demás es lo que cuenta de cuándo pasó.
+ *
+ * El orquestador busca en el mapa exactamente eso (`lugarParaElMapa`): lo que
+ * no se va a guardar como lugar no sale a buscarse.
  *
  * La foto se verifica con visión y con un criterio más estricto que en los
  * otros trámites: en un vehículo, si no se lee la patente, se pide otra UNA
@@ -39,7 +48,13 @@
  * al vecino no lo nombra.
  */
 import { calcularVencimiento } from "../reglas/sla.ts";
-import { leerUbicacion, type MemoriaUbicacion, type Ubicacion } from "../reglas/ubicacion.ts";
+import {
+  leerUbicacion,
+  ubicacionDelPrimerMensaje,
+  ubicacionNombrada,
+  type MemoriaUbicacion,
+  type Ubicacion,
+} from "../reglas/ubicacion.ts";
 import { configSla, leerTexto, tieneTexto } from "../datos/catalogo.ts";
 import { interpolar, normalizar, recortar, sinPuntoFinal } from "../texto.ts";
 import { decir, preguntar, textoEfectivo } from "../mensajeria.ts";
@@ -47,6 +62,8 @@ import type { CategoriaFoto, EstadoVeredicto, MensajeEntrante, MensajeSaliente }
 import {
   alertaSinUbicacion,
   conPunto,
+  cuentaAlgoMas,
+  direccionParaUbicar,
   INTENTOS_DE_UBICACION,
   mensajeSinSalida,
   notaDeUbicacion,
@@ -143,24 +160,37 @@ function conRelato(d: DatosArrojo, entrante: MensajeEntrante): DatosArrojo {
   return { ...d, relato: recortar([d.relato, t].filter(Boolean).join(" · "), 1000) };
 }
 
-/**
- * El lugar que mandó sin que se le pregunte: sólo un pin o un enlace de Google
- * Maps (ver el comentario de arriba). null si no mandó ninguno.
- */
-function lugarSinPreguntar(entrante: MensajeEntrante): Lugar | null {
-  const leida = leerUbicacion({ texto: entrante.texto ?? "", media: entrante.media ?? null }).ubicacion;
-  if (leida === null || (leida.tipo !== "coordenadas" && leida.tipo !== "enlace")) return null;
-  return conPunto(leida, entrante);
+const turnoDe = (entrante: MensajeEntrante) => ({ texto: entrante.texto ?? "", media: entrante.media ?? null });
+
+/** Un pin o un enlace de Google Maps, y nada más. */
+function pinOEnlace(entrante: MensajeEntrante): Ubicacion | null {
+  const leida = leerUbicacion(turnoDe(entrante)).ubicacion;
+  return leida !== null && (leida.tipo === "coordenadas" || leida.tipo === "enlace") ? leida : null;
 }
 
 /**
- * Lo que trajo un turno que no es la respuesta del paso: si es el lugar, se
- * guarda como lugar —y pisa uno anterior: es una corrección—; si no, es relato.
- * Un enlace no es relato: en las notas del ticket sería ruido.
+ * Lo que trajo un turno de los pasos que no preguntan dónde: el lugar que
+ * presentó como lugar, si lo hay —y pisa uno anterior: es una corrección—, y lo
+ * que contó, que va al relato. Una dirección sola o un enlace no son relato.
  */
-function conLugarORelato(d: DatosArrojo, entrante: MensajeEntrante): { datos: DatosArrojo; lugar: Lugar | null } {
-  const lugar = lugarSinPreguntar(entrante);
-  return lugar === null ? { datos: conRelato(d, entrante), lugar } : { datos: { ...d, ubicacion: lugar }, lugar };
+function conLugarYRelato(d: DatosArrojo, entrante: MensajeEntrante): { datos: DatosArrojo; lugar: Lugar | null } {
+  const leida = ubicacionNombrada(turnoDe(entrante));
+  if (leida === null) return { datos: conRelato(d, entrante), lugar: null };
+  const lugar = conPunto(leida, entrante);
+  const conLugar = { ...d, ubicacion: lugar };
+  return { datos: cuentaAlgoMas(entrante, leida) ? conRelato(conLugar, entrante) : conLugar, lugar };
+}
+
+/** La dirección que el orquestador busca en el mapa: la que va a leer el paso. */
+function lugarParaElMapa(
+  paso: string | null,
+  datos: Readonly<Record<string, unknown>> | null,
+  entrante: MensajeEntrante,
+): string | null {
+  if (paso === null || paso === "ubicacion") return direccionParaUbicar(datos, entrante);
+  if (paso === "cuando") return null;
+  const leida = ubicacionNombrada(turnoDe(entrante));
+  return leida?.tipo === "direccion" ? leida.texto : null;
 }
 
 /** «Anoté el lugar: …» delante de la repregunta, si este turno trajo el lugar. */
@@ -263,7 +293,7 @@ function pasoFoto(quien: Quien) {
       const escrito = textoEfectivo(entrante);
 
       if (entrante.media?.tipo === "imagen") {
-        const d = conLugarORelato(conFoto(previo, entrante), entrante).datos;
+        const d = conLugarYRelato(conFoto(previo, entrante), entrante).datos;
         const v = entrante.media.veredicto ?? null;
         if (fotoNoSirve(quien, v?.veredicto) && previo.fotoRepreguntada !== true) {
           return {
@@ -284,7 +314,7 @@ function pasoFoto(quien: Quien) {
       // lo que haya contado. Si había mandado una que no servía, queda ésa.
       // Si lo que mandó es el lugar, se anota y se le recuerda la foto: el
       // recordatorio cuenta, así a la próxima se sigue aunque no la tenga.
-      const { datos: d, lugar } = conLugarORelato(previo, entrante);
+      const { datos: d, lugar } = conLugarYRelato(previo, entrante);
       if (diceQueNoTieneFoto(escrito) || previo.fotoRepreguntada === true) return despuesDeLaFoto(d);
       return {
         tipo: "repetir",
@@ -303,26 +333,36 @@ export const flujoReclamoArrojo: DefinicionFlujo = {
   nombre: "reclamo_arrojo",
   pasoInicial: "quien",
 
-  /** Lo que ya dijo al pedirlo —quién fue, dónde— no se vuelve a preguntar. */
+  lugarParaElMapa,
+
+  /**
+   * Lo que ya dijo al pedirlo —quién fue, dónde— no se vuelve a preguntar, y el
+   * lugar se le confirma enseguida, para que sepa que quedó anotado.
+   */
   iniciar: (_ctx, datos, entrante): Arranque => {
     let d = datos as DatosArrojo;
+    const mensajes: MensajeSaliente[] = [];
     if (entrante !== null && entrante.seleccion == null) {
       const escrito = entrante.texto ?? "";
       d = conRelato(d, entrante);
       const quien = quienDe(escrito);
       if (quien !== null) d = { ...d, quien };
-      const lugar = lugarSinPreguntar(entrante);
-      if (lugar !== null) d = { ...d, ubicacion: lugar };
+      const leida = ubicacionDelPrimerMensaje(turnoDe(entrante));
+      if (leida !== null) {
+        const lugar = conPunto(leida, entrante);
+        d = { ...d, ubicacion: lugar, lugarAnunciado: lugar.texto };
+        mensajes.push(decir(`Anoté el lugar: ${lugar.legible}.`, "nada"));
+      }
     }
-    if (d.quien === undefined) return { tipo: "en", paso: "quien", datos: d };
-    return { tipo: "en", paso: d.quien === "vehiculo" ? "foto_vehiculo" : "foto_persona", datos: d };
+    const paso = d.quien === undefined ? "quien" : d.quien === "vehiculo" ? "foto_vehiculo" : "foto_persona";
+    return { tipo: "en", paso, datos: d, mensajes };
   },
 
   pasos: {
     quien: {
       abrir: (ctx) => [preguntar(texto(ctx, "arrojo_pedir_tipo", PEDIR_QUIEN), OPCIONES_QUIEN)],
       procesar: (_ctx, datos, entrante): Transicion => {
-        const { datos: d, lugar } = conLugarORelato(datos as DatosArrojo, entrante);
+        const { datos: d, lugar } = conLugarYRelato(datos as DatosArrojo, entrante);
         const quien: Quien | null =
           entrante.seleccion === "vehiculo" || entrante.seleccion === "persona"
             ? entrante.seleccion
@@ -369,8 +409,9 @@ export const flujoReclamoArrojo: DefinicionFlujo = {
         const d = conFoto(datos as DatosArrojo, entrante);
         // Un pin o un enlace acá corrige el lugar; lo que se pregunta sigue
         // siendo cuándo pasó.
-        const lugar = lugarSinPreguntar(entrante);
-        if (lugar !== null) {
+        const leida = pinOEnlace(entrante);
+        if (leida !== null) {
+          const lugar = conPunto(leida, entrante);
           return {
             tipo: "repetir",
             datos: { ...d, ubicacion: lugar },

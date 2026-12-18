@@ -221,12 +221,32 @@ el texto que se buscó). El flujo usa ese punto sólo si el texto buscado es
 exactamente la dirección que él leyó: mejor sin punto que con el de otra
 cuadra. Por eso las pruebas lo prueban sin red, con un `geo` armado a mano.
 
-En el reclamo por alguien que tira basura, el orquestador busca sólo en el paso
-que pregunta dónde, y el flujo toma un lugar antes de preguntarlo sólo si es un
-pin o un enlace de Google Maps. El lector de direcciones toma «un Fiat 147» o
-«una Hilux patente AE 456» por calle y altura, y en ese trámite el vecino
-describe vehículos todo el tiempo: buscarlo sería mandar una patente afuera, y
-guardarlo, registrar el reclamo en un lugar que no existe.
+Qué dirección se busca lo decide cada trámite con `lugarParaElMapa`, porque
+tiene que ser exactamente la que el paso va a guardar: si no, el punto no se usa,
+y además se mandó afuera algo que no era un lugar.
+
+**Sin padrón de calles, el lector se cuida con lo que sabe que no es una calle.**
+`reglas/direccion.ts` descarta las palabras que nunca forman el nombre de una
+calle: las del reclamo («no pasa el camión»), las de contacto («tel 381…»), y
+desde diciembre de 2026 las de un vehículo y su marca, los artículos
+indefinidos, la hora («ayer a las 20») y lo que se pide retirar («ropero y
+cama» no es una esquina). Al probar «alguien tira basura», «un Fiat 147» y
+«una Hilux patente AE 456» se leían como calle y altura. También busca la
+dirección después de «en», «por», «sobre» y, al final, «de»: en «una camioneta
+tira escombros en Lamadrid 550» la frase entera tiene demasiadas palabras para
+ser una calle.
+
+**Antes de preguntar dónde, cada trámite lee según lo que le pidió al vecino**
+(`reglas/ubicacion.ts`):
+
+| Función | Toma | La usa |
+|---|---|---|
+| `ubicacionDelPrimerMensaje` | todo lo que lee el lector | el mensaje con que se pide un reclamo |
+| `ubicacionEnUnRelato` | calle y altura, pin, enlace; una esquina sólo si viene presentada («en 9 de Julio y Matheu») | el retiro, que enumera cosas |
+| `ubicacionNombrada` | pin, enlace, o lo que sigue a «en», «por», «sobre», «frente a» o «esquina» | «alguien tira basura» mientras pide la foto de la patente, donde se describe el vehículo |
+
+Ninguna lista alcanza para todo lo que alguien puede escribir: por eso los
+pasos que piden otra cosa leen menos, y el paso que pregunta dónde lee todo.
 
 ## Secretos
 

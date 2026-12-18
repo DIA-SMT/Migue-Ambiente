@@ -14,7 +14,9 @@ import {
   simular,
 } from "./_fixtures.ts";
 import { esDiaHabil, formatearFechaLocal } from "../reglas/sla.ts";
-import { configSla } from "../datos/catalogo.ts";
+import { configSla, leerTexto } from "../datos/catalogo.ts";
+
+const leerTextoPrueba = (clave: string) => leerTexto(catalogoPrueba(), clave);
 
 describe("apertura del flujo", () => {
   it("abre con los requisitos y el pedido de foto, en ese orden", () => {
@@ -440,6 +442,70 @@ describe("el epígrafe de la foto no se tira", () => {
       { texto: "8" },
     ]);
     assert.equal(s.estado?.paso, "direccion");
+  });
+});
+
+describe("lo que dijo antes de que se le pregunte", () => {
+  // Al probarlo (diciembre de 2026), «quiero que retiren 4 bolsas de escombros
+  // de Lamadrid 550» recibía, después de la foto, la pregunta del tipo y la
+  // cantidad, y después la de la dirección.
+
+  it("REGRESIÓN · con todo en el pedido, después de la foto registra", () => {
+    const s = simular(flujo, [{ imagen: "f" }], contextoPrueba(), {
+      texto: "quiero que retiren 4 bolsas de escombros de Lamadrid 550",
+    });
+    assert.ok(dijo(s.dichos, "Anoté el lugar: Lamadrid 550"));
+    assert.ok(!dijo(s.dichos, leerTextoPrueba("retiro_pedir_tipo")));
+    assert.ok(!dijo(s.dichos, "Indicame la Dirección Exacta"));
+    const t = efectoDe(s.efectos, "crear_ticket")!.datos;
+    assert.equal(t.tipoResiduo, "escombros");
+    assert.equal(t.cantidadValor, 4);
+    assert.equal(t.direccion, "Lamadrid 550");
+    assert.equal(t.fotoReferencia, "f");
+  });
+
+  it("la foto se pide igual: es lo único que no se adelanta por escrito", () => {
+    const s = simular(flujo, [], contextoPrueba(), { texto: "quiero que retiren 4 bolsas de escombros de Lamadrid 550" });
+    assert.equal(s.estado?.paso, "foto");
+    assert.ok(dijo(s.dichos, "Regla de Oro"), "los requisitos se dicen igual");
+  });
+
+  it("el epígrafe con la dirección y la cantidad: registra con la foto", () => {
+    const s = simular(flujo, [{ imagen: "f", texto: "Lamadrid 550, son 4 bolsas de escombros" }]);
+    const t = efectoDe(s.efectos, "crear_ticket")!.datos;
+    assert.equal(t.direccion, "Lamadrid 550", "la cantidad no entra en la dirección");
+    assert.equal(t.cantidadValor, 4);
+  });
+
+  it("el enlace mientras pide la foto se anota y no se pregunta la dirección", () => {
+    const s = simular(flujo, [
+      { texto: `https://www.google.com/maps?q=${PUNTO_NORTE.lat},${PUNTO_NORTE.lon}` },
+      { imagen: "f" },
+      { texto: "3 bolsas de escombros" },
+    ]);
+    assert.ok(dijo(s.dichos, "Anoté el lugar"));
+    const t = efectoDe(s.efectos, "crear_ticket")!.datos;
+    assert.equal(t.zona, "Zona Norte");
+  });
+
+  it("con el tipo y sin la cantidad, después de la foto pregunta sólo la cantidad", () => {
+    const s = simular(flujo, [{ imagen: "f" }], contextoPrueba(), { texto: "necesito retirar escombros de Lamadrid 550" });
+    assert.equal(s.estado?.paso, "cantidad");
+    assert.ok(!dijo(s.dichos, leerTextoPrueba("retiro_pedir_tipo")));
+    const s2 = simular(flujo, [{ imagen: "f" }, { texto: "6 bolsas" }], contextoPrueba(), {
+      texto: "necesito retirar escombros de Lamadrid 550",
+    });
+    const t = efectoDe(s2.efectos, "crear_ticket")!.datos;
+    assert.equal(t.cantidadValor, 6);
+    assert.equal(t.direccion, "Lamadrid 550");
+  });
+
+  it("«ropero y cama» es lo que hay que retirar, no una esquina", () => {
+    const s = simular(flujo, [{ imagen: "f" }, { texto: "un ropero y una cama" }], contextoPrueba(), {
+      texto: "quiero retirar ropero y cama",
+    });
+    assert.equal(efectoDe(s.efectos, "crear_ticket"), undefined);
+    assert.equal(s.estado?.datos["lugar"], undefined);
   });
 });
 
