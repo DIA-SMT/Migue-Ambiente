@@ -55,6 +55,15 @@ export {
   type ZonaConForma,
 } from "./reglas/zonas.ts";
 
+/**
+ * El barrio y el distrito de un punto, con la misma tolerancia de borde que usa
+ * el bot. Sólo las funciones: los datos (170 KB) los sirve el panel desde
+ * `@migue/dominio/territorio` y el navegador los baja cuando hacen falta. Si
+ * esto importara `territorio/capas.ts`, los barrios viajarían en el bundle de
+ * todas las pantallas.
+ */
+export { lugarDelPunto, type LugarConForma } from "./reglas/territorio.ts";
+
 export {
   MARCADORES_POR_TEXTO,
   MARCADORES_DE_CONFIRMACION,

@@ -225,12 +225,13 @@ describe("validarValor · los días de atención de los asesores", () => {
   });
 });
 
-describe("las claves nuevas de la 045 tienen pantalla", () => {
+describe("las claves nuevas de la 045 y la 046 tienen pantalla", () => {
   for (const clave of [
     "plazo_desde_hora",
     "geocodificar_direcciones",
     "asesor_desde",
     "asesor_hasta",
+    "ubicar_por_barrio",
   ]) {
     it(clave, () => {
       assert.ok(DEFINICIONES.has(clave), "si no está en GRUPOS_DE_REGLAS el área no la puede cambiar");

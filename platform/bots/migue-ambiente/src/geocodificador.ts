@@ -10,17 +10,31 @@
  *
  * QUÉ SALE DEL SERVIDOR, Y QUÉ NO. Sólo la calle y la altura, más «San Miguel
  * de Tucumán». Ni el nombre, ni el teléfono, ni las entrecalles, ni la
- * referencia que el vecino haya agregado después de una coma: Nominatim no las
- * necesita y no tiene por qué recibirlas. El User-Agent nombra la aplicación,
- * como pide la política de uso del servicio, y nada más.
+ * referencia que el vecino haya agregado después de una coma, ni el
+ * departamento o el piso: Nominatim no los necesita y no tiene por qué
+ * recibirlos. El User-Agent nombra la aplicación, como pide la política de uso
+ * del servicio, y nada más.
  *
- * POR QUÉ SÓLO RESULTADOS A NIVEL CASA. Si Nominatim no encuentra la altura,
- * devuelve el centro de la calle, y una avenida larga cruza las dos zonas: el
- * vecino recibiría un día de carga que no es el suyo, con toda la seguridad de
- * un mensaje del bot. Por eso se acepta un resultado sólo si es de una
- * dirección puntual (`place_rank` 30). Sin eso, null, y el pedido se confirma
- * como antes de la 045: con el plazo desde ahora y sin zona. Una esquina
- * tampoco se busca: en la prueba del 17/12/2026 Nominatim no resolvió ninguna.
+ * CÓMO SE PREGUNTA, aprendido por CIMBA (el sistema de bacheo de la
+ * Municipalidad) con miles de direcciones de esta misma ciudad:
+ *
+ *   · Con la consulta ESTRUCTURADA (calle y altura por separado), que es la
+ *     que mejor encuentra la puerta. Si no devuelve nada, una vez más con el
+ *     texto libre, como se preguntaba antes.
+ *   · Con los nombres que el buscador reconoce: «Av.» como Avenida, «Cris
+ *     Alvarez» como Crisóstomo Álvarez (`calleParaBuscar`, en el dominio).
+ *   · Pidiendo varios candidatos y quedándose con el que tiene LA ALTURA
+ *     PEDIDA. Con uno solo, si el primero era la calle y la casa venía
+ *     segunda, se perdía.
+ *
+ * POR QUÉ SÓLO LA PUERTA. Si Nominatim no encuentra la altura, devuelve tramos
+ * de la calle, y una avenida larga cruza las dos zonas: el vecino recibiría un
+ * día de carga que no es el suyo, con toda la seguridad de un mensaje del bot.
+ * Por eso se acepta un resultado sólo si es una dirección puntual (`place_rank`
+ * 30) con el número que se pidió. Sin eso, null, y el pedido se confirma como
+ * antes de la 045: con el plazo desde ahora, o con la zona del barrio si el
+ * vecino lo nombró. Una esquina tampoco se busca: en la prueba del 17/12/2026
+ * Nominatim no resolvió ninguna.
  *
  * LÍMITES DEL SERVICIO PÚBLICO. Una consulta por segundo como máximo, y
  * resultados guardados en memoria. Si toca esperar más que un instante, se
@@ -33,7 +47,7 @@
  * null y el trámite sigue.
  */
 import { createLogger } from "@bots/core";
-import type { Puertos } from "@migue/dominio";
+import { calleParaBuscar, calleYAltura, type Puertos } from "@migue/dominio";
 
 const log = createLogger("geocodificador");
 
@@ -47,6 +61,10 @@ const AGENTE = "MigueAmbiente/1.0 (asistente de la Municipalidad de San Miguel d
  * `bounded=1`, una calle que se llama igual en otra provincia no puede ganar.
  */
 const CAJA_SMT = "-65.34,-26.74,-65.12,-26.92";
+const CAJA = { oeste: -65.34, norte: -26.74, este: -65.12, sur: -26.92 } as const;
+
+/** Cuántos candidatos se piden: la puerta puede no ser el primero. CIMBA pide ocho. */
+const CANDIDATOS = 8;
 
 /** Lo que se espera una respuesta antes de seguir sin punto. */
 const TIEMPO_LIMITE_MS = 2500;
@@ -61,35 +79,54 @@ const ESPERA_MAXIMA_MS = 1500;
 const CAPACIDAD_MEMORIA = 1000;
 const VIGENCIA_MEMORIA_MS = 7 * 86_400_000;
 
-/** Lo que interesa de cada resultado de Nominatim (formato jsonv2). */
+/** Lo que interesa de cada resultado de Nominatim (formato jsonv2, con `addressdetails`). */
 interface ResultadoNominatim {
   readonly lat?: string;
   readonly lon?: string;
   readonly place_rank?: number;
+  readonly address?: { readonly house_number?: string };
 }
 
 type Punto = { lat: number; lon: number };
 
-/**
- * Lo que se le pregunta a Nominatim: la calle y la altura, sin lo que venga
- * después de la primera coma («entre…», la referencia). Así lo escribe
- * `formatearDireccion` del dominio.
- */
-export function consultaPara(direccion: string): string | null {
-  const calleYAltura = (direccion.split(",")[0] ?? "").replace(/\s+/g, " ").trim();
-  if (!/\d/.test(calleYAltura) || calleYAltura.length < 4) return null;
-  return `${calleYAltura}, San Miguel de Tucumán, Tucumán`;
+/** Lo que se busca: la calle con el nombre que el buscador reconoce, y la altura. */
+export interface Consulta {
+  readonly calle: string;
+  readonly altura: number;
 }
 
-/** El punto del primer resultado, si es de una dirección puntual. */
-export function puntoDe(resultados: unknown): Punto | null {
-  if (!Array.isArray(resultados) || resultados.length === 0) return null;
-  const r = resultados[0] as ResultadoNominatim;
-  if ((r.place_rank ?? 0) < 30) return null;
-  const lat = Number(r.lat);
-  const lon = Number(r.lon);
-  if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null;
-  return { lat, lon };
+/**
+ * Lo que se le pregunta a Nominatim: la calle y la altura, sin lo que venga
+ * después de la primera coma («entre…», la referencia) ni después de la altura
+ * («dpto 3»). null si no hay altura: una calle sola no dice la cuadra.
+ */
+export function consultaPara(direccion: string): Consulta | null {
+  const partes = calleYAltura(direccion);
+  if (partes === null) return null;
+  const calle = calleParaBuscar(partes.calle);
+  if (calle.length < 3) return null;
+  return { calle, altura: partes.altura };
+}
+
+/**
+ * El punto del primer resultado que es la puerta pedida: una dirección puntual
+ * con ESE número, dentro de la ciudad. Un tramo de calle, un barrio o la casa
+ * de al lado no sirven.
+ */
+export function puntoDe(resultados: unknown, altura: number): Punto | null {
+  if (!Array.isArray(resultados)) return null;
+  for (const crudo of resultados) {
+    const r = (crudo ?? {}) as ResultadoNominatim;
+    if ((r.place_rank ?? 0) < 30) continue;
+    // «550», «550 A» o «550-552»: cuenta el número con que empieza.
+    if (Number.parseInt(r.address?.house_number ?? "", 10) !== altura) continue;
+    const lat = Number(r.lat);
+    const lon = Number(r.lon);
+    if (!Number.isFinite(lat) || !Number.isFinite(lon)) continue;
+    if (lon < CAJA.oeste || lon > CAJA.este || lat < CAJA.sur || lat > CAJA.norte) continue;
+    return { lat, lon };
+  }
+  return null;
 }
 
 export function crearGeocodificador(
@@ -117,14 +154,12 @@ export function crearGeocodificador(
     }
   }
 
-  return async function ubicarDireccion(direccion: string): Promise<Punto | null> {
-    const consulta = consultaPara(direccion);
-    if (consulta === null) return null;
-
-    const clave = consulta.toLowerCase();
-    const recordada = memoria.get(clave);
-    if (recordada && recordada.vence > ahora()) return recordada.punto;
-
+  /**
+   * Una consulta, respetando el turno. Devuelve los resultados, o null si no
+   * hubo turno a tiempo o el servicio falló: eso no se recuerda, porque la
+   * próxima vez puede andar.
+   */
+  async function consultar(parametros: Record<string, string>): Promise<unknown[] | null> {
     // El turno se reserva antes de esperar: dos vecinos al mismo tiempo no
     // pueden salir los dos en el mismo segundo.
     const espera = Math.max(0, proximoTurno - ahora());
@@ -132,9 +167,17 @@ export function crearGeocodificador(
     proximoTurno = Math.max(proximoTurno, ahora()) + ESPACIO_ENTRE_CONSULTAS_MS;
     if (espera > 0) await new Promise((r) => setTimeout(r, espera));
 
-    const url =
-      `${base}/search?format=jsonv2&limit=1&countrycodes=ar&bounded=1` +
-      `&viewbox=${CAJA_SMT}&q=${encodeURIComponent(consulta)}`;
+    const url = new URL(`${base}/search`);
+    const todos: Record<string, string> = {
+      format: "jsonv2",
+      addressdetails: "1",
+      limit: String(CANDIDATOS),
+      countrycodes: "ar",
+      bounded: "1",
+      viewbox: CAJA_SMT,
+      ...parametros,
+    };
+    for (const [clave, valor] of Object.entries(todos)) url.searchParams.set(clave, valor);
 
     try {
       const respuesta = await pedir(url, {
@@ -146,11 +189,8 @@ export function crearGeocodificador(
         log.warn({ estado: respuesta.status }, "el geocodificador no respondió bien");
         return null;
       }
-      const punto = puntoDe(await respuesta.json());
-      // Se recuerda también el «no encontrada», para no volver a preguntar lo
-      // mismo cada vez que el vecino lo repite.
-      recordar(clave, punto);
-      return punto;
+      const cuerpo: unknown = await respuesta.json();
+      return Array.isArray(cuerpo) ? cuerpo : [];
     } catch (error) {
       log.warn(
         { motivo: error instanceof Error ? error.name : "desconocido" },
@@ -158,5 +198,37 @@ export function crearGeocodificador(
       );
       return null;
     }
+  }
+
+  return async function ubicarDireccion(direccion: string): Promise<Punto | null> {
+    const consulta = consultaPara(direccion);
+    if (consulta === null) return null;
+
+    const clave = `${consulta.calle} ${consulta.altura}`.toLowerCase();
+    const recordada = memoria.get(clave);
+    if (recordada && recordada.vence > ahora()) return recordada.punto;
+
+    // Primero, la estructurada: es la que mejor encuentra la puerta.
+    let resultados = await consultar({
+      street: `${consulta.altura} ${consulta.calle}`,
+      city: "San Miguel de Tucumán",
+      state: "Tucumán",
+      country: "Argentina",
+    });
+    // Si no trajo NADA, el texto libre, que entiende algunas formas de escribir
+    // la calle que la estructurada no. Si trajo algo sin la altura, no: la
+    // calle está, lo que falta es el número, y el texto libre no lo inventa.
+    if (resultados !== null && resultados.length === 0) {
+      resultados = await consultar({
+        q: `${consulta.calle} ${consulta.altura}, San Miguel de Tucumán, Tucumán`,
+      });
+    }
+    if (resultados === null) return null;
+
+    const punto = puntoDe(resultados, consulta.altura);
+    // Se recuerda también el «no encontrada», para no volver a preguntar lo
+    // mismo cada vez que el vecino lo repite.
+    recordar(clave, punto);
+    return punto;
   };
 }

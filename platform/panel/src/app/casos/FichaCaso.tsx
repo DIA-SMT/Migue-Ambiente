@@ -128,6 +128,8 @@ export function FichaCaso({
               <>
                 <Dato rotulo="Dirección" valor={ticket.address} comoDireccion />
                 <Dato rotulo="Zona" valor={ticket.zone} />
+                <Dato rotulo="Barrio" valor={ticket.neighborhood} />
+                <Dato rotulo="Distrito" valor={ticket.district ? `Distrito ${ticket.district}` : null} />
                 <Dato
                   rotulo="Orden del día"
                   valor={ticket.pickup_date ? diaDeOrden(ticket.pickup_date) : null}

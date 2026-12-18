@@ -80,17 +80,27 @@ export async function crearTicket(
   // todavía no tiene falla ENTERO: el vecino recibiría la confirmación de un
   // pedido que no quedó en ningún lado. Si la base no las conoce (PGRST204),
   // se reintenta sin ellas y el pedido se guarda como antes de la 045.
-  const nuevas = {
+  const de045 = {
     zone: datos.zona ?? null,
     latitude: datos.punto?.lat ?? null,
     longitude: datos.punto?.lon ?? null,
     pickup_date: datos.diaCarga ?? null,
   };
+  // Las de la 046: el barrio y el distrito, con las capas de CIMBA. Mismo
+  // cuidado, un escalón más: sin la 046 se guarda como en la 045, y sin
+  // ninguna de las dos, como antes.
+  const de046 = {
+    neighborhood: datos.barrio ?? null,
+    district: datos.distrito ?? null,
+  };
 
   const insertar = (valores: Record<string, unknown>) =>
     obtenerCliente().from("tickets").insert(valores).select("id").single();
 
-  let { data, error } = await insertar({ ...fila, ...nuevas });
+  let { data, error } = await insertar({ ...fila, ...de045, ...de046 });
+  if (error?.code === "PGRST204") {
+    ({ data, error } = await insertar({ ...fila, ...de045 }));
+  }
   if (error?.code === "PGRST204") {
     ({ data, error } = await insertar(fila));
   }

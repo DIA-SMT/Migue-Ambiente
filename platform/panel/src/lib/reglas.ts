@@ -389,9 +389,24 @@ export const GRUPOS_DE_REGLAS: readonly GrupoDeReglas[] = [
           "Sólo se manda la calle y la altura, nunca el nombre ni el teléfono.",
         tipo: "booleano",
         siSeRompe:
-          "Apagado, sólo se sabe la zona de quien manda la ubicación de Google Maps. A los " +
-          "demás Migue les confirma el pedido como antes: con el plazo desde ese momento y " +
-          "sin día de carga.",
+          "Apagado, sólo se sabe la zona de quien manda la ubicación de Google Maps o nombra " +
+          "su barrio. A los demás Migue les confirma el pedido como antes: con el plazo desde " +
+          "ese momento y sin día de carga.",
+      },
+      {
+        clave: "ubicar_por_barrio",
+        rotulo: "Saber la zona por el barrio que nombra el vecino",
+        queHace:
+          "Para quien no tiene calle ni altura ni manda la ubicación: si escribe «barrio Oeste " +
+          "II, manzana C casa 14» y ese barrio cae entero en una zona, Migue le dice el día de " +
+          "la orden de esa zona. Si el barrio cruza el borde entre Norte y Sur, o hay dos " +
+          "barrios con ese nombre en zonas distintas, no decide. Los barrios son los del GIS " +
+          "municipal, los mismos que usa CIMBA. El barrio va al pedido igual, esté esto " +
+          "encendido o no.",
+        tipo: "booleano",
+        siSeRompe:
+          "Apagado, sin un punto en el mapa no hay zona: Migue confirma con el plazo desde el " +
+          "pedido y los días de todas las zonas, como antes.",
       },
       {
         clave: "encuesta_final_minutos",
