@@ -365,6 +365,17 @@ export interface Ticket {
   created_at: string;
   updated_at: string;
   conversation_id: string | null;
+  // Lo que se supo del lugar y el seguimiento del plazo (045). Opcionales: el
+  // deploy puede llegar antes que la migración, y sin ella no vienen. Los
+  // escribe el bot; lo que contestó el vecino es evidencia y el panel no lo
+  // edita (la 044 le deja sólo estado, resolución y notas).
+  zone?: string | null;
+  latitude?: number | null;
+  longitude?: number | null;
+  pickup_date?: string | null;
+  followup_sent_at?: string | null;
+  fulfillment?: "cumplido" | "incumplido" | null;
+  fulfillment_at?: string | null;
 }
 
 /* ---------------------------------------------------- pedidos de asesor --- */
@@ -914,14 +925,14 @@ export interface FilaConfiguracion {
 /**
  * Una fila de `limites_volumen`.
  *
- * NO tiene `id`: la clave primaria es `categoria`, y el CHECK la limita a tres
- * valores. Agregar una cuarta categoría no se puede desde el panel — hace falta
- * una migración y además tocar el tipo `Categoria` del dominio y las opciones del
- * flujo de retiro. La pantalla lo dice en vez de ofrecer un botón que fallaría
- * con un 23514.
+ * NO tiene `id`: la clave primaria es `categoria`, y el CHECK la limita a las
+ * que el flujo de retiro sabe ofrecer. Agregar otra no se puede desde el panel —
+ * hace falta una migración y además tocar el tipo `Categoria` del dominio y las
+ * opciones del flujo de retiro, como hizo la 045 con «otro». La pantalla lo dice
+ * en vez de ofrecer un botón que fallaría con un 23514.
  */
 export interface FilaLimite {
-  categoria: "escombros" | "poda" | "voluminosos";
+  categoria: "escombros" | "poda" | "voluminosos" | "otro";
   etiqueta: string;
   limite_valor: number;
   limite_unidad: string;

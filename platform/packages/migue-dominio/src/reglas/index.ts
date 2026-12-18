@@ -36,3 +36,28 @@ export {
   type ConfigSla,
   type ModoSla,
 } from "./sla.ts";
+
+export {
+  leerGeometria,
+  contienePunto,
+  zonaDelPunto,
+  leerHora,
+  diaDeCarga,
+  vencimientoDesdeCarga,
+  diaLegible,
+  fechaYHoraLegible,
+  type Punto,
+  type Anillo,
+  type Poligonos,
+  type ZonaConForma,
+  type ReglasDeCarga,
+} from "./zonas.ts";
+
+export {
+  estaEnHorario,
+  describirHorario,
+  HORARIO_POR_DEFECTO,
+  type HorarioDeAtencion,
+} from "./horario.ts";
+
+export { diceQueSeCumplio, respuestaSiNo } from "./cumplimiento.ts";

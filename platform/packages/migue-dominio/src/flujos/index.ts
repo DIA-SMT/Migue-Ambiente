@@ -1,4 +1,8 @@
-/** Motor de flujos y los cuatro flujos de la Especificación Funcional MVP. */
+/**
+ * Motor de flujos y los trámites: los cuatro de la Especificación Funcional MVP
+ * y los que se sumaron después (basurales, alguien que tira basura, el pedido
+ * en curso).
+ */
 export {
   iniciarFlujo,
   avanzarFlujo,
@@ -11,6 +15,9 @@ export {
 export { flujoRetiroNoHabitual } from "./retiroNoHabitual.ts";
 export { flujoReclamoRecoleccion } from "./reclamoRecoleccion.ts";
 export { flujoReclamoBasural } from "./reclamoBasural.ts";
+export { flujoReclamoArrojo } from "./reclamoArrojo.ts";
+export { flujoPedidoActivo, OPCIONES_PEDIDO_ACTIVO, type ResumenPedido } from "./pedidoActivo.ts";
+export { mensajeDeAsesor } from "./asesor.ts";
 export {
   flujoProgramaEduca,
   flujoProgramaTransforma,

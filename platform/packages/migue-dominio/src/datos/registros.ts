@@ -11,6 +11,7 @@ import { ErrorDeEscritura } from "./conversaciones.ts";
 import { recortar } from "../texto.ts";
 import type { Canal } from "../mensajeria.ts";
 import type { DatosAlertaAsesor, DatosSolicitudPrograma, DatosTicket } from "../flujos/tipos.ts";
+import type { ResumenPedido } from "../flujos/pedidoActivo.ts";
 
 /** Datos del canal que acompañan a todo registro. */
 export interface Procedencia {
@@ -47,9 +48,7 @@ export async function crearTicket(
   if (datos.derivadoA) notas.push(`Derivado a: ${datos.derivadoA}`);
   if (datos.notas) notas.push(datos.notas);
 
-  const { data, error } = await obtenerCliente()
-    .from("tickets")
-    .insert({
+  const fila = {
       ticket_type: datos.tipo,
       status: ESTADO_INICIAL,
       address: recortar(datos.direccion, 500),
@@ -74,12 +73,191 @@ export async function crearTicket(
       chat_id: procedencia.canalUsuarioId,
       user_name: procedencia.nombreUsuario,
       conversation_id: procedencia.conversacionId,
-    })
-    .select("id")
-    .single();
+  };
+
+  // Las columnas de la 045: zona, punto y día de carga. Van aparte porque el
+  // deploy no espera a la migración, y un insert con una columna que la base
+  // todavía no tiene falla ENTERO: el vecino recibiría la confirmación de un
+  // pedido que no quedó en ningún lado. Si la base no las conoce (PGRST204),
+  // se reintenta sin ellas y el pedido se guarda como antes de la 045.
+  const nuevas = {
+    zone: datos.zona ?? null,
+    latitude: datos.punto?.lat ?? null,
+    longitude: datos.punto?.lon ?? null,
+    pickup_date: datos.diaCarga ?? null,
+  };
+
+  const insertar = (valores: Record<string, unknown>) =>
+    obtenerCliente().from("tickets").insert(valores).select("id").single();
+
+  let { data, error } = await insertar({ ...fila, ...nuevas });
+  if (error?.code === "PGRST204") {
+    ({ data, error } = await insertar(fila));
+  }
 
   if (error || !data) throw new ErrorDeEscritura("tickets", error?.message ?? "sin datos");
   return data.id as string;
+}
+
+// ---------------------------------------------------------------------------
+// El pedido en curso y su seguimiento (045)
+// ---------------------------------------------------------------------------
+
+/** Estado de un pedido que todavía no se hizo. El mismo literal que el inicial. */
+const EN_CURSO = ESTADO_INICIAL;
+
+/**
+ * Un pedido con más de esto no se considera «en curso» para el vecino, aunque
+ * nadie le haya cambiado el estado en el panel. Sin techo, un ticket olvidado
+ * de hace un año le cambiaría el saludo a alguien para siempre.
+ */
+const DIAS_EN_CURSO = 30;
+
+/**
+ * Los tipos de ticket que prometen un servicio con plazo: el retiro y el
+ * reclamo porque no pasó el camión. Sólo esos tienen «pedido en curso» y
+ * seguimiento. Un basural o una denuncia se registran para que el área los
+ * revise, sin un plazo que el vecino pueda ver vencer: preguntarle «¿ya se
+ * hizo?» sería prometer algo que nadie prometió, y su «sí» cerraría un caso
+ * que sólo el área puede cerrar.
+ */
+export const TIPOS_CON_SEGUIMIENTO = ["Pedido No Habitual", "Falta de Recolección"] as const;
+
+/**
+ * La columna no existe: la 045 todavía no está aplicada. PostgREST devuelve el
+ * código de Postgres cuando un filtro nombra una columna desconocida.
+ */
+function faltaLaMigracion(error: { code?: string } | null): boolean {
+  return error?.code === "42703" || error?.code === "PGRST204";
+}
+
+function aResumen(f: Record<string, unknown>): ResumenPedido {
+  return {
+    id: String(f["id"]),
+    tipo: String(f["ticket_type"] ?? "Pedido"),
+    direccion: String(f["address"] ?? ""),
+    zona: (f["zone"] ?? null) as string | null,
+    diaCarga: (f["pickup_date"] ?? null) as string | null,
+    vencimiento: (f["sla_deadline"] ?? null) as string | null,
+    creadoEn: String(f["created_at"]),
+    esperaRespuesta: f["followup_sent_at"] != null && f["fulfillment"] == null,
+  };
+}
+
+/**
+ * El pedido en curso más reciente de este vecino en este canal, o null.
+ *
+ * `select("*")` y el filtro de cumplimiento en código, no en la consulta: si la
+ * 045 no está aplicada, `fulfillment` no existe, y filtrar por una columna que
+ * no existe es un error. Así, sin la migración, simplemente no hay seguimiento.
+ */
+export async function pedidoAbiertoDe(canal: Canal, canalUsuarioId: string): Promise<ResumenPedido | null> {
+  const desde = new Date(Date.now() - DIAS_EN_CURSO * 86_400_000).toISOString();
+  const { data, error } = await obtenerCliente()
+    .from("tickets")
+    .select("*")
+    .eq("channel", canal)
+    .eq("chat_id", canalUsuarioId)
+    .eq("status", EN_CURSO)
+    .in("ticket_type", [...TIPOS_CON_SEGUIMIENTO])
+    .gte("created_at", desde)
+    .order("created_at", { ascending: false })
+    .limit(5);
+  if (error) throw new ErrorDeEscritura("tickets", error.message);
+
+  const fila = (data ?? []).find((f: Record<string, unknown>) => f["fulfillment"] == null);
+  return fila ? aResumen(fila) : null;
+}
+
+/**
+ * Lo que dijo el vecino sobre si el servicio se hizo.
+ *
+ * «Sí» deja el pedido Resuelto, pero sólo si sigue En Proceso: si alguien del
+ * área ya lo movió a «Derivado» o «No corresponde», el vecino no lo pisa. «No»
+ * no toca el estado —el pedido sigue abierto, ahora con un incumplimiento— y la
+ * alerta para el área la crea el orquestador como un pedido de asesor.
+ */
+export async function registrarCumplimiento(ticketId: string, cumplido: boolean): Promise<void> {
+  const ahora = new Date().toISOString();
+  const db = obtenerCliente();
+  const { error } = await db
+    .from("tickets")
+    .update({ fulfillment: cumplido ? "cumplido" : "incumplido", fulfillment_at: ahora })
+    .eq("id", ticketId);
+  if (error) throw new ErrorDeEscritura("tickets", error.message);
+
+  if (cumplido) {
+    const r = await db
+      .from("tickets")
+      .update({ status: "Resuelto", resolved_at: ahora })
+      .eq("id", ticketId)
+      .eq("status", EN_CURSO);
+    if (r.error) throw new ErrorDeEscritura("tickets", r.error.message);
+  }
+}
+
+/** Un pedido vencido al que hay que preguntarle si se hizo. */
+export interface PedidoParaSeguimiento extends ResumenPedido {
+  readonly canal: Canal;
+  readonly canalUsuarioId: string;
+  readonly conversacionId: string | null;
+}
+
+/**
+ * Pedidos En Proceso cuyo plazo venció hace poco y a los que todavía no se les
+ * preguntó.
+ *
+ * «Hace poco» es una ventana de tres días: sin ella, el primer barrido después
+ * del deploy les escribiría a todos los vecinos con un pedido viejo vencido, y
+ * un «¿pasaron?» por algo de hace dos meses confunde más de lo que ayuda.
+ */
+export async function pedidosParaSeguimiento(
+  canales: readonly Canal[],
+  limite = 20,
+  ahora: Date = new Date(),
+): Promise<PedidoParaSeguimiento[]> {
+  if (canales.length === 0) return [];
+  const desde = new Date(ahora.getTime() - 3 * 86_400_000).toISOString();
+  const { data, error } = await obtenerCliente()
+    .from("tickets")
+    .select("*")
+    .eq("status", EN_CURSO)
+    .in("ticket_type", [...TIPOS_CON_SEGUIMIENTO])
+    .in("channel", canales as Canal[])
+    .not("chat_id", "is", null)
+    .is("followup_sent_at", null)
+    .lte("sla_deadline", ahora.toISOString())
+    .gte("sla_deadline", desde)
+    .order("sla_deadline")
+    .limit(limite);
+  // Sin la 045 no hay `followup_sent_at` y no hay seguimiento: el barrido
+  // espera callado a que alguien aplique la migración, en vez de llenar el log
+  // de errores cada cinco minutos.
+  if (faltaLaMigracion(error)) return [];
+  if (error) throw new ErrorDeEscritura("tickets", error.message);
+
+  return (data ?? []).map((f: Record<string, unknown>) => ({
+    ...aResumen(f),
+    canal: f["channel"] as Canal,
+    canalUsuarioId: String(f["chat_id"]),
+    conversacionId: (f["conversation_id"] ?? null) as string | null,
+  }));
+}
+
+/**
+ * Marca la pregunta como enviada. false si otro barrido ya la había marcado.
+ * Se llama ANTES de mandar: es el mismo candado que la encuesta de cierre
+ * (`marcarEncuestaEnviada`), por el mismo motivo.
+ */
+export async function marcarSeguimientoEnviado(ticketId: string): Promise<boolean> {
+  const { data, error } = await obtenerCliente()
+    .from("tickets")
+    .update({ followup_sent_at: new Date().toISOString() })
+    .eq("id", ticketId)
+    .is("followup_sent_at", null)
+    .select("id");
+  if (error) throw new ErrorDeEscritura("tickets", error.message);
+  return (data ?? []).length > 0;
 }
 
 export async function crearSolicitudPrograma(

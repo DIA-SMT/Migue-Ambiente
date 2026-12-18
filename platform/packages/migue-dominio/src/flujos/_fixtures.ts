@@ -17,7 +17,7 @@ import type { ReglaExclusion } from "../reglas/exclusiones.ts";
 import type { LimiteVolumen } from "../reglas/volumen.ts";
 import type { MensajeEntrante, MediaEntrante, VeredictoFoto } from "../mensajeria.ts";
 import { avanzarFlujo, iniciarFlujo } from "./motor.ts";
-import type { ContextoFlujo, DefinicionFlujo, Efecto, EstadoFlujo } from "./tipos.ts";
+import type { ContextoFlujo, DatosFlujo, DefinicionFlujo, Efecto, EstadoFlujo } from "./tipos.ts";
 
 export const LIMITES_PRUEBA: LimiteVolumen[] = [
   {
@@ -70,6 +70,18 @@ export const LIMITES_PRUEBA: LimiteVolumen[] = [
     ],
     activo: true,
   },
+  {
+    // La 045: del bot de WhatsApp del área. Sin palabras, sólo por el botón.
+    categoria: "otro",
+    etiqueta: "Otro tipo de residuo",
+    limiteValor: 1,
+    limiteUnidad: "m3",
+    pesoMaxBolsaKg: null,
+    accionAlExceder: "parcial_con_ticket",
+    textoExceso: null,
+    palabras: [],
+    activo: true,
+  },
 ];
 
 const PUNTOS: PuntoVerde[] = [
@@ -80,9 +92,34 @@ const PUNTOS: PuntoVerde[] = [
 // Los días son los de la migración 036, no los de la spec: Norte carga lunes,
 // MIÉRCOLES y viernes. Con «martes» —lo que decía el Anexo de Datos— el martes
 // quedaba en las dos zonas y el miércoles en ninguna.
+//
+// Los polígonos son dos rectángulos, uno arriba del otro, con el borde en la
+// latitud -26.82: alcanzan para probar la lógica sin cargar los 250 vértices
+// del mapa real. Los puntos de abajo caen uno en cada zona.
+const rectangulo = (norte: number, sur: number) =>
+  [[[[-65.26, norte], [-65.17, norte], [-65.17, sur], [-65.26, sur], [-65.26, norte]] as const]] as const;
+
+export const PUNTO_NORTE = { lat: -26.81, lon: -65.21 } as const;
+export const PUNTO_SUR = { lat: -26.84, lon: -65.22 } as const;
+export const PUNTO_FUERA = { lat: -26.7, lon: -65.21 } as const;
+
 const ZONAS: ZonaRecoleccion[] = [
-  { id: "1", nombre: "Zona Norte", dias: ["lunes", "miercoles", "viernes"], horaSacar: "14:30 hs", observaciones: null },
-  { id: "2", nombre: "Zona Sur", dias: ["martes", "jueves", "sabado"], horaSacar: "14:30 hs", observaciones: null },
+  {
+    id: "1",
+    nombre: "Zona Norte",
+    dias: ["lunes", "miercoles", "viernes"],
+    horaSacar: "14:30 hs",
+    observaciones: null,
+    poligonos: rectangulo(-26.79, -26.82),
+  },
+  {
+    id: "2",
+    nombre: "Zona Sur",
+    dias: ["martes", "jueves", "sabado"],
+    horaSacar: "14:30 hs",
+    observaciones: null,
+    poligonos: rectangulo(-26.82, -26.87),
+  },
 ];
 
 const REGLAS: ReglaExclusion[] = [
@@ -265,6 +302,55 @@ const TEXTOS = new Map<string, string>([
     "reclamo_foto_parece_basural",
     "En la foto veo {detalle}. Eso parece un basural o volcadero, y no la basura de tu casa sin retirar. ¿Qué querés reportar?",
   ],
+  // Las reglas del bot viejo del área y la zona del pedido (045). TEXTUALES de
+  // la migración.
+  [
+    "retiro_confirmacion_zona",
+    "✅ Solicitud registrada.\n\n📍 {direccion} está en {zona}.\n📋 Tu pedido entra en la orden del {dia_carga}. Ese día sacá los residuos a la vereda a las {hora_sacar}.\n⏱️ Plazo máximo: {vencimiento}.\n\nCuando pase el servicio, escribime «listo» ✅",
+  ],
+  [
+    "retiro_otro_aviso",
+    "Para «otro tipo de residuo» el retiro gratuito es de hasta 1 m³, y no incluye lo que necesite equipamiento especial para cargarlo.",
+  ],
+  [
+    "asesor_fuera_de_horario",
+    "Gracias por escribirnos 🙏 En este momento estamos fuera del horario de atención con asesores, que es {horario}. Tu pedido quedó registrado y te respondemos por este chat en cuanto estemos disponibles.",
+  ],
+  ["pedido_activo_menu", "Tenés un pedido en curso: {tipo} en {direccion}. ¿Qué necesitás?"],
+  [
+    "pedido_activo_detalle",
+    "📋 {tipo}\n📍 {direccion}\n{orden}⏱️ Plazo máximo: {vencimiento}\n\nCuando pase el servicio, escribime «listo» ✅",
+  ],
+  [
+    "seguimiento_plazo_pregunta",
+    "Hola 👋 El plazo de tu pedido ({tipo} en {direccion}) venció el {vencimiento}. ¿El servicio ya se realizó?",
+  ],
+  [
+    "seguimiento_cumplido",
+    "¡Muchas gracias por avisarnos! 🙏💚 Nos alegra que el servicio se haya realizado. Cualquier otra cosa que necesites, escribime.",
+  ],
+  [
+    "seguimiento_incumplido",
+    "Lamentamos que todavía no se haya hecho 🙏 Ya le avisé al equipo de Ambiente: una persona va a tomar tu caso y te responde por este chat.",
+  ],
+  ["arrojo_pedir_tipo", "Contame, ¿quién estaba tirando la basura?"],
+  [
+    "arrojo_pedir_foto_vehiculo",
+    "Mandame una foto del vehículo donde se lea la patente. Si no tenés, escribí «sin foto» y contame la patente o cómo era.",
+  ],
+  [
+    "arrojo_pedir_foto_persona",
+    "Mandame una foto donde se vea a la persona o de dónde salió (la casa, el negocio). Si no tenés, escribí «sin foto» y lo registro igual.",
+  ],
+  ["arrojo_pedir_ubicacion", "¿Dónde pasó? Una dirección con altura, una esquina o la ubicación de Google Maps."],
+  [
+    "arrojo_pedir_cuando",
+    "¿Qué día y a qué hora pasó? Si sabés algo más —la patente, quién fue, de qué casa salió—, contámelo también.",
+  ],
+  [
+    "arrojo_confirmacion",
+    "✅ Registré tu reclamo en {direccion}. El equipo de Ambiente lo va a revisar. Gracias por avisar.",
+  ],
 ]);
 
 /**
@@ -337,6 +423,11 @@ export interface Turno {
   /** Un pin compartido: «lat,lon» o «lat,lon,precisión», como lo arma el canal. */
   readonly ubicacion?: string;
   readonly canal?: MensajeEntrante["canal"];
+  /**
+   * Lo que el geocodificador encontró para la dirección de este turno, como
+   * lo deja el orquestador. `consulta` es por defecto el texto del turno.
+   */
+  readonly geo?: { readonly lat: number; readonly lon: number; readonly consulta?: string };
 }
 
 export interface Simulacion {
@@ -363,6 +454,9 @@ export function entrante(turno: Turno): MensajeEntrante {
     media,
     seleccion: turno.seleccion ?? null,
     recibidoEn: AHORA,
+    ...(turno.geo
+      ? { geo: { consulta: turno.geo.consulta ?? turno.texto ?? "", lat: turno.geo.lat, lon: turno.geo.lon } }
+      : {}),
   };
 }
 
@@ -382,11 +476,13 @@ export function simular(
    * Matheu» ya trae el lugar).
    */
   primerMensaje?: Turno,
+  /** Con qué datos arranca: el pedido en curso, en el menú de `pedidoActivo.ts`. */
+  datosIniciales: DatosFlujo = {},
 ): Simulacion {
   const inicio = iniciarFlujo(
     definicion,
     ctx,
-    {},
+    datosIniciales,
     primerMensaje === undefined ? null : entrante(primerMensaje),
   );
   let estado = inicio.estado;

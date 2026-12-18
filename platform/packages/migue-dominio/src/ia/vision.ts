@@ -34,10 +34,15 @@ export interface ImagenParaEvaluar {
 }
 
 /** Los trámites que miran la foto. */
-export type FlujoConVision = "retiro_no_habitual" | "reclamo_recoleccion" | "reclamo_basural";
+export type FlujoConVision = "retiro_no_habitual" | "reclamo_recoleccion" | "reclamo_basural" | "reclamo_arrojo";
 
 export interface ContextoVision {
   readonly flujo: FlujoConVision;
+  /**
+   * El paso en que llegó la foto. Sólo lo mira el reclamo por arrojo, que pide
+   * cosas distintas según sea `foto_vehiculo` (la patente) o `foto_persona`.
+   */
+  readonly paso?: string;
 }
 
 /**
@@ -56,8 +61,52 @@ const CATEGORIAS: readonly CategoriaFoto[] = [
   "otros",
 ];
 
+/**
+ * El criterio del reclamo por arrojo, que es otro: no se juzga si hay residuos
+ * sino si la foto sirve para identificar a quién los tiró. Es el criterio
+ * estricto del bot de WhatsApp del área: un vehículo sin patente legible no
+ * alcanza. El veredicto lo lee `reclamoArrojo.ts`, que pide otra foto UNA vez.
+ */
+function instruccionesDeArrojo(paso: string | undefined): string {
+  const vehiculo = paso === "foto_vehiculo";
+  return [
+    "Sos el verificador de fotos del bot de la Secretaría de Ambiente de la",
+    "Municipalidad de San Miguel de Tucumán. Un vecino denuncia a",
+    vehiculo ? "un VEHÍCULO que tiró basura" : "una PERSONA que tiró basura",
+    "en la vía pública y manda UNA foto como prueba. Decís si la foto sirve para",
+    "identificarlo. Devolvés SOLO JSON:",
+    '{"veredicto": "valida"|"dudosa"|"no_corresponde", "categoria": "basural"|"volcadero"|"rnh"|"barrido"|"limpieza_cestos"|"otros"|null, "detalle": "..."}',
+    "",
+    "Veredicto:",
+    ...(vehiculo
+      ? [
+          '- "valida": se ve un vehículo y su patente se puede leer.',
+          '- "dudosa": se ve un vehículo pero la patente no se lee (lejos, borrosa,',
+          "  tapada, de costado).",
+          '- "no_corresponde": no hay ningún vehículo en la foto.',
+        ]
+      : [
+          '- "valida": se ve a una persona tirando o dejando residuos, o el lugar de',
+          "  donde salió (una casa, un negocio, una obra).",
+          '- "dudosa": se ve la basura o el lugar, pero no a quién ni de dónde salió.',
+          '- "no_corresponde": no tiene que ver (pies, el piso, una selfie, una',
+          "  captura de pantalla, algo borroso donde no se distingue nada).",
+        ]),
+    "",
+    "Reglas:",
+    "- categoria: la de los residuos si se ven, con las categorías de siempre",
+    "  (basural, volcadero, rnh, barrido, limpieza_cestos, otros); null si no se ven.",
+    "- detalle: UNA frase corta en español rioplatense que diga qué se ve,",
+    "  empezando en minúscula (va dentro de otra oración). La lee el equipo del",
+    "  área y, si la foto no sirve, el vecino. Si se lee la patente, escribila.",
+    "  No describas la cara ni el cuerpo de nadie.",
+    '- Ante la duda, "dudosa". No inventes lo que no se distingue.',
+  ].join("\n");
+}
+
 /** Exportada para poder probar el contenido del prompt sin red. */
 export function instruccionesDeVision(contexto: ContextoVision): string {
+  if (contexto.flujo === "reclamo_arrojo") return instruccionesDeArrojo(contexto.paso);
   const tramite =
     contexto.flujo === "retiro_no_habitual"
       ? "una solicitud de retiro de residuos no habituales"

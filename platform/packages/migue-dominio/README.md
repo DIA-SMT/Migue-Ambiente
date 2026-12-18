@@ -36,17 +36,22 @@ falló.
 
 | Módulo | Qué resuelve |
 |---|---|
-| `nucleo/orquestador.ts` | `procesarMensaje`: decide qué se responde a cada mensaje, en orden: exclusiones, voto, flujo activo, router, conocimiento |
+| `nucleo/orquestador.ts` | `procesarMensaje`: decide qué se responde a cada mensaje, en orden: exclusiones, voto, respuesta sobre su pedido, flujo activo, router, conocimiento. Al arrancar un trámite y en cada paso, busca en el mapa la dirección escrita, si el puerto `ubicarDireccion` existe y Reglas lo permite |
 | `nucleo/almacen.ts` | Dónde vive el estado de un trámite a medias: Redis en producción, memoria en las pruebas |
 | `nucleo/presentacion.ts` | Cómo se presenta Migue, igual al saludar en cualquier canal y al abrir el chat web |
 | `flujos/motor.ts` | Aplica una transición de un flujo y devuelve el estado nuevo; no conoce ningún flujo en particular |
-| `flujos/retiroNoHabitual.ts`, `reclamoRecoleccion.ts`, `reclamoBasural.ts`, `programas.ts` | Los trámites |
-| `flujos/ubicacionEnFlujo.ts` | El paso «¿dónde es?», compartido por todos los trámites |
+| `flujos/retiroNoHabitual.ts`, `reclamoRecoleccion.ts`, `reclamoBasural.ts`, `reclamoArrojo.ts`, `programas.ts` | Los trámites |
+| `flujos/pedidoActivo.ts` | El menú de quien saluda con un pedido en curso: verlo, hacer otro o hablar con una persona |
+| `flujos/asesor.ts` | Lo que se le contesta a quien pide una persona, según esté o no en el horario de los asesores |
+| `flujos/ubicacionEnFlujo.ts` | El paso «¿dónde es?», compartido por todos los trámites, y la zona del lugar |
 | `flujos/opciones.ts` | Relaciona lo que el vecino escribe («1», «la primera») con las opciones ofrecidas |
 | `reglas/exclusiones.ts` | Derivaciones: gas, SAT, alumbrado, arbolado, neumáticos |
 | `reglas/cantidad.ts` | Interpreta la cantidad declarada en texto libre |
 | `reglas/volumen.ts` | Decide si el pedido entra en el servicio gratuito |
 | `reglas/sla.ts` | Calcula el plazo que el bot le promete al vecino |
+| `reglas/zonas.ts` | En qué zona cae un punto, qué día entra un retiro en la orden de su zona y desde cuándo corre el plazo |
+| `reglas/horario.ts` | Si a esta hora hay asesores, y cómo se dice el horario |
+| `reglas/cumplimiento.ts` | Si un mensaje dice que el servicio se hizo («ya pasaron», «listo») o contesta sí o no |
 | `reglas/direccion.ts`, `reglas/ubicacion.ts` | Direcciones como las escribe la gente, y todo lo que alcanza para ubicar un caso: pin de Google Maps, coordenadas, esquinas, manzana y casa |
 | `ia/router.ts` | Clasifica la intención: primero atajos sin modelo, después el modelo |
 | `ia/vision.ts` | Evalúa la foto del vecino; si falla, `no_evaluada`, nunca bloquea |
@@ -59,8 +64,9 @@ falló.
 | `datos/conversaciones.ts`, `registros.ts`, `valoraciones.ts`, `encuesta.ts` | Escritura de la bitácora, los pedidos, los votos y la encuesta de cierre |
 | `datos/efectos.ts` | Aplica los efectos que devuelven los flujos: la única frontera donde la lógica pura se vuelve escritura |
 | `texto.ts` | Normalización y coincidencia por palabra completa |
+| `seguimientoPlazo.ts` | La pregunta que se le hace al vecino al vencer el plazo, con los botones que llevan el id del pedido. Cuándo y por dónde se manda lo decide el barrido del bot |
 | `marcadores.ts` | Qué textos aceptan marcadores como `{plazo}`, para que el panel valide bien |
-| `compartido.ts` | Lo único del dominio que también corre en el navegador, para el panel |
+| `compartido.ts` | Lo único del dominio que también corre en el navegador, para el panel: los marcadores y la zona de un punto, que el mapa de zonas usa igual que el bot |
 | `demo.ts` | Puertos en memoria para levantar un canal sin credenciales. No va a producción |
 
 ## El catálogo
@@ -96,6 +102,11 @@ Tres decisiones del caché que vale conocer:
 
 Un texto que falta devuelve `[falta texto: clave]` y no cadena vacía: un mensaje
 vacío al vecino es un error silencioso, el marcador se ve en la primera prueba.
+
+Las zonas viajan con su forma (`poligono`, desde la 045), ya leída por
+`leerGeometria`: así cada mensaje no vuelve a interpretar el GeoJSON. Una forma
+que no se entiende queda en null, y esa zona no ubica a nadie en vez de romper
+el catálogo entero.
 
 ## Decisiones que conviene conocer
 
@@ -187,6 +198,28 @@ Dos parámetros que no son obvios:
 Hay un test de barrido que verifica que, partiendo de cualquier día de la
 semana y con cualquier configuración de sábado, **el vencimiento nunca cae en
 día inhábil**.
+
+### El plazo de un retiro corre desde la orden de su zona
+
+Desde la 045, si se sabe la zona del lugar (por un pin, o por la dirección que
+encontró el geocodificador), el plazo del retiro no corre desde el pedido sino
+desde la **orden**: el primer día de carga de la zona, hoy incluido si el pedido
+llega antes de `orden_hora_corte` (12:50), y desde `plazo_desde_hora` (16 h) de
+ese día. Es como respondía el bot de WhatsApp del área: un pedido del jueves a
+las 10 en Zona Sur entra en la orden del jueves; uno del jueves a las 13, en la
+del sábado.
+
+Sin zona —un pin impreciso, una dirección que no se encontró, una zona sin
+forma— el plazo corre desde el pedido, como antes. Así, que falle el mapa nunca
+deja un pedido sin plazo.
+
+### La dirección escrita se busca afuera, con lo mínimo
+
+El dominio no sabe que existe OpenStreetMap: el orquestador llama al puerto
+`ubicarDireccion` si lo tiene, y le pone al mensaje lo que encontró (`geo`, con
+el texto que se buscó). El flujo usa ese punto sólo si el texto buscado es
+exactamente la dirección que él leyó: mejor sin punto que con el de otra
+cuadra. Por eso las pruebas lo prueban sin red, con un `geo` armado a mano.
 
 ## Secretos
 

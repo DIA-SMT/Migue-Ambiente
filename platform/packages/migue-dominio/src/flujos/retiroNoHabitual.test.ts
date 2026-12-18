@@ -8,6 +8,9 @@ import {
   dijo,
   efectoDe,
   LIMITES_PRUEBA,
+  PUNTO_FUERA,
+  PUNTO_NORTE,
+  PUNTO_SUR,
   simular,
 } from "./_fixtures.ts";
 import { esDiaHabil, formatearFechaLocal } from "../reglas/sla.ts";
@@ -439,3 +442,101 @@ describe("el epígrafe de la foto no se tira", () => {
     assert.equal(s.estado?.paso, "direccion");
   });
 });
+
+describe("la zona del pedido (045)", () => {
+  const hastaDireccion = [{ imagen: "foto1" }, { texto: "3 bolsas de escombros" }];
+  const pin = (p: { lat: number; lon: number }) => `${p.lat},${p.lon}`;
+
+  it("con la ubicación en Zona Norte dice la zona, el día de la orden y desde cuándo corre el plazo", () => {
+    // AHORA es jueves 20/08 a las 10: Norte carga lunes, miércoles y viernes,
+    // así que entra el viernes 21, y el plazo corre desde ese día a las 16.
+    const s = simular(flujo, [...hastaDireccion, { ubicacion: pin(PUNTO_NORTE) }]);
+    const confirmacion = s.dichos.at(-1)!;
+    assert.ok(dijo([confirmacion], "Zona Norte"));
+    assert.ok(dijo([confirmacion], "viernes 21 de agosto"), "el día de la orden");
+    assert.ok(dijo([confirmacion], "14:30"), "la hora de sacarlos, de la zona");
+    assert.ok(dijo([confirmacion], "martes 25 de agosto a las 16:00"), "el vencimiento desde la carga");
+    assert.ok(dijo([confirmacion], "listo"), "y cómo avisar que pasó");
+    assert.doesNotMatch(confirmacion, /\{\w+\}/);
+
+    const t = efectoDe(s.efectos, "crear_ticket")!.datos;
+    assert.equal(t.zona, "Zona Norte");
+    assert.equal(t.diaCarga, "2026-08-21");
+    assert.deepEqual(t.punto, PUNTO_NORTE);
+    assert.equal(fechaDeTucuman(t.vencimiento), "2026-08-25 16:00", "el ticket vence cuando dice el mensaje");
+  });
+
+  it("una dirección escrita que el geocodificador ubicó en Zona Sur entra hoy, antes del corte", () => {
+    const s = simular(flujo, [...hastaDireccion, { texto: "Lamadrid 550", geo: PUNTO_SUR }]);
+    assert.ok(dijo([s.dichos.at(-1)!], "Zona Sur"));
+    assert.ok(dijo([s.dichos.at(-1)!], "jueves 20 de agosto"));
+    const t = efectoDe(s.efectos, "crear_ticket")!.datos;
+    assert.equal(t.zona, "Zona Sur");
+    assert.equal(t.diaCarga, "2026-08-20");
+    assert.equal(t.direccion, "Lamadrid 550", "la dirección sigue siendo la que escribió");
+  });
+
+  it("un punto que el geocodificador encontró para OTRA dirección no se usa", () => {
+    const s = simular(flujo, [
+      ...hastaDireccion,
+      { texto: "Lamadrid 550", geo: { ...PUNTO_SUR, consulta: "Junín 450" } },
+    ]);
+    const t = efectoDe(s.efectos, "crear_ticket")!.datos;
+    assert.equal(t.zona ?? null, null);
+    assert.equal(t.punto ?? null, null);
+    assert.ok(dijo([s.dichos.at(-1)!], "3 días hábiles"), "confirma como antes de la 045");
+  });
+
+  it("fuera de las zonas confirma como siempre, con el plazo desde ahora", () => {
+    const s = simular(flujo, [...hastaDireccion, { ubicacion: pin(PUNTO_FUERA) }]);
+    const t = efectoDe(s.efectos, "crear_ticket")!.datos;
+    assert.equal(t.zona ?? null, null);
+    assert.equal(t.diaCarga ?? null, null);
+    assert.ok(!dijo([s.dichos.at(-1)!], "orden del"));
+  });
+
+  it("un pin impreciso no decide la zona: puede ser de la cuadra de al lado", () => {
+    const s = simular(flujo, [...hastaDireccion, { ubicacion: `${pin(PUNTO_NORTE)},900` }]);
+    const t = efectoDe(s.efectos, "crear_ticket")!.datos;
+    assert.equal(t.zona ?? null, null);
+  });
+
+  it("sin el texto de la 045 cargado, usa el de respaldo y no «[falta texto]»", () => {
+    const textos = new Map(catalogoPrueba().textos);
+    textos.delete("retiro_confirmacion_zona");
+    const ctx = contextoPrueba(catalogoPrueba({ textos }));
+    const s = simular(flujo, [...hastaDireccion, { ubicacion: pin(PUNTO_NORTE) }], ctx);
+    assert.ok(dijo([s.dichos.at(-1)!], "Zona Norte"));
+    assert.ok(!dijo(s.dichos, "falta texto"));
+  });
+});
+
+describe("otro tipo de residuo (045)", () => {
+  /** Los ids que ofrece la pregunta del tipo de residuo. */
+  const ofrecidas = (ctx = contextoPrueba()) =>
+    flujo.pasos["residuo"]!.abrir!(ctx, {}).flatMap((m) => (m.opciones ?? []).map((o) => o.id));
+
+  it("se ofrece entre las categorías cuando su límite está cargado", () => {
+    assert.deepEqual(ofrecidas(), ["escombros", "poda", "voluminosos", "otro"]);
+    const c = simular(flujo, [{ imagen: "foto1" }, { texto: "unas cosas que junte" }, { seleccion: "otro" }]);
+    assert.equal(c.estado?.datos["categoria"], "otro");
+  });
+
+  it("al elegirlo avisa una vez el límite y lo que no entra", () => {
+    const s = simular(flujo, [{ imagen: "foto1" }, { texto: "unas cosas que junte" }, { seleccion: "otro" }]);
+    assert.equal(s.dichos.filter((d) => d.includes("equipamiento especial")).length, 1);
+  });
+
+  it("sin límite cargado para «otro» no se ofrece", () => {
+    const ctx = contextoPrueba(
+      catalogoPrueba({ limitesVolumen: LIMITES_PRUEBA.filter((l) => l.categoria !== "otro") }),
+    );
+    assert.deepEqual(ofrecidas(ctx), ["escombros", "poda", "voluminosos"]);
+  });
+});
+
+/** «2026-08-25 16:00», en la hora de Tucumán. */
+function fechaDeTucuman(d: Date): string {
+  const local = new Date(d.getTime() - 3 * 3_600_000);
+  return local.toISOString().slice(0, 16).replace("T", " ");
+}

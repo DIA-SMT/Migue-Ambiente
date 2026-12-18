@@ -40,9 +40,14 @@ export const NOMBRES_FLUJO = [
   // de volcadero o basural?». Sin ella, ese aviso caía en «el camión no pasó»
   // y quedaba registrado como una falta de recolección.
   "reclamo_basural",
+  "reclamo_arrojo",
   "programa_educa",
   "programa_transforma",
   "programa_separa",
+  // No lo arranca el router ni está en el menú: lo abre el orquestador cuando
+  // saluda a un vecino que ya tiene un pedido en curso. Es un flujo para que un
+  // «2» escrito se entienda contra SUS opciones y no contra las del menú.
+  "pedido_activo",
 ] as const;
 
 export type NombreFlujo = (typeof NOMBRES_FLUJO)[number];
@@ -74,7 +79,12 @@ export interface EstadoFlujo {
 // ---------------------------------------------------------------------------
 
 export interface DatosTicket {
-  readonly tipo: "Pedido No Habitual" | "Falta de Recolección" | "Basural o Volcadero";
+  readonly tipo:
+    | "Pedido No Habitual"
+    | "Falta de Recolección"
+    | "Basural o Volcadero"
+    | "Vehículo arrojando basura"
+    | "Persona arrojando basura";
   readonly direccion: string;
   readonly tipoResiduo: string | null;
   readonly cantidadValor: number | null;
@@ -98,6 +108,14 @@ export interface DatosTicket {
    * cuándo. Va a `notes`, que el panel muestra en la ficha.
    */
   readonly notas?: string | null;
+  /**
+   * La zona de recolección del lugar, si se supo (ver `reglas/zonas.ts`), y el
+   * punto en el mapa. Opcionales por lo mismo que el veredicto.
+   */
+  readonly zona?: string | null;
+  readonly punto?: { readonly lat: number; readonly lon: number } | null;
+  /** Retiro no habitual: el día (YYYY-MM-DD) en que entra en la orden de su zona. */
+  readonly diaCarga?: string | null;
 }
 
 export interface DatosSolicitudPrograma {
@@ -143,6 +161,11 @@ export type Efecto =
    * conversación no van acá: salen de la Procedencia, igual que en el ticket.
    */
   | { readonly tipo: "crear_alerta_asesor"; readonly datos: DatosAlertaAsesor }
+  /**
+   * El vecino dijo si el servicio de su pedido se hizo. Ver
+   * `reglas/cumplimiento.ts`: «sí» lo deja resuelto, «no» lo marca incumplido.
+   */
+  | { readonly tipo: "registrar_cumplimiento"; readonly ticketId: string; readonly cumplido: boolean }
   | { readonly tipo: "cerrar_conversacion"; readonly motivo: string };
 
 // ---------------------------------------------------------------------------
@@ -254,6 +277,14 @@ export interface DefinicionFlujo {
   readonly nombre: NombreFlujo;
   readonly pasoInicial: string;
   readonly pasos: Readonly<Record<string, DefinicionPaso>>;
+  /**
+   * El flujo es un menú, no un trámite: si el vecino no elige ninguna de las
+   * opciones ofrecidas —escribe una pregunta, saluda, cuenta otra cosa—, el
+   * orquestador lo suelta y procesa el mensaje como si no hubiera flujo.
+   * Repreguntar «elegí una opción» a quien preguntó otra cosa es el bucle que
+   * el QA le criticaba al bot anterior.
+   */
+  readonly soloOpciones?: boolean;
   /**
    * Opcional: decide dónde arranca a partir de lo que ya se sabe.
    *

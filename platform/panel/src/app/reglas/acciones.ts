@@ -57,7 +57,7 @@ function traducir(mensaje: string, codigo: string | undefined): string {
   }
   if (codigo === "23514") {
     // Un CHECK de la base. Pasa con `limites_volumen.categoria`, que sólo admite
-    // tres valores, y con `reglas_exclusion.accion`.
+    // las categorías del flujo de retiro, y con `reglas_exclusion.accion`.
     return "La base rechazó ese valor: no es uno de los que admite esa columna.";
   }
   return mensaje;

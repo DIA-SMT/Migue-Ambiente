@@ -15,6 +15,7 @@ import type { MensajeEntrante, MensajeSaliente, VeredictoFoto } from "../mensaje
 import type { TrazaMensaje } from "../datos/conversaciones.ts";
 import type { MotivoSinRespuesta, Procedencia } from "../datos/registros.ts";
 import { AHORA, catalogoPrueba } from "../flujos/_fixtures.ts";
+import type { ResumenPedido } from "../flujos/pedidoActivo.ts";
 
 export interface Registro {
   readonly conversacionesAbiertas: number;
@@ -42,7 +43,9 @@ export interface Registro {
   readonly cierres: Array<"cerrada" | "derivada" | "abandonada">;
   readonly flujosGuardados: Array<{ flujo: string | null; paso: string | null }>;
   /** Las fotos que el orquestador mandó a analizar, para afirmar cuándo NO llama. */
-  readonly fotosAnalizadas: Array<{ referencia: string; flujo: string; canal: string }>;
+  readonly fotosAnalizadas: Array<{ referencia: string; flujo: string; canal: string; paso?: string }>;
+  /** Las direcciones que se mandaron a ubicar en el mapa. */
+  readonly direccionesUbicadas: string[];
   /** Los wamid ya vistos (imita el índice de la 035) y los reintentos detectados. */
   readonly wamidsVistos: Set<string>;
   readonly entrantesDuplicados: string[];
@@ -63,6 +66,13 @@ export interface OpcionesPuertos {
   /** Lo que la visión falsa devuelve. null (el default) = «no se pudo». */
   readonly veredictoFoto?: VeredictoFoto | null;
   readonly ahora?: Date;
+  /** El pedido en curso del vecino. null (el default) = no tiene. */
+  readonly pedidoAbierto?: ResumenPedido | null;
+  /**
+   * El geocodificador falso: dirección → punto. Ausente, el puerto no existe
+   * (como en la demo); una dirección que no está en el mapa devuelve null.
+   */
+  readonly geocodificar?: ReadonlyMap<string, { lat: number; lon: number }>;
 }
 
 const TRAZA_IA = {
@@ -86,6 +96,7 @@ export function puertosPrueba(opciones: OpcionesPuertos = {}): PuertosPrueba {
     cierres: [],
     flujosGuardados: [],
     fotosAnalizadas: [],
+    direccionesUbicadas: [],
     wamidsVistos: new Set<string>(),
     entrantesDuplicados: [],
   };
@@ -178,6 +189,9 @@ export function puertosPrueba(opciones: OpcionesPuertos = {}): PuertosPrueba {
       registro.comentariosIntentados.push(comentario);
       return false;
     },
+    async pedidoAbierto() {
+      return opciones.pedidoAbierto ?? null;
+    },
   };
 
   const catalogo = opciones.catalogo ?? catalogoPrueba();
@@ -196,7 +210,12 @@ export function puertosPrueba(opciones: OpcionesPuertos = {}): PuertosPrueba {
     },
 
     async analizarFoto(referencia, contexto) {
-      registro.fotosAnalizadas.push({ referencia, flujo: contexto.flujo, canal: contexto.canal });
+      registro.fotosAnalizadas.push({
+        referencia,
+        flujo: contexto.flujo,
+        canal: contexto.canal,
+        ...(contexto.paso === undefined ? {} : { paso: contexto.paso }),
+      });
       return opciones.veredictoFoto ?? null;
     },
 
@@ -221,6 +240,15 @@ export function puertosPrueba(opciones: OpcionesPuertos = {}): PuertosPrueba {
         }
       );
     },
+
+    ...(opciones.geocodificar
+      ? {
+          async ubicarDireccion(direccion: string) {
+            registro.direccionesUbicadas.push(direccion);
+            return opciones.geocodificar!.get(direccion) ?? null;
+          },
+        }
+      : {}),
 
     persistencia,
     ahora: () => opciones.ahora ?? AHORA,

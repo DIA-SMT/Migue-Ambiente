@@ -30,6 +30,7 @@ import {
   registrarSinRespuesta,
   registrarVoto,
   comentarVoto,
+  pedidoAbiertoDe,
   responderConsulta,
   tieneTexto,
   verificarConexion,
@@ -45,6 +46,8 @@ import { crearCanalWeb, type CanalWeb } from "./canal/web/adaptador.ts";
 import { crearSesiones } from "./canal/web/sesiones.ts";
 import { fotosEnStorage, MAXIMO_BYTES_FOTO } from "./canal/web/fotos.ts";
 import { arrancarEncuestas } from "./encuestaFinal.ts";
+import { crearGeocodificador } from "./geocodificador.ts";
+import { arrancarSeguimientos } from "./seguimientoPlazo.ts";
 import { crearAnalizadorDeFotos } from "./vision.ts";
 
 const log = createLogger("main");
@@ -100,6 +103,8 @@ async function main(): Promise<void> {
     registrarSinRespuesta,
     registrarVoto,
     comentarVoto,
+    // El pedido en curso del vecino, para el saludo y el «listo» (045).
+    pedidoAbierto: pedidoAbiertoDe,
   };
 
   // WhatsApp se enciende ENTERO o no se enciende. NO va en `requireEnv`:
@@ -138,6 +143,9 @@ async function main(): Promise<void> {
       tokenTelegram: env.TELEGRAM_BOT_TOKEN,
       whatsapp: configWhatsApp,
     }),
+    // Dirección escrita → punto, para saber la zona. Sólo sale la calle y la
+    // altura; se apaga desde el panel con `geocodificar_direcciones`.
+    ubicarDireccion: crearGeocodificador({ url: process.env["NOMINATIM_URL"] }),
     persistencia,
     ahora: () => new Date(),
   };
@@ -226,6 +234,10 @@ async function main(): Promise<void> {
   // falla entre medio.
   const detenerEncuestas = arrancarEncuestas(bot, configWhatsApp, canalWeb);
   onShutdown("encuestas", () => detenerEncuestas());
+  // Y el que pregunta, al vencer el plazo de un pedido, si el servicio se hizo.
+  // Sin WhatsApp: ver `seguimientoPlazo.ts`.
+  const detenerSeguimientos = arrancarSeguimientos(bot, canalWeb);
+  onShutdown("seguimientos", () => detenerSeguimientos());
 
   onShutdown("telegram", () => bot.stop());
   installShutdownHandlers();

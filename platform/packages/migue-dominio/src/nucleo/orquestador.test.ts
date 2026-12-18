@@ -5,6 +5,7 @@ import { dicho, puertosPrueba, type OpcionesPuertos } from "./_puertos.ts";
 import { AHORA, catalogoPrueba } from "../flujos/_fixtures.ts";
 import type { MensajeEntrante } from "../mensajeria.ts";
 import { OPCIONES_MENU } from "../flujos/opciones.ts";
+import type { ResumenPedido } from "../flujos/pedidoActivo.ts";
 
 const USUARIO = "555";
 const CLAVE = claveDeEstado("telegram", USUARIO);
@@ -263,7 +264,9 @@ describe("continuidad del flujo", () => {
     );
 
     assert.deepEqual(puertos.registro.fotosAnalizadas, [
-      { referencia: "foto-abc", flujo: "retiro_no_habitual", canal: "telegram" },
+      // El paso viaja para que la visión sepa qué mirar: en el reclamo por
+      // alguien que tira basura la misma foto se juzga distinto según el paso.
+      { referencia: "foto-abc", flujo: "retiro_no_habitual", canal: "telegram", paso: "foto" },
     ]);
     const ticket = puertos.registro.efectos.find((e) => e.tipo === "crear_ticket");
     if (ticket?.tipo !== "crear_ticket") throw new Error("no hubo ticket");
@@ -643,8 +646,8 @@ describe("elegir del menú escribiendo el número", () => {
     assert.deepEqual(base.registro.sinRespuesta, []);
   });
 
-  it("escribir «7» hace lo mismo que tocar el botón", async () => {
-    const { puertos } = await conversar([{ texto: "7" }], sinForzar);
+  it("escribir «8» hace lo mismo que tocar el botón", async () => {
+    const { puertos } = await conversar([{ texto: "8" }], sinForzar);
     assert.match(dicho(puertos), /escribime tu consulta/i);
   });
 
@@ -769,5 +772,209 @@ describe("una ubicación que llega sola", () => {
     ]);
     assert.match(dicho(puertos), /Recibí la ubicación/);
     assert.match(dicho(puertos), /basural o volcadero/);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Lo que vino del bot de WhatsApp del área (045)
+// ---------------------------------------------------------------------------
+
+/** Un retiro pedido el miércoles, que entra en la orden del viernes. */
+const PEDIDO: ResumenPedido = {
+  id: "t-1",
+  tipo: "Pedido No Habitual",
+  direccion: "Lamadrid 550",
+  zona: "Zona Norte",
+  diaCarga: "2026-08-21",
+  vencimiento: "2026-08-25T19:00:00.000Z",
+  creadoEn: "2026-08-19T13:00:00.000Z",
+  esperaRespuesta: false,
+};
+
+function efectosDe<T extends string>(puertos: ReturnType<typeof puertosPrueba>, tipo: T) {
+  return puertos.registro.efectos.filter((e) => e.tipo === tipo);
+}
+
+describe("quien vuelve con un pedido en curso", () => {
+  it("al saludar ve su pedido y tres salidas, en vez del menú", async () => {
+    const { puertos, ultimo } = await conversar([{ texto: "hola" }], { intencion: "saludo", pedidoAbierto: PEDIDO });
+    assert.equal(ultimo.flujoActivo, "pedido_activo");
+    assert.match(dicho(puertos), /Pedido No Habitual en Lamadrid 550/);
+    assert.deepEqual(
+      puertos.registro.salientes.at(-1)!.opciones.map((o) => o.id),
+      ["pedido_nuevo", "pedido_ver", "pedido_asesor"],
+    );
+  });
+
+  it("un «2» escrito se entiende contra ESAS opciones", async () => {
+    const { puertos, ultimo } = await conversar([{ texto: "hola" }, { texto: "2" }], {
+      intencion: "saludo",
+      pedidoAbierto: PEDIDO,
+    });
+    assert.equal(ultimo.flujoActivo, null);
+    assert.match(puertos.registro.salientes.at(-1)!.texto, /viernes 21 de agosto/);
+  });
+
+  it("si escribe otra cosa, el menú lo suelta y el mensaje sigue su curso", async () => {
+    // Sin esto, «¿qué días pasa el camión?» recibía «elegí una opción».
+    const puertos = puertosPrueba({ intencion: "saludo", pedidoAbierto: PEDIDO });
+    await procesarMensaje(msg({ texto: "hola" }), puertos);
+    // El segundo mensaje es una consulta: mismos puertos, otro clasificador.
+    const clasificar = puertos.clasificar.bind(puertos);
+    const conConsulta = {
+      ...puertos,
+      clasificar: async (...args: Parameters<typeof clasificar>) => ({
+        ...(await clasificar(...args)),
+        intencion: "consulta_libre" as const,
+      }),
+    };
+    const ultimo = await procesarMensaje(msg({ texto: "¿qué días pasa el camión?" }), conConsulta);
+    assert.equal(ultimo.flujoActivo, null);
+    assert.doesNotMatch(puertos.registro.salientes.at(-1)!.texto, /eleg[ií] una opci[oó]n/i);
+    assert.equal(puertos.almacen.tamano(), 0, "no quedó el menú guardado");
+  });
+
+  it("sin pedido en curso, el saludo de siempre", async () => {
+    const { puertos } = await conversar([{ texto: "hola" }], { intencion: "saludo", pedidoAbierto: null });
+    assert.deepEqual(
+      puertos.registro.salientes.at(-1)!.opciones.map((o) => o.id),
+      OPCIONES_MENU.map((o) => o.id),
+    );
+  });
+});
+
+describe("¿se hizo el servicio?", () => {
+  it("«Sí» en el botón del seguimiento registra el cumplimiento y quita el botón", async () => {
+    const { puertos, ultimo } = await conversar([{ seleccion: "cumplido_si:t-9" }]);
+    assert.deepEqual(efectosDe(puertos, "registrar_cumplimiento"), [
+      { tipo: "registrar_cumplimiento", ticketId: "t-9", cumplido: true },
+    ]);
+    assert.equal(efectosDe(puertos, "crear_alerta_asesor").length, 0);
+    assert.equal(ultimo.quitarBotones, true);
+    assert.match(dicho(puertos), /gracias por avisarnos/i);
+  });
+
+  it("«No» además avisa al área como un pedido de asesor", async () => {
+    const { puertos } = await conversar([{ seleccion: "cumplido_no:t-9" }]);
+    assert.deepEqual(efectosDe(puertos, "registrar_cumplimiento"), [
+      { tipo: "registrar_cumplimiento", ticketId: "t-9", cumplido: false },
+    ]);
+    const [alerta] = efectosDe(puertos, "crear_alerta_asesor");
+    assert.ok(alerta?.tipo === "crear_alerta_asesor");
+    assert.match(alerta.datos.motivo ?? "", /Incumplimiento/);
+  });
+
+  it("el botón vale aunque haya un trámite a medias, y el trámite sigue donde estaba", async () => {
+    const { puertos, ultimo } = await conversar(
+      [{ texto: "necesito que retiren escombros" }, { seleccion: "cumplido_si:t-9" }],
+      { intencion: "retiro_no_habitual", confianza: 0.95 },
+    );
+    assert.equal(efectosDe(puertos, "registrar_cumplimiento").length, 1);
+    assert.equal(ultimo.flujoActivo, "retiro_no_habitual");
+    assert.equal(puertos.almacen.tamano(), 1, "el estado del retiro sigue guardado");
+  });
+
+  it("«no» escrito contesta la pregunta si el pedido la está esperando", async () => {
+    const { puertos } = await conversar([{ texto: "no, todavía no pasaron" }], {
+      pedidoAbierto: { ...PEDIDO, esperaRespuesta: true },
+    });
+    const [registro] = efectosDe(puertos, "registrar_cumplimiento");
+    assert.deepEqual(registro, { tipo: "registrar_cumplimiento", ticketId: "t-1", cumplido: false });
+    const [alerta] = efectosDe(puertos, "crear_alerta_asesor");
+    assert.ok(alerta?.tipo === "crear_alerta_asesor");
+    assert.match(alerta.datos.motivo ?? "", /Lamadrid 550/, "el área ve de qué pedido se trata");
+  });
+
+  it("un «sí» suelto sin pregunta pendiente no cierra nada", async () => {
+    const { puertos } = await conversar([{ texto: "si" }], { pedidoAbierto: PEDIDO });
+    assert.equal(efectosDe(puertos, "registrar_cumplimiento").length, 0);
+  });
+
+  it("«listo» cierra el pedido si el servicio ya pudo haber pasado", async () => {
+    // AHORA es el jueves 20; con la orden el miércoles 19, ya pudo pasar.
+    const { puertos } = await conversar([{ texto: "listo" }], {
+      pedidoAbierto: { ...PEDIDO, diaCarga: "2026-08-19" },
+    });
+    assert.deepEqual(efectosDe(puertos, "registrar_cumplimiento"), [
+      { tipo: "registrar_cumplimiento", ticketId: "t-1", cumplido: true },
+    ]);
+  });
+
+  it("«listo» antes del día de la orden habla de otra cosa", async () => {
+    const { puertos } = await conversar([{ texto: "listo" }], { pedidoAbierto: PEDIDO });
+    assert.equal(efectosDe(puertos, "registrar_cumplimiento").length, 0);
+  });
+
+  it("«listo, gracias» recién hecho el pedido es un agradecimiento", async () => {
+    const recien = { ...PEDIDO, diaCarga: null, creadoEn: "2026-08-20T12:55:00.000Z" };
+    const { puertos } = await conversar([{ texto: "listo, gracias" }], { pedidoAbierto: recien });
+    assert.equal(efectosDe(puertos, "registrar_cumplimiento").length, 0);
+  });
+
+  it("sin pedido en curso, «listo» sigue su curso normal", async () => {
+    const { puertos } = await conversar([{ texto: "listo" }], { pedidoAbierto: null });
+    assert.equal(efectosDe(puertos, "registrar_cumplimiento").length, 0);
+  });
+});
+
+describe("el asesor fuera de horario", () => {
+  it("un sábado registra el pedido y dice cuándo se atiende", async () => {
+    const sabado = new Date("2026-08-22T13:00:00.000Z");
+    const { puertos } = await conversar([{ texto: "quiero hablar con una persona", recibidoEn: sabado }], {
+      intencion: "pedir_asesor",
+      confianza: 0.95,
+      ahora: sabado,
+    });
+    assert.equal(efectosDe(puertos, "crear_alerta_asesor").length, 1, "el pedido se toma igual");
+    assert.match(dicho(puertos), /fuera del horario/);
+    assert.match(dicho(puertos), /lunes a viernes de 8 a 13 h/);
+  });
+});
+
+describe("la dirección escrita, en el mapa", () => {
+  const hastaDireccion = [
+    { texto: "necesito que retiren escombros" },
+    { media: { tipo: "imagen" as const, referencia: "foto-abc" } },
+    { texto: "4 bolsas de escombros" },
+  ];
+  const opciones = {
+    intencion: "retiro_no_habitual" as const,
+    confianza: 0.95,
+    geocodificar: new Map([["Lamadrid 550", { lat: -26.84, lon: -65.22 }]]),
+  };
+
+  function ticketDe(puertos: ReturnType<typeof puertosPrueba>) {
+    const ticket = puertos.registro.efectos.find((e) => e.tipo === "crear_ticket");
+    if (ticket?.tipo !== "crear_ticket") throw new Error(`no hubo ticket. Dicho: ${dicho(puertos)}`);
+    return ticket.datos;
+  }
+
+  it("se busca sólo la dirección, y el ticket queda con la zona y el punto", async () => {
+    const { puertos } = await conversar([...hastaDireccion, { texto: "Lamadrid 550" }], opciones);
+    assert.deepEqual(puertos.registro.direccionesUbicadas, ["Lamadrid 550"], "nada más sale a buscarse");
+    const t = ticketDe(puertos);
+    assert.equal(t.zona, "Zona Sur");
+    assert.deepEqual(t.punto, { lat: -26.84, lon: -65.22 });
+  });
+
+  it("si el geocodificador no la encuentra, el pedido se registra igual, sin zona", async () => {
+    const { puertos } = await conversar([...hastaDireccion, { texto: "Junín 450" }], opciones);
+    assert.equal(ticketDe(puertos).zona ?? null, null);
+  });
+
+  it("con `geocodificar_direcciones` apagado en Reglas, no sale nada", async () => {
+    const configuracion = new Map(catalogoPrueba().configuracion);
+    configuracion.set("geocodificar_direcciones", false);
+    const { puertos } = await conversar([...hastaDireccion, { texto: "Lamadrid 550" }], {
+      ...opciones,
+      catalogo: catalogoPrueba({ configuracion }),
+    });
+    assert.deepEqual(puertos.registro.direccionesUbicadas, []);
+    assert.equal(ticketDe(puertos).zona ?? null, null);
+  });
+
+  it("un texto que no es una dirección no se manda a buscar", async () => {
+    const { puertos } = await conversar([...hastaDireccion, { texto: "no se la direccion" }], opciones);
+    assert.deepEqual(puertos.registro.direccionesUbicadas, []);
   });
 });

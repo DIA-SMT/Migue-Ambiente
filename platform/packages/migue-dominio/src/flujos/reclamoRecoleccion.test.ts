@@ -1,7 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { flujoReclamoRecoleccion as flujo } from "./reclamoRecoleccion.ts";
-import { AHORA, catalogoPrueba, contextoPrueba, dijo, efectoDe, simular } from "./_fixtures.ts";
+import { AHORA, catalogoPrueba, contextoPrueba, dijo, efectoDe, PUNTO_NORTE, PUNTO_SUR, simular } from "./_fixtures.ts";
 import { configSla } from "../datos/catalogo.ts";
 import { esDiaHabil } from "../reglas/sla.ts";
 
@@ -355,5 +355,19 @@ describe("la esquina, la ubicación y el tiempo que el vecino ya dijo", () => {
     assert.equal(efectoDe(s.efectos, "crear_ticket")?.datos.direccion, "");
     assert.ok(efectoDe(s.efectos, "crear_alerta_asesor"));
     assert.ok(dijo(s.dichos, "le avisé a una persona del equipo"));
+  });
+});
+
+describe("la zona del reclamo (045)", () => {
+  it("con el pin, el ticket lleva la zona y el punto para el mapa del panel", () => {
+    const s = simular(flujo, [{ ubicacion: `${PUNTO_NORTE.lat},${PUNTO_NORTE.lon}` }]);
+    const t = efectoDe(s.efectos, "crear_ticket")!.datos;
+    assert.equal(t.zona, "Zona Norte");
+    assert.deepEqual(t.punto, PUNTO_NORTE);
+  });
+
+  it("una dirección escrita que el geocodificador ubicó también", () => {
+    const s = simular(flujo, [{ texto: "Lavalle 500, hace 3 días que no pasa", geo: { ...PUNTO_SUR, consulta: "Lavalle 500" } }]);
+    assert.equal(efectoDe(s.efectos, "crear_ticket")!.datos.zona, "Zona Sur");
   });
 });

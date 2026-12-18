@@ -17,6 +17,26 @@ function esTicket(c: Ticket | SolicitudPrograma): c is Ticket {
   return "ticket_type" in c;
 }
 
+/** «jueves 18/12»: el día de la orden es una fecha sin hora. */
+function diaDeOrden(iso: string): string {
+  const [a, m, d] = iso.split("-").map(Number);
+  const fecha = new Date(Date.UTC(a!, m! - 1, d!, 12));
+  const dia = fecha.toLocaleDateString("es-AR", { weekday: "long", timeZone: "UTC" });
+  return `${dia} ${String(d).padStart(2, "0")}/${String(m).padStart(2, "0")}`;
+}
+
+/**
+ * Qué pasó con la pregunta del seguimiento (045). Es lo que dijo el vecino, no
+ * una conclusión nuestra: un «sí» cierra el pedido solo, un «no» abre un
+ * pedido de asesor.
+ */
+function seguimientoLegible(t: Ticket): string | null {
+  if (t.fulfillment === "cumplido") return "el vecino confirmó que se hizo";
+  if (t.fulfillment === "incumplido") return "el vecino dijo que NO se hizo";
+  if (t.followup_sent_at) return `se le preguntó el ${fechaLegible(t.followup_sent_at, true)} y no contestó`;
+  return null;
+}
+
 /** Un campo de la ficha. Se omite si no hay dato: una fila vacía es ruido. */
 function Dato({
   rotulo,
@@ -107,6 +127,11 @@ export function FichaCaso({
             {ticket ? (
               <>
                 <Dato rotulo="Dirección" valor={ticket.address} comoDireccion />
+                <Dato rotulo="Zona" valor={ticket.zone} />
+                <Dato
+                  rotulo="Orden del día"
+                  valor={ticket.pickup_date ? diaDeOrden(ticket.pickup_date) : null}
+                />
                 <Dato rotulo="Tipo de residuo" valor={ticket.waste_type} />
                 <Dato rotulo="Cantidad" valor={ticket.quantity} />
                 <Dato
@@ -129,6 +154,7 @@ export function FichaCaso({
                   rotulo="Resuelto"
                   valor={ticket.resolved_at ? fechaLegible(ticket.resolved_at, true) : null}
                 />
+                <Dato rotulo="Al vencer el plazo" valor={seguimientoLegible(ticket)} />
               </>
             ) : (
               <>

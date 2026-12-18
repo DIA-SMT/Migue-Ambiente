@@ -2,8 +2,8 @@
  * Qué es cada regla, qué valores admite, y qué pasa si se pone mal.
  *
  * Es el archivo más importante de la pantalla Reglas, y no porque sea el más
- * largo: es el único lugar donde está escrito qué significa cada una de las 19
- * claves de `configuracion`. La tabla guarda `jsonb` sin ninguna restricción por
+ * largo: es el único lugar donde está escrito qué significa cada clave de
+ * `configuracion`. La tabla guarda `jsonb` sin ninguna restricción por
  * clave, así que sin esto la pantalla sería un editor de JSON crudo — y un valor
  * mal puesto acá no da un error de base, da un error EN LA CARA DEL VECINO.
  *
@@ -189,6 +189,31 @@ export const GRUPOS_DE_REGLAS: readonly GrupoDeReglas[] = [
           "Vacío está bien: significa que no hay feriados cargados.",
         consecuencia: "alta",
       },
+      {
+        clave: "orden_hora_corte",
+        rotulo: "Hora de corte de la orden del día",
+        queHace:
+          "Un pedido de retiro que entra antes de esta hora, en un día de carga de su zona, va " +
+          "en la orden de ese mismo día; después, en la del próximo día de carga. Se escribe " +
+          "como 12:50. Sólo cuenta cuando Migue sabe la zona del vecino.",
+        tipo: "texto",
+        siSeRompe:
+          "Una hora mal escrita no rompe nada: Migue vuelve a las 12:50, que es la que usaba el " +
+          "bot del área. Pero el vecino recibe el día de esa regla y no el que quisieron poner.",
+        consecuencia: "alta",
+      },
+      {
+        clave: "plazo_desde_hora",
+        rotulo: "Desde qué hora del día de carga corre el plazo",
+        queHace:
+          "Cuando Migue sabe la zona, el plazo no se cuenta desde el pedido sino desde esta " +
+          "hora del día de carga: con 16, tres días hábiles desde el jueves a las 16:00.",
+        tipo: "entero",
+        minimo: 0,
+        maximo: 23,
+        unidad: "h",
+        consecuencia: "alta",
+      },
     ],
   },
   {
@@ -356,6 +381,19 @@ export const GRUPOS_DE_REGLAS: readonly GrupoDeReglas[] = [
           "ningún vecino, pero sí a cualquier presupuesto que se saque de esa pantalla.",
       },
       {
+        clave: "geocodificar_direcciones",
+        rotulo: "Buscar en el mapa la zona de una dirección escrita",
+        queHace:
+          "Con esto activado, cuando el vecino escribe «Lamadrid 550» Migue la busca en " +
+          "OpenStreetMap para saber si es zona Norte o Sur y decirle qué día pasa el camión. " +
+          "Sólo se manda la calle y la altura, nunca el nombre ni el teléfono.",
+        tipo: "booleano",
+        siSeRompe:
+          "Apagado, sólo se sabe la zona de quien manda la ubicación de Google Maps. A los " +
+          "demás Migue les confirma el pedido como antes: con el plazo desde ese momento y " +
+          "sin día de carga.",
+      },
+      {
         clave: "encuesta_final_minutos",
         rotulo: "Cuándo preguntar si le sirvió",
         queHace:
@@ -413,6 +451,37 @@ export const GRUPOS_DE_REGLAS: readonly GrupoDeReglas[] = [
           "le escribió primero al bot, WhatsApp exige el alta con Meta y una plantilla " +
           "aprobada por ellos. Lo que cargues acá queda guardado, y el día del alta empieza a " +
           "salir solo, sin volver a tocar esta pantalla.",
+      },
+      {
+        clave: "asesor_dias",
+        rotulo: "Días con atención de asesores",
+        queHace:
+          "Fuera de estos días —y fuera del horario de abajo— Migue le avisa al vecino que " +
+          "quedó registrado y que le responden cuando haya alguien. Uno por línea: lunes, " +
+          "martes, miércoles… Los feriados de la lista del plazo tampoco cuentan.",
+        tipo: "lista",
+        siSeRompe:
+          "Vacío significa que nunca hay atención: todos los pedidos reciben el aviso de fuera " +
+          "de horario.",
+        consecuencia: "alta",
+      },
+      {
+        clave: "asesor_desde",
+        rotulo: "Los asesores atienden desde",
+        queHace: "La hora en que empieza la atención.",
+        tipo: "entero",
+        minimo: 0,
+        maximo: 23,
+        unidad: "h",
+      },
+      {
+        clave: "asesor_hasta",
+        rotulo: "Los asesores atienden hasta",
+        queHace: "La hora en que termina: con 13, un pedido a las 13:05 ya recibe el aviso.",
+        tipo: "entero",
+        minimo: 1,
+        maximo: 24,
+        unidad: "h",
       },
     ],
   },
@@ -525,6 +594,16 @@ export function validarValor(def: DefinicionClave, crudo: string): Validacion {
 
     case "texto":
       if (texto === "") return { ok: false, mensaje: "No puede quedar vacío." };
+      if (def.clave === "orden_hora_corte") {
+        // El bot la lee con `leerHora` y, si no puede, usa 12:50 sin avisar.
+        // Por eso se rechaza acá: un «12.50» se guardaría y nadie sabría por
+        // qué el corte sigue igual.
+        const m = /^(\d{1,2}):(\d{2})$/.exec(texto);
+        if (!m || Number(m[1]) > 23 || Number(m[2]) > 59) {
+          return { ok: false, mensaje: "Escribila como hora y minutos, por ejemplo 12:50." };
+        }
+        return { ok: true, valor: `${m[1]!.padStart(2, "0")}:${m[2]}` };
+      }
       return { ok: true, valor: texto };
 
     case "lista": {
@@ -551,6 +630,22 @@ export function validarValor(def: DefinicionClave, crudo: string): Validacion {
           };
         }
       }
+      if (def.clave === "asesor_dias") {
+        // Se guardan como los guarda `zonas_recoleccion`: sin acento y en
+        // minúscula. «Miércoles» y «miercoles» son el mismo día para el bot,
+        // pero «miercole» no es ninguno, y sin esto ese día quedaría sin
+        // atención sin que nadie lo note.
+        const dias = items.map((x) => diaDeSemana(x));
+        const malos = items.filter((_, i) => dias[i] === null);
+        if (malos.length > 0) {
+          return {
+            ok: false,
+            mensaje: `Esto no es un día de la semana: ${malos.join(", ")}. Uno por línea: lunes, martes…`,
+          };
+        }
+        const unicos = new Set(dias as string[]);
+        return { ok: true, valor: DIAS_DE_LA_SEMANA.filter((d) => unicos.has(d)) };
+      }
       if (def.clave === "asesor_avisar_a") {
         // Se normaliza al GUARDAR y no al enviar: así el número mal escrito se
         // ve acá, con alguien mirando la pantalla, y no en un aviso que nunca
@@ -573,6 +668,26 @@ export function validarValor(def: DefinicionClave, crudo: string): Validacion {
       return { ok: true, valor: items };
     }
   }
+}
+
+const DIAS_DE_LA_SEMANA = [
+  "lunes",
+  "martes",
+  "miercoles",
+  "jueves",
+  "viernes",
+  "sabado",
+  "domingo",
+] as const;
+
+/** «Miércoles» → «miercoles». null si no es un día. */
+function diaDeSemana(texto: string): string | null {
+  const limpio = texto
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .trim();
+  return (DIAS_DE_LA_SEMANA as readonly string[]).includes(limpio) ? limpio : null;
 }
 
 /** El valor de la base como texto editable. */

@@ -182,3 +182,58 @@ no se`;
     assert.match(r.mensaje, /no se/);
   });
 });
+
+// ---------------------------------------------------------------------------
+// Las claves que trajo la 045: el corte de la orden y el horario de asesores.
+// El bot cae a su valor por defecto en silencio si no puede leerlas, así que
+// lo que no se entiende se rechaza acá, con alguien mirando la pantalla.
+// ---------------------------------------------------------------------------
+
+describe("validarValor · la hora de corte de la orden", () => {
+  const def = DEFINICIONES.get("orden_hora_corte")!;
+
+  it("está en la pantalla", () => {
+    assert.ok(def, "tiene que estar en GRUPOS_DE_REGLAS");
+  });
+
+  it("guarda la hora con dos dígitos", () => {
+    assert.deepEqual(validarValor(def, "12:50"), { ok: true, valor: "12:50" });
+    assert.deepEqual(validarValor(def, " 9:05 "), { ok: true, valor: "09:05" });
+  });
+
+  it("rechaza lo que el bot no podría leer", () => {
+    for (const malo of ["12.50", "25:00", "12:60", "mediodía", ""]) {
+      assert.equal(validarValor(def, malo).ok, false, `«${malo}» no tendría que pasar`);
+    }
+  });
+});
+
+describe("validarValor · los días de atención de los asesores", () => {
+  const def = DEFINICIONES.get("asesor_dias")!;
+
+  it("se guardan sin acento, en orden de la semana y sin repetir", () => {
+    assert.deepEqual(validarValor(def, "Viernes\nmiércoles, Lunes\nmiercoles"), {
+      ok: true,
+      valor: ["lunes", "miercoles", "viernes"],
+    });
+  });
+
+  it("un día mal escrito se rechaza y se nombra", () => {
+    const r = validarValor(def, "lunes\nmiercole");
+    assert.equal(r.ok, false);
+    assert.match(r.ok ? "" : r.mensaje, /miercole/);
+  });
+});
+
+describe("las claves nuevas de la 045 tienen pantalla", () => {
+  for (const clave of [
+    "plazo_desde_hora",
+    "geocodificar_direcciones",
+    "asesor_desde",
+    "asesor_hasta",
+  ]) {
+    it(clave, () => {
+      assert.ok(DEFINICIONES.has(clave), "si no está en GRUPOS_DE_REGLAS el área no la puede cambiar");
+    });
+  }
+});
