@@ -42,6 +42,19 @@ export {
  */
 export { interpolar, recortar } from "./texto.ts";
 
+/**
+ * Cómo se lee el polígono de una zona y en qué zona cae un punto. El mapa del
+ * panel usa las MISMAS funciones que el bot: si el panel dibujara la zona con
+ * otra lectura del GeoJSON, el área vería un borde y el bot usaría otro.
+ */
+export {
+  leerGeometria,
+  zonaDelPunto,
+  type Poligonos,
+  type Punto,
+  type ZonaConForma,
+} from "./reglas/zonas.ts";
+
 export {
   MARCADORES_POR_TEXTO,
   MARCADORES_DE_CONFIRMACION,

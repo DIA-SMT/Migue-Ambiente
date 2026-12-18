@@ -91,6 +91,16 @@ export interface MensajeEntrante {
    */
   readonly canalMensajeId?: string | null;
   readonly recibidoEn: Date;
+  /**
+   * Dónde queda la dirección que el vecino escribió en este turno, si el
+   * orquestador la pudo ubicar en el mapa (ver `geocodificador.ts` en el bot).
+   *
+   * Es DATO para el reductor puro, igual que el veredicto de la foto: el flujo
+   * lo lee, jamás lo produce. `consulta` es el texto exacto que se buscó; el
+   * flujo sólo usa el punto si su dirección es ésa, así una ubicación de otro
+   * turno no se lleva el punto de éste. Ausente: no se buscó o no se encontró.
+   */
+  readonly geo?: { readonly consulta: string; readonly lat: number; readonly lon: number } | null;
 }
 
 export interface OpcionRespuesta {

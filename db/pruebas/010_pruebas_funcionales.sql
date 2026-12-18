@@ -2364,6 +2364,102 @@ begin
 end $$;
 \echo '   OK: la bitacora no se edita, los pedidos solo cambian de estado, el bot conserva todo y el supervisor administra el padron'
 
+\echo '== S · zonas con forma, otro residuo y el seguimiento del plazo (045) =='
+-- ===========================================================================
+-- Lo que el bot nuevo lee de la base, y que el panel no puede reescribir lo
+-- que contesto el vecino. Como el bloque R, se asume el rol: leer el GRANT no
+-- prueba que cierre.
+do $$
+declare
+  v_oper uuid := '77777777-7777-7777-7777-777777777745';
+  n int;
+begin
+  -- 1 - Las dos zonas tienen forma, y es GeoJSON que el bot sabe leer.
+  select count(*) into n from public.zonas_recoleccion
+   where nombre in ('Zona Norte', 'Zona Sur')
+     and poligono->>'type' in ('Polygon', 'MultiPolygon')
+     and jsonb_array_length(poligono->'coordinates') > 0;
+  if n <> 2 then raise exception 'las zonas no tienen su poligono sembrado (%)', n; end if;
+
+  -- 2 - «otro» es una categoria valida, con su limite de 1 m3.
+  if not exists (select 1 from public.limites_volumen
+                  where categoria = 'otro' and limite_valor = 1 and limite_unidad = 'm3') then
+    raise exception 'falta el limite de «otro tipo de residuo»';
+  end if;
+  begin
+    insert into public.limites_volumen (categoria, etiqueta, limite_valor, limite_unidad)
+    values ('cualquiera', 'x', 1, 'm3');
+    raise exception 'el CHECK de categorias dejo pasar una que el bot no conoce';
+  exception when check_violation then null;
+  end;
+
+  -- 3 - Las computadoras son voluminosos, y sin duplicar palabras.
+  select count(*) into n from public.limites_volumen, unnest(palabras) p
+   where categoria = 'voluminosos' and p = 'computadora';
+  if n <> 1 then raise exception 'computadora esta % veces en voluminosos', n; end if;
+
+  -- 4 - «tira basura» ya no se deriva como infraccion; «multa» si.
+  if exists (select 1 from public.reglas_exclusion
+              where nombre = 'Infracciones de vecinos o vehiculos'
+                and palabras && array['tira basura', 'mi vecino', 'denuncia']) then
+    raise exception 'la regla de infracciones sigue tomando a quien avisa que alguien tira basura';
+  end if;
+  if not exists (select 1 from public.reglas_exclusion
+                  where nombre = 'Infracciones de vecinos o vehiculos' and 'multa' = any(palabras)) then
+    raise exception 'la regla de infracciones perdio «multa»';
+  end if;
+
+  -- 5 - El cumplimiento solo admite lo que contesta el bot.
+  insert into public.tickets (ticket_type, status, address, chat_id, user_name, sla_deadline, zone, pickup_date)
+  values ('Pedido No Habitual', 'En Proceso', 'Direccion de prueba S', '999', 'Vecino S',
+          now() - interval '1 hour', 'Zona Norte', current_date);
+  begin
+    update public.tickets set fulfillment = 'quizas' where address = 'Direccion de prueba S';
+    raise exception 'fulfillment acepto un valor que no es cumplido ni incumplido';
+  exception when check_violation then null;
+  end;
+
+  -- 6 - El panel ve la zona pero no reescribe lo que contesto el vecino.
+  insert into auth.users (id, email, email_confirmed_at) values (v_oper, 'operador.s@smt.gob.ar', now())
+  on conflict (id) do nothing;
+  insert into public.personal_panel (usuario_id, correo, nombre, rol)
+  values (v_oper, 'operador.s@smt.gob.ar', 'Operador S', 'operador')
+  on conflict (usuario_id) do update set activo = true;
+
+  perform set_config('request.jwt.claim.sub', v_oper::text, true);
+  set local role authenticated;
+  select count(*) into n from public.tickets
+   where address = 'Direccion de prueba S' and zone = 'Zona Norte';
+  if n <> 1 then reset role; raise exception 'el panel no ve la zona del pedido (%)', n; end if;
+  begin
+    update public.tickets set fulfillment = 'cumplido' where address = 'Direccion de prueba S';
+    reset role;
+    raise exception 'el panel pudo escribir la respuesta del vecino al seguimiento';
+  exception when insufficient_privilege then null;
+  end;
+  begin
+    update public.tickets set followup_sent_at = null where address = 'Direccion de prueba S';
+    reset role;
+    raise exception 'el panel pudo tocar el candado del seguimiento';
+  exception when insufficient_privilege then null;
+  end;
+  reset role;
+
+  -- 7 - El bot si escribe el seguimiento.
+  set local role service_role;
+  update public.tickets set followup_sent_at = now(), fulfillment = 'cumplido', fulfillment_at = now()
+   where address = 'Direccion de prueba S';
+  get diagnostics n = row_count;
+  reset role;
+  if n <> 1 then raise exception 'service_role no pudo registrar el seguimiento'; end if;
+
+  perform set_config('request.jwt.claim.sub', '', true);
+  delete from public.tickets where address = 'Direccion de prueba S';
+  delete from public.personal_panel where usuario_id = v_oper;
+  delete from auth.users where id = v_oper;
+end $$;
+\echo '   OK: las zonas tienen forma, otro residuo tiene limite, tira basura es reclamo y el panel no reescribe el seguimiento'
+
 \echo '=============================================='
 \echo ' TODAS LAS PRUEBAS FUNCIONALES PASARON'
 \echo '=============================================='

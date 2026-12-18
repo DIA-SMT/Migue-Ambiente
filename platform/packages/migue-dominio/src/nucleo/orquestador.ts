@@ -10,6 +10,7 @@
  *
  *   1. Exclusiones      un olor a gas se deriva antes de preguntar nada más
  *   2. Voto             si tocó el pulgar, se registra y se contesta eso
+ *   2c. Su pedido       «ya pasaron», o la respuesta a «¿se hizo el servicio?»
  *   3. Flujo activo     si hay una conversación a medias, se continúa
  *   4. Router           se clasifica y se decide
  *   5. Conocimiento     o se responde, o se admite que no se sabe
@@ -28,12 +29,19 @@ import {
 import { flujoRetiroNoHabitual } from "../flujos/retiroNoHabitual.ts";
 import { flujoReclamoRecoleccion } from "../flujos/reclamoRecoleccion.ts";
 import { flujoReclamoBasural } from "../flujos/reclamoBasural.ts";
+import { flujoReclamoArrojo } from "../flujos/reclamoArrojo.ts";
+import { flujoPedidoActivo, type ResumenPedido } from "../flujos/pedidoActivo.ts";
+import { mensajeDeAsesor } from "../flujos/asesor.ts";
+import { direccionParaUbicar } from "../flujos/ubicacionEnFlujo.ts";
+import { diceQueSeCumplio, respuestaSiNo } from "../reglas/cumplimiento.ts";
+import { enLocal } from "../reglas/sla.ts";
 import {
   flujoProgramaEduca,
   flujoProgramaSepara,
   flujoProgramaTransforma,
 } from "../flujos/programas.ts";
 import {
+  cumplimientoDe,
   OPCIONES_MENU,
   opcionesDeVoto,
   opcionesDeVotoTramite,
@@ -71,10 +79,24 @@ const FLUJOS: Readonly<Record<NombreFlujo, DefinicionFlujo>> = {
   retiro_no_habitual: flujoRetiroNoHabitual,
   reclamo_recoleccion: flujoReclamoRecoleccion,
   reclamo_basural: flujoReclamoBasural,
+  reclamo_arrojo: flujoReclamoArrojo,
   programa_educa: flujoProgramaEduca,
   programa_transforma: flujoProgramaTransforma,
   programa_separa: flujoProgramaSepara,
+  pedido_activo: flujoPedidoActivo,
 };
+
+/**
+ * Los trámites que piden un lugar y terminan en un ticket. En ellos vale la pena
+ * ubicar la dirección en el mapa: el punto dice la zona (y con ella el día de
+ * carga del retiro) y pone el pedido en el mapa del panel.
+ */
+const FLUJOS_CON_LUGAR: ReadonlySet<NombreFlujo> = new Set([
+  "retiro_no_habitual",
+  "reclamo_recoleccion",
+  "reclamo_basural",
+  "reclamo_arrojo",
+]);
 
 // ---------------------------------------------------------------------------
 // Puertos
@@ -103,6 +125,12 @@ export interface Persistencia {
   actualizarFlujo(conversacionId: string, flujo: string | null, paso: string | null): Promise<void>;
   cerrarConversacion(conversacionId: string, estado: "cerrada" | "derivada" | "abandonada"): Promise<void>;
   aplicarEfectos(efectos: readonly Efecto[], procedencia: Procedencia): Promise<ResultadoEfecto[]>;
+  /**
+   * El pedido en curso más reciente de este vecino, o null. Lo usan el saludo
+   * (menú de pedido activo) y el «ya pasaron» (paso 2c). Si falla, el
+   * orquestador sigue como si no hubiera pedido: es contexto, no una condición.
+   */
+  pedidoAbierto(canal: Canal, canalUsuarioId: string): Promise<ResumenPedido | null>;
   registrarSinRespuesta(opciones: {
     pregunta: string;
     motivo: MotivoSinRespuesta;
@@ -153,8 +181,17 @@ export interface Puertos {
       readonly flujo: FlujoConVision;
       /** La referencia es opaca y por canal: el bot elige de dónde descargar. */
       readonly canal: Canal;
+      /** El paso que espera la foto: el reclamo por arrojo juzga distinto según el paso. */
+      readonly paso?: string;
     },
   ) => Promise<VeredictoFoto | null>;
+  /**
+   * Ubica una dirección escrita en el mapa. Lo implementa el bot
+   * (`geocodificador.ts`, contra OpenStreetMap). null es «no se encontró» o
+   * «no se pudo», y el flujo sigue sin punto: confirma como antes de la 045.
+   * Opcional: las pruebas y la demo no salen a internet.
+   */
+  readonly ubicarDireccion?: (direccion: string) => Promise<{ lat: number; lon: number } | null>;
   readonly persistencia: Persistencia;
   /** Inyectado y no `new Date()`: es lo que hace testeables los plazos. */
   readonly ahora: () => Date;
@@ -170,6 +207,7 @@ const PASOS_CON_VISION: ReadonlyMap<FlujoConVision, ReadonlySet<string>> = new M
   ["retiro_no_habitual", new Set(["foto"])],
   ["reclamo_recoleccion", new Set(["diagnostico", "ubicacion"])],
   ["reclamo_basural", new Set(["ubicacion", "foto"])],
+  ["reclamo_arrojo", new Set(["foto_vehiculo", "foto_persona"])],
 ]);
 
 function tieneVision(flujo: NombreFlujo): flujo is FlujoConVision {
@@ -358,6 +396,101 @@ export async function procesarMensaje(
   }
 
   // -------------------------------------------------------------------------
+  // Un menú a medias no retiene a nadie
+  // -------------------------------------------------------------------------
+  // El menú de pedido activo es un flujo (`soloOpciones`) sólo para que un «2»
+  // escrito se entienda contra SUS opciones. Si el vecino escribe otra cosa —
+  // una pregunta, «ya pasaron»—, se suelta acá y el mensaje sigue su curso
+  // normal, en vez de recibir «elegí una opción».
+  let estadoVigente = estadoPrevio;
+  if (estadoVigente !== null && FLUJOS[estadoVigente.flujo]?.soloOpciones === true) {
+    const ofrecidas = estadoVigente.opcionesOfrecidas ?? [];
+    const elige =
+      (entrante.seleccion != null && ofrecidas.some((o) => o.id === entrante.seleccion)) ||
+      resolverOpcion(entrante.texto, ofrecidas) !== null;
+    if (!elige) {
+      await puertos.almacen.borrar(clave);
+      await puertos.persistencia.actualizarFlujo(conversacion.id, null, null);
+      estadoVigente = null;
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  // 2c · ¿Está contestando por su pedido?
+  // -------------------------------------------------------------------------
+  // Dos caminos, los dos del bot de WhatsApp del área:
+  //
+  //   · Tocó «Sí» o «No» en la pregunta que se manda al vencer el plazo
+  //     (`seguimientoPlazo.ts`). El botón trae el id del ticket. Como el voto,
+  //     vale aunque haya un trámite a medias y no lo toca.
+  //   · Escribió «ya pasaron», «listo», o «sí»/«no» a esa pregunta. Sólo sin
+  //     trámite a medias —ahí un «sí» contesta otra cosa— y sólo si tiene un
+  //     pedido en curso. La base se consulta únicamente cuando el texto lo
+  //     justifica: un «sí» suelto no cuesta un viaje si no hay pedido.
+  //
+  // Un «listo» recién hecho el pedido es un «listo, gracias», no un aviso de
+  // que pasó el camión: cuenta sólo si el servicio ya pudo haber pasado (ver
+  // `puedeHaberPasado`). Si no cuenta, el mensaje sigue su curso normal.
+  const tocado = cumplimientoDe(entrante);
+  let sobrePedido: { pedido: ResumenPedido | null; ticketId: string; cumplido: boolean } | null = null;
+  if (tocado !== null && tocado.ticketId !== null) {
+    sobrePedido = { pedido: null, ticketId: tocado.ticketId, cumplido: tocado.cumplido };
+  } else if (estadoVigente === null && entrante.seleccion == null && texto !== "") {
+    const siNo = respuestaSiNo(texto);
+    const avisa = diceQueSeCumplio(texto);
+    if (siNo !== null || avisa) {
+      const pedido = await puertos.persistencia
+        .pedidoAbierto(entrante.canal, entrante.canalUsuarioId)
+        .catch(() => null);
+      if (pedido !== null && pedido.esperaRespuesta && siNo !== null) {
+        sobrePedido = { pedido, ticketId: pedido.id, cumplido: siNo === "si" };
+      } else if (pedido !== null && avisa && puedeHaberPasado(pedido, puertos.ahora())) {
+        sobrePedido = { pedido, ticketId: pedido.id, cumplido: true };
+      }
+    }
+  }
+
+  if (sobrePedido !== null) {
+    const { pedido, ticketId, cumplido } = sobrePedido;
+    const declarados: Efecto[] = [{ tipo: "registrar_cumplimiento", ticketId, cumplido }];
+    if (!cumplido) {
+      // El incumplimiento llega al área como un pedido de asesor: es la lista
+      // que alguien ya mira todos los días. Lleva el pedido para que quien lo
+      // atienda empiece por ahí.
+      declarados.push({
+        tipo: "crear_alerta_asesor",
+        datos: {
+          telefono: entrante.telefono ?? null,
+          motivo: recortar(
+            pedido !== null
+              ? `🚨 Incumplimiento: el vecino dice que no se hizo su pedido (${pedido.tipo} en ${pedido.direccion}).`
+              : `🚨 Incumplimiento: el vecino dice que no se hizo su pedido (ticket ${ticketId}).`,
+            500,
+          ),
+        },
+      });
+    }
+    const efectos = await puertos.persistencia.aplicarEfectos(declarados, procedencia);
+    const claveTexto = cumplido ? "seguimiento_cumplido" : "seguimiento_incumplido";
+    const respaldo = cumplido ? GRACIAS_POR_AVISAR : LAMENTAMOS_INCUMPLIMIENTO;
+
+    return await responderCon(
+      [decir(tieneTexto(catalogo, claveTexto) ? leerTexto(catalogo, claveTexto) : respaldo, "nada")],
+      {
+        conversacionId: conversacion.id,
+        origenRespuesta: "flujo",
+        // El botón se quita en cuanto se tomó la respuesta, como el del voto.
+        quitarBotones: tocado !== null,
+        // Un trámite a medias sigue donde estaba.
+        flujoActivo: estadoVigente?.flujo ?? null,
+        efectos,
+      },
+      { intencion: cumplido ? "pedido_cumplido" : "pedido_incumplido", origenRespuesta: "flujo" },
+      puertos,
+    );
+  }
+
+  // -------------------------------------------------------------------------
   // 2b · ¿Este texto explica un pulgar abajo reciente?
   // -------------------------------------------------------------------------
   // Se pregunta en CADA mensaje con texto y la base decide, en vez de que el bot
@@ -382,15 +515,15 @@ export async function procesarMensaje(
   //   vecino a una tabla que no es la del pedido, y de ahí a la LISTA de
   //   conversaciones. Y consumía el cupo de comentario, así que la explicación
   //   real, si llegaba después, ya no entraba.
-  if (texto !== "" && entrante.seleccion == null && estadoPrevio === null) {
+  if (texto !== "" && entrante.seleccion == null && estadoVigente === null) {
     await puertos.persistencia.comentarVoto(conversacion.id, texto);
   }
 
   // -------------------------------------------------------------------------
   // 3 · Flujo activo
   // -------------------------------------------------------------------------
-  if (estadoPrevio !== null) {
-    const definicion = FLUJOS[estadoPrevio.flujo];
+  if (estadoVigente !== null) {
+    const definicion = FLUJOS[estadoVigente.flujo];
 
     // Un flujo guardado que ya no existe en el código —por un renombre entre
     // deploys— no puede dejar al vecino atascado.
@@ -407,13 +540,14 @@ export async function procesarMensaje(
       if (
         !saliendo &&
         entrante.media?.tipo === "imagen" &&
-        tieneVision(estadoPrevio.flujo) &&
-        PASOS_CON_VISION.get(estadoPrevio.flujo)?.has(estadoPrevio.paso) === true
+        tieneVision(estadoVigente.flujo) &&
+        PASOS_CON_VISION.get(estadoVigente.flujo)?.has(estadoVigente.paso) === true
       ) {
         const veredicto = await puertos
           .analizarFoto(entrante.media.referencia, {
-            flujo: estadoPrevio.flujo,
+            flujo: estadoVigente.flujo,
             canal: entrante.canal,
+            paso: estadoVigente.paso,
           })
           .catch(() => null);
         if (veredicto !== null) {
@@ -421,10 +555,16 @@ export async function procesarMensaje(
         }
       }
 
+      // La dirección escrita se ubica en el mapa ANTES del reductor, por lo
+      // mismo que la foto: el reductor es puro, y el punto le llega como dato.
+      if (!saliendo) {
+        paraElFlujo = await conPuntoDeLaDireccion(paraElFlujo, estadoVigente.flujo, estadoVigente.datos, catalogo, puertos);
+      }
+
       const ctxFlujo = { catalogo, ahora: puertos.ahora() };
       const pasoDado = saliendo
         ? cancelar()
-        : avanzarFlujo(definicion, estadoPrevio, paraElFlujo, ctxFlujo);
+        : avanzarFlujo(definicion, estadoVigente, paraElFlujo, ctxFlujo);
 
       // El flujo pidió seguir en otro —el reclamo cuya foto era un volcadero—:
       // se arranca el destino con lo que ya se sabía, en el mismo turno.
@@ -492,7 +632,7 @@ export async function procesarMensaje(
           flujoActivo: avance.estado?.flujo ?? null,
           efectos,
         },
-        { intencion: estadoPrevio.flujo, origenRespuesta: "flujo" },
+        { intencion: estadoVigente.flujo, origenRespuesta: "flujo" },
         puertos,
       );
     }
@@ -640,6 +780,35 @@ export async function procesarMensaje(
       // Consecuencia aceptada: si después del saludo el vecino escribe algo que
       // no encaja, ve el menú una segunda vez. Es preferible a mandarlo a otro
       // número por un error de clasificación.
+      //
+      // Con un pedido en curso, en vez del menú van las opciones de ese pedido
+      // (`pedidoActivo.ts`): es lo que hacía el bot de WhatsApp del área, y el
+      // vecino que vuelve casi siempre vuelve por su pedido. Si la consulta
+      // falla, el saludo de siempre: el pedido es contexto, no una condición.
+      {
+        const pedido = await puertos.persistencia
+          .pedidoAbierto(entrante.canal, entrante.canalUsuarioId)
+          .catch(() => null);
+        if (pedido !== null) {
+          const inicio = iniciarFlujo(flujoPedidoActivo, { catalogo, ahora: puertos.ahora() }, { pedido });
+          if (inicio.estado !== null) {
+            await puertos.almacen.guardar(clave, inicio.estado);
+            await puertos.persistencia.actualizarFlujo(conversacion.id, inicio.estado.flujo, inicio.estado.paso);
+          }
+          const [bienvenida] = presentacion(catalogo);
+          return await responderCon(
+            [...(bienvenida ? [bienvenida] : []), ...inicio.salientes],
+            {
+              conversacionId: conversacion.id,
+              origenRespuesta: "flujo",
+              flujoActivo: inicio.estado?.flujo ?? null,
+              efectos: [],
+            },
+            { ...trazaRouter, origenRespuesta: "flujo" },
+            puertos,
+          );
+        }
+      }
       return await responderCon(
         presentacion(catalogo),
         { conversacionId: conversacion.id, origenRespuesta: "flujo", flujoActivo: null, efectos: [] },
@@ -738,8 +907,10 @@ export async function procesarMensaje(
         procedencia,
       );
 
+      // Dentro del horario, «un asesor te va a contactar»; fuera, la verdad: el
+      // pedido quedó registrado y lo atienden al volver. Ver `asesor.ts`.
       return await responderCon(
-        [decir(leerTexto(catalogo, "asesor_confirmacion"), "nada")],
+        [mensajeDeAsesor(catalogo, puertos.ahora())],
         { conversacionId: conversacion.id, origenRespuesta: "flujo", flujoActivo: null, efectos },
         { ...trazaRouter, origenRespuesta: "flujo" },
         puertos,
@@ -752,11 +923,15 @@ export async function procesarMensaje(
       // del menú no trae nada que leer. Con él, el flujo que sabe hacerlo no
       // vuelve a preguntar lo que ya está dicho —«vivo en 9 de Julio y Matheu y
       // tiran basura en la esquina» ya dice dónde—.
+      // Si el pedido ya dice la dirección, se ubica en el mapa antes de
+      // arrancar, igual que en los pasos del flujo.
       const inicio = iniciarFlujo(
         definicion,
         { catalogo, ahora: puertos.ahora() },
         {},
-        delMenu === null ? entrante : null,
+        delMenu === null
+          ? await conPuntoDeLaDireccion(entrante, decision.flujo, null, catalogo, puertos)
+          : null,
       );
 
       // Un flujo puede resolverse en su apertura sin necesitar más mensajes.
@@ -856,6 +1031,56 @@ export async function procesarMensaje(
       );
     }
   }
+}
+
+/** Respaldo de `seguimiento_cumplido`, el agradecimiento del bot del área. */
+const GRACIAS_POR_AVISAR =
+  "¡Muchas gracias por avisarnos! 🙏💚 Nos alegra que el servicio se haya realizado. Cualquier otra cosa que necesites, escribime.";
+
+/** Respaldo de `seguimiento_incumplido`. */
+const LAMENTAMOS_INCUMPLIMIENTO =
+  "Lamentamos que todavía no se haya hecho 🙏 Ya le avisé al equipo de Ambiente: una persona va a tomar tu caso y te responde por este chat.";
+
+/**
+ * Cuánto tiene que pasar desde el pedido para que un «listo» se lea como «ya
+ * pasaron». Una hora: el «listo, gracias» que sigue a la confirmación llega en
+ * segundos, y ningún servicio sale en menos.
+ */
+const MINUTOS_ANTES_DE_CUMPLIR = 60;
+
+/**
+ * ¿El servicio ya pudo haber pasado? No antes de una hora del pedido, y si es
+ * un retiro con día de carga, no antes de ese día: un «ya pasaron» el lunes por
+ * un retiro que entra el miércoles habla de otra cosa.
+ */
+function puedeHaberPasado(pedido: ResumenPedido, ahora: Date): boolean {
+  const creado = Date.parse(pedido.creadoEn);
+  if (Number.isFinite(creado) && ahora.getTime() - creado < MINUTOS_ANTES_DE_CUMPLIR * 60_000) return false;
+  return pedido.diaCarga === null || enLocal(ahora).iso >= pedido.diaCarga;
+}
+
+/**
+ * El mensaje con el punto de la dirección que escribió, si el trámite lo usa y
+ * el geocodificador la encontró. Nunca lanza ni demora el turno más de lo que
+ * tarde el geocodificador, que tiene su propio tiempo máximo.
+ *
+ * Se apaga desde el panel con `geocodificar_direcciones`: es lo que sale a
+ * internet con la dirección del vecino (sólo la dirección, sin nombre ni
+ * teléfono).
+ */
+async function conPuntoDeLaDireccion(
+  entrante: MensajeEntrante,
+  flujo: NombreFlujo,
+  datos: Readonly<Record<string, unknown>> | null,
+  catalogo: Catalogo,
+  puertos: Puertos,
+): Promise<MensajeEntrante> {
+  if (!puertos.ubicarDireccion || !FLUJOS_CON_LUGAR.has(flujo)) return entrante;
+  if (leerConfig(catalogo, "geocodificar_direcciones", true) !== true) return entrante;
+  const consulta = direccionParaUbicar(datos, entrante);
+  if (consulta === null) return entrante;
+  const punto = await puertos.ubicarDireccion(consulta).catch(() => null);
+  return punto === null ? entrante : { ...entrante, geo: { consulta, lat: punto.lat, lon: punto.lon } };
 }
 
 /** Si la síntesis se apoyó en una FAQ, eso es más confiable que un PDF. */

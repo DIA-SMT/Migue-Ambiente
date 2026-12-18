@@ -86,7 +86,9 @@ export function crearAnalizadorDeFotos(opciones: {
 
       const veredicto = await evaluar(
         { datos: media.datos, mime: media.mime },
-        { flujo: contexto.flujo },
+        // El paso viaja porque el reclamo por arrojo juzga distinto la foto de
+        // un vehículo (la patente) que la de una persona.
+        contexto.paso === undefined ? { flujo: contexto.flujo } : { flujo: contexto.flujo, paso: contexto.paso },
         catalogo,
       );
 

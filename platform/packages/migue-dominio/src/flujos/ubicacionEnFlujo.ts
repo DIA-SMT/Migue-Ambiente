@@ -8,7 +8,8 @@
  * repregunta que corresponde, y decide cuándo dejar de preguntar y pasarle el
  * caso a una persona.
  */
-import { leerTexto, tieneTexto } from "../datos/catalogo.ts";
+import { configSla, leerTexto, reglasDeCarga, tieneTexto, type ZonaRecoleccion } from "../datos/catalogo.ts";
+import { diaDeCarga, vencimientoDesdeCarga, zonaDelPunto } from "../reglas/zonas.ts";
 import { decir, textoEfectivo, type MensajeEntrante, type MensajeSaliente } from "../mensajeria.ts";
 import {
   leerUbicacion,
@@ -54,7 +55,7 @@ export function resolverUbicacion(
   const lectura = leerUbicacion({ texto, media: entrante.media ?? null }, memoria ?? {});
 
   if (lectura.ubicacion !== null) {
-    return { tipo: "ubicada", ubicacion: lectura.ubicacion, memoria: lectura.memoria };
+    return { tipo: "ubicada", ubicacion: conPunto(lectura.ubicacion, entrante), memoria: lectura.memoria };
   }
   if ((lectura.memoria.ayudas ?? 0) >= AYUDAS_ANTES_DE_UNA_PERSONA) {
     return { tipo: "sin_salida", memoria: lectura.memoria };
@@ -119,4 +120,72 @@ export function notaDeUbicacion(ubicacion: Pick<Ubicacion, "aproximada"> | null)
     return "Sin ubicación: el vecino no pudo indicarla. Hay una alerta para contactarlo.";
   }
   return ubicacion.aproximada ? "Ubicación aproximada: confirmar con el vecino antes de salir." : null;
+}
+
+// ---------------------------------------------------------------------------
+// El punto en el mapa y la zona
+// ---------------------------------------------------------------------------
+
+/**
+ * La dirección que conviene ubicar en el mapa con este turno, o null.
+ *
+ * La llama el orquestador ANTES del reductor, que es puro y no puede salir a
+ * internet: así el punto llega pegado al mensaje (`entrante.geo`), como el
+ * veredicto de la foto. Repite la lectura que va a hacer el paso —la misma
+ * función, con la misma memoria— para buscar exactamente el texto que el
+ * flujo va a guardar como dirección.
+ *
+ * Sólo calle y altura. Una esquina el geocodificador no la resuelve, y una
+ * referencia («frente a la escuela») ubicaría cualquier cosa; un pin ya trae
+ * su punto.
+ */
+export function direccionParaUbicar(
+  datos: Readonly<Record<string, unknown>> | null,
+  entrante: MensajeEntrante,
+): string | null {
+  if (entrante.seleccion != null) return null;
+  const texto = (entrante.texto ?? "").trim();
+  if (texto === "") return null;
+  const memoria = (datos?.["memoriaUbicacion"] ?? {}) as MemoriaUbicacion;
+  const leida = leerUbicacion({ texto, media: null }, memoria).ubicacion;
+  return leida?.tipo === "direccion" ? leida.texto : null;
+}
+
+/**
+ * La ubicación con su punto: el que ya traía (un pin) o el que encontró el
+ * geocodificador para ESTA dirección. Si el geocodificador buscó otro texto, no
+ * se usa: mejor sin punto que con el de otro lugar.
+ */
+export function conPunto<U extends Pick<Ubicacion, "texto"> & { readonly punto?: Ubicacion["punto"] }>(
+  ubicacion: U,
+  entrante: MensajeEntrante | null,
+): U {
+  if (ubicacion.punto) return ubicacion;
+  const geo = entrante?.geo;
+  if (!geo || geo.consulta !== ubicacion.texto) return ubicacion;
+  return { ...ubicacion, punto: { lat: geo.lat, lon: geo.lon } };
+}
+
+/**
+ * La zona de recolección del lugar, o null si no se puede saber con
+ * confianza: sin punto, con un pin impreciso, o fuera de todas las zonas.
+ */
+export function zonaDelLugar(
+  ctx: ContextoFlujo,
+  lugar: Pick<Ubicacion, "aproximada"> & { readonly punto?: Ubicacion["punto"] } | null,
+): ZonaRecoleccion | null {
+  if (!lugar?.punto || lugar.aproximada) return null;
+  return zonaDelPunto(lugar.punto, ctx.catalogo.zonas);
+}
+
+/** El día de carga y el vencimiento de un retiro en esa zona. */
+export function cargaEnZona(
+  ctx: ContextoFlujo,
+  zona: ZonaRecoleccion,
+): { readonly dia: string; readonly vencimiento: Date } | null {
+  const sla = configSla(ctx.catalogo);
+  const reglas = reglasDeCarga(ctx.catalogo);
+  const dia = diaDeCarga(ctx.ahora, zona.dias, sla.feriados, reglas);
+  if (dia === null) return null;
+  return { dia, vencimiento: vencimientoDesdeCarga(dia, reglas, sla) };
 }

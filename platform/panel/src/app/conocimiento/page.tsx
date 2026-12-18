@@ -33,7 +33,9 @@ const GRUPOS: { rotulo: string; explicacion: string; claves: string[] }[] = [
       "retiro_pedir_foto",
       "retiro_foto_faltante",
       "retiro_pedir_direccion",
+      "retiro_otro_aviso",
       "retiro_confirmacion",
+      "retiro_confirmacion_zona",
     ],
   },
   {
@@ -52,6 +54,40 @@ const GRUPOS: { rotulo: string; explicacion: string; claves: string[] }[] = [
       "Un lugar donde otros tiran basura o escombros. La foto se pide una vez y no es obligatoria: " +
       "vaciar ese texto saltea el paso.",
     claves: ["basural_pedir_ubicacion", "basural_pedir_foto", "basural_confirmacion"],
+  },
+  {
+    rotulo: "Alguien tira basura",
+    explicacion:
+      "Un vecino o un vehículo tirando basura en la calle. Si es un vehículo, la foto se pide " +
+      "para leer la patente; si no hay foto, el reclamo se registra igual.",
+    claves: [
+      "arrojo_pedir_tipo",
+      "arrojo_pedir_foto_vehiculo",
+      "arrojo_pedir_foto_persona",
+      "arrojo_pedir_ubicacion",
+      "arrojo_pedir_cuando",
+      "arrojo_confirmacion",
+    ],
+  },
+  {
+    rotulo: "Pedido en curso y vencimiento del plazo",
+    explicacion:
+      "Quien tiene un pedido abierto y vuelve a saludar ve estas opciones. Cuando vence el " +
+      "plazo, Migue pregunta si el servicio se hizo: vaciar esa pregunta apaga el seguimiento.",
+    claves: [
+      "pedido_activo_menu",
+      "pedido_activo_detalle",
+      "seguimiento_plazo_pregunta",
+      "seguimiento_cumplido",
+      "seguimiento_incumplido",
+    ],
+  },
+  {
+    rotulo: "Hablar con una persona",
+    explicacion:
+      "Cuando el vecino pide un asesor. Fuera del horario de atención se le avisa que quedó " +
+      "registrado; vaciar ese texto hace que se confirme igual a cualquier hora.",
+    claves: ["asesor_confirmacion", "asesor_fuera_de_horario"],
   },
   {
     rotulo: "Cuando no hay calle ni altura",
@@ -198,6 +234,12 @@ export default async function PaginaConocimiento() {
             direccion: "Lamadrid 550",
             detalle: "escombros y ramas tirados en un baldío",
             como: "tocá el clip 📎, elegí «Ubicación» y mandá tu ubicación actual, o pegá acá el enlace de Google Maps.",
+            zona: "Zona Norte",
+            dia_carga: "jueves 18 de diciembre",
+            hora_sacar: "14:30",
+            orden: "📅 Entra en la orden del jueves 18 de diciembre (Zona Norte)\n",
+            tipo: "Pedido No Habitual",
+            horario: "lunes a viernes de 8 a 13 h",
           }}
         />
       </main>

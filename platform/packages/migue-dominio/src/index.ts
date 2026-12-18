@@ -18,7 +18,15 @@ export * from "./ia/index.ts";
 export * from "./conocimiento/index.ts";
 export * from "./nucleo/index.ts";
 
-export { OPCIONES_VALORACION, opcionesDeVoto, votoDe, type Voto } from "./flujos/opciones.ts";
+export {
+  OPCIONES_VALORACION,
+  opcionesDeVoto,
+  votoDe,
+  OPCIONES_CUMPLIMIENTO,
+  opcionesDeCumplimiento,
+  cumplimientoDe,
+  type Voto,
+} from "./flujos/opciones.ts";
 
 export {
   MARCADORES_POR_TEXTO,
@@ -31,3 +39,9 @@ export {
   prepararEncuestaDeCierre,
   encuestaDeCierreEncendida,
 } from "./encuestaCierre.ts";
+
+export {
+  prepararSeguimiento,
+  seguimientoEncendido,
+  textoDeSeguimiento,
+} from "./seguimientoPlazo.ts";

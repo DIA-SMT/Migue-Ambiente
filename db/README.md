@@ -74,6 +74,7 @@ PR.
 | `042_el_chat_web.sql` | Textos para que WhatsApp y Telegram inviten al chat web |
 | `043_basurales_y_ubicacion_de_maps.sql` | Basurales y volcaderos, y la ubicación de Google Maps |
 | `044_el_registro_no_se_reescribe.sql` | El panel ya no reescribe mensajes ni conversaciones; de los pedidos sólo cambia estado y notas (auditoría de diciembre de 2026) |
+| `045_reglas_del_bot_del_area_y_zonas.sql` | Las reglas del bot de WhatsApp del área: la forma de cada zona, la zona y el seguimiento del pedido, la hora de corte de la orden, el horario de los asesores, «otro tipo de residuo», los electrónicos como voluminosos y «alguien tira basura» como reclamo |
 
 ## Decisiones que conviene conocer
 
@@ -132,6 +133,18 @@ vecinos (`conversaciones`, `mensajes`, `sin_respuesta`, `tickets`,
 pero no `delete`: son el respaldo documental de un reclamo municipal. Una
 supresión se hace con `service_role` y queda registrada.
 
+**Lo que contestó el vecino no lo edita el panel.** La 045 suma a `tickets` la
+zona, el punto, el día de la orden y el seguimiento del plazo (`followup_sent_at`,
+`fulfillment`, `fulfillment_at`). El panel las lee, pero el permiso por columna
+de la 044 sigue dejándole cambiar sólo estado, fecha de resolución y notas: lo
+que dijo el vecino es evidencia, como el veredicto de la foto. Lo prueba la
+sección S de las pruebas funcionales.
+
+**Las zonas tienen forma, y la forma es un dato.** `zonas_recoleccion.poligono`
+guarda cada zona en GeoJSON. La 045 sembró Norte y Sur desde el mapa del área,
+sólo si la zona no tenía forma. Una zona sin forma sigue existiendo, pero el bot
+no puede ubicar a nadie en ella y el mapa del panel lo avisa.
+
 **Idempotencia.** Postgres no tiene `CREATE TRIGGER IF NOT EXISTS`, así que cada
 trigger va precedido de su `drop trigger if exists`. Lo mismo con las
 constraints de `005`. Verificado en tres pasadas consecutivas.
@@ -148,8 +161,10 @@ constraints de `005`. Verificado en tres pasadas consecutivas.
   iba antes, y tapaba justo el hueco que encontró la 000
 - `010_pruebas_funcionales.sql` — verifica semillas sin duplicar, FTS sin
   acentos, stemming, ranking por `setweight`, tolerancia a errores de tipeo,
-  toma atómica de la cola con dos workers, recuperación de trabajos colgados y
-  el trigger contador de mensajes
+  toma atómica de la cola con dos workers, recuperación de trabajos colgados,
+  el trigger contador de mensajes y, por sección, lo que trajo cada migración
+  que toca permisos o reglas (la S es la de la 045: zonas con forma, «otro
+  residuo», la regla de infracciones y que el panel no reescriba el seguimiento)
 
 `validar.sh` aplica las migraciones tres veces seguidas, para probar que son
 idempotentes, y después corre las pruebas funcionales. Por último hace una
@@ -176,3 +191,4 @@ Cargados con un valor por defecto y marcados en la columna `descripcion`:
 | Foto obligatoria | `true` | Los borradores preguntan si hay excepciones |
 | Puntos Verdes | 3 de la spec | Falta el listado oficial con horarios y materiales por punto |
 | Residuos fuera de alcance | Lista conservadora | Falta la lista oficial |
+| Días de carga de cada zona | Norte lunes, miércoles y viernes; Sur martes, jueves y sábado | El mapa de zonas del área dice Norte «Mar, Mie y Sáb» y Sur «Lun, Mie y Vie». Puede ser la frecuencia de la recolección domiciliaria y no la de la orden de no habituales. El bot usa los de Reglas hasta que el área lo confirme |

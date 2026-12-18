@@ -171,6 +171,8 @@ paso 3 si renombraste algo.
 | Un archivo nuevo, borrado o renombrado en `migue-dominio/src/` | [dominio: módulos](platform/packages/migue-dominio/README.md#módulos) |
 | Fotos o visión (`bots/migue-ambiente/src/vision.ts`, `worker/`) | [arquitectura: las fotos](docs/arquitectura.md#las-fotos) |
 | La encuesta de cierre (`bots/migue-ambiente/src/encuestaFinal.ts`) | [arquitectura: la encuesta de cierre](docs/arquitectura.md#la-encuesta-de-cierre) |
+| El pedido en curso o el seguimiento del plazo (`flujos/pedidoActivo.ts`, `seguimientoPlazo.ts` del dominio y del bot) | [arquitectura: el pedido en curso](docs/arquitectura.md#el-pedido-en-curso-y-el-seguimiento-del-plazo) |
+| Las zonas, el día de la orden o el geocodificador (`reglas/zonas.ts`, `bots/migue-ambiente/src/geocodificador.ts`) | [arquitectura: los trámites](docs/arquitectura.md#los-trámites), [arquitectura: los procesos](docs/arquitectura.md#los-procesos) y [dominio: el plazo de un retiro](platform/packages/migue-dominio/README.md#el-plazo-de-un-retiro-corre-desde-la-orden-de-su-zona) |
 | La ingesta de documentos (`worker/`, la pantalla Documentos) | [arquitectura: documentos](docs/arquitectura.md#documentos-del-panel-al-buscador) |
 | Un canal (`bots/migue-ambiente/src/canal/`) | [arquitectura: los procesos](docs/arquitectura.md#los-procesos) y, si es el chat web, [arquitectura: el chat web](docs/arquitectura.md#el-chat-web) |
 | La página del chat (`platform/chat/`) | [arquitectura: el chat web](docs/arquitectura.md#el-chat-web), [infra: publicar el chat web](infra/README.md#publicar-el-chat-web) |

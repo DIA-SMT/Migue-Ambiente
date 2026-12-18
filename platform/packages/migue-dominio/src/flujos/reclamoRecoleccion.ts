@@ -20,7 +20,7 @@
  * interrogar sin poder usar la respuesta.
  */
 import { palabraANumero } from "../reglas/cantidad.ts";
-import type { MemoriaUbicacion } from "../reglas/ubicacion.ts";
+import type { MemoriaUbicacion, Ubicacion } from "../reglas/ubicacion.ts";
 import { calcularVencimiento, describirPlazo, formatearFechaLocal } from "../reglas/sla.ts";
 import { configSla, leerConfig, leerTexto, tieneTexto } from "../datos/catalogo.ts";
 import { enumerar, interpolar, normalizar, sinPuntoFinal } from "../texto.ts";
@@ -31,6 +31,7 @@ import {
   mensajeSinSalida,
   notaDeUbicacion,
   resolverUbicacion,
+  zonaDelLugar,
 } from "./ubicacionEnFlujo.ts";
 import type {
   ContextoFlujo,
@@ -47,12 +48,21 @@ import type {
   MensajeSaliente,
 } from "../mensajeria.ts";
 
+/** El lugar del reclamo, con su punto si se sabe. */
+type Lugar = Pick<Ubicacion, "texto" | "legible" | "aproximada" | "punto">;
+
 interface DatosReclamo extends DatosFlujo {
   /** Lo que va al campo dirección del ticket. */
   readonly direccion?: string;
   /** Cómo nombrarla en la confirmación: «la ubicación que me mandaste». */
   readonly direccionLegible?: string;
   readonly direccionAproximada?: boolean;
+  /**
+   * Dónde cae en el mapa, si se sabe: el pin, o lo que el geocodificador
+   * encontró para la dirección. Da la zona del ticket y su lugar en el mapa
+   * del panel (045).
+   */
+  readonly direccionPunto?: Lugar["punto"];
   /** La mitad de una dirección, o que ya se le explicó cómo mandar el pin. */
   readonly memoriaUbicacion?: MemoriaUbicacion;
   readonly diasSinServicio?: number | null;
@@ -216,12 +226,13 @@ function procesarReclamo(ctx: ContextoFlujo, datos: DatosFlujo, entrante: Mensaj
     ? null
     : resolverUbicacion(ctx, previo.memoriaUbicacion, entrante, { fotoRecibida: foto !== null });
   const ubicada = paso?.tipo === "ubicada" ? paso.ubicacion : null;
-  const lugar =
+  const lugar: Lugar | null =
     yaUbicada
       ? {
           texto: previo.direccion!,
           legible: previo.direccionLegible ?? previo.direccion!,
           aproximada: previo.direccionAproximada ?? false,
+          punto: previo.direccionPunto ?? null,
         }
       : ubicada;
 
@@ -234,7 +245,12 @@ function procesarReclamo(ctx: ContextoFlujo, datos: DatosFlujo, entrante: Mensaj
     fotoDetalle,
     ...(paso !== null ? { memoriaUbicacion: paso.memoria } : {}),
     ...(lugar !== null
-      ? { direccion: lugar.texto, direccionLegible: lugar.legible, direccionAproximada: lugar.aproximada }
+      ? {
+          direccion: lugar.texto,
+          direccionLegible: lugar.legible,
+          direccionAproximada: lugar.aproximada,
+          direccionPunto: lugar.punto ?? null,
+        }
       : {}),
   };
 
@@ -274,7 +290,7 @@ function procesarReclamo(ctx: ContextoFlujo, datos: DatosFlujo, entrante: Mensaj
 function cerrarReclamo(
   ctx: ContextoFlujo,
   d: DatosReclamo,
-  lugar: { readonly texto: string; readonly legible: string; readonly aproximada: boolean } | null,
+  lugar: Lugar | null,
   entrante: MensajeEntrante,
 ): Transicion {
   const sla = configSla(ctx.catalogo);
@@ -306,6 +322,8 @@ function cerrarReclamo(
         fotoCategoria: d.fotoCategoria ?? null,
         fotoDetalle: d.fotoDetalle ?? null,
         notas: notas.length > 0 ? notas.join(" ") : null,
+        zona: zonaDelLugar(ctx, lugar)?.nombre ?? null,
+        punto: lugar?.punto ?? null,
       },
     },
   ];
@@ -400,6 +418,7 @@ export const flujoReclamoRecoleccion: DefinicionFlujo = {
                       texto: d.direccion,
                       legible: d.direccionLegible ?? d.direccion,
                       aproximada: d.direccionAproximada ?? false,
+                      punto: d.direccionPunto ?? null,
                     },
                   }
                 : {}),

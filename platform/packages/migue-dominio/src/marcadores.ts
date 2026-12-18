@@ -59,6 +59,20 @@ export const MARCADORES_POR_TEXTO: Readonly<Record<string, readonly string[]>> =
   // `reglas/ubicacion.ts`, para quien no tiene calle ni altura. `{como}` son
   // las instrucciones para mandar la ubicación, que cambian con el canal.
   ubicacion_sin_direccion: ["{como}"],
+  // `retiroNoHabitual.ts`, la confirmación cuando se sabe la zona (045). Los
+  // cuatro de siempre más la zona, el día de la orden y la hora de sacarlos,
+  // que salen de `zonas_recoleccion`.
+  retiro_confirmacion_zona: [...MARCADORES_DE_CONFIRMACION, "{zona}", "{dia_carga}", "{hora_sacar}"],
+  // `flujos/asesor.ts`. `{horario}` es el de asesores de `configuracion`.
+  asesor_fuera_de_horario: ["{horario}"],
+  // `flujos/pedidoActivo.ts`, con los datos del pedido en curso. `{orden}` es
+  // un renglón entero («📅 Entra en la orden del…») o nada, si no hay día.
+  pedido_activo_menu: ["{tipo}", "{direccion}", "{zona}", "{orden}", "{dia_carga}", "{vencimiento}"],
+  pedido_activo_detalle: ["{tipo}", "{direccion}", "{zona}", "{orden}", "{dia_carga}", "{vencimiento}"],
+  // `seguimientoPlazo.ts`, la pregunta cuando vence el plazo.
+  seguimiento_plazo_pregunta: ["{tipo}", "{direccion}", "{vencimiento}"],
+  // `reclamoArrojo.ts`, paso de confirmación.
+  arrojo_confirmacion: ["{direccion}"],
 };
 
 /**

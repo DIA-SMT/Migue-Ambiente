@@ -16,9 +16,9 @@ import { guardarLimite, simularVolumen, type Resultado } from "./acciones";
  * Se muestra el EFECTO en vez de exponer las constantes: lo que hace falta saber
  * es qué va a pasar con «3 bolsas», no que el factor de conversión sea 0,04.
  *
- * Y las tres categorías son FIJAS: un CHECK de la base las limita, y agregar una
- * cuarta necesita una migración más un cambio en el tipo del dominio y en las
- * opciones del flujo. Por eso no hay botón de «agregar»: fallaría con un 23514.
+ * Y las categorías son FIJAS: un CHECK de la base las limita, y agregar otra
+ * necesita una migración más un cambio en el tipo del dominio y en las opciones
+ * del flujo, como pasó con «otro» en la 045. Por eso no hay botón de «agregar»: fallaría con un 23514.
  */
 export function Limites({
   filas,
@@ -96,8 +96,8 @@ export function Limites({
       </p>
 
       <div className="aviso info">
-        Las tres categorías son fijas: agregar una cuarta necesita un cambio en la base y en el
-        código del bot, no se puede desde acá.
+        Las categorías son fijas: agregar otra necesita un cambio en la base y en el código del
+        bot, no se puede desde acá.
       </div>
 
       {filas.map((f) => {

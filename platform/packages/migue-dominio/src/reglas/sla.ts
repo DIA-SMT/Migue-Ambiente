@@ -63,14 +63,25 @@ export const CONFIG_SLA_POR_DEFECTO: ConfigSla = {
  */
 const OFFSET_HORAS = -3;
 
-/** Partes de la fecha en hora local de Tucumán. */
-function enLocal(fecha: Date): { dia: number; hora: number; iso: string } {
+/**
+ * Partes de la fecha en hora local de Tucumán. Exportada para `zonas.ts` y
+ * `horario.ts`: el día de carga y el horario de asesores tienen que mirar el
+ * mismo reloj que el plazo, y una segunda copia del offset es la que se olvida.
+ */
+export function enLocal(fecha: Date): { dia: number; hora: number; minuto: number; iso: string } {
   const local = new Date(fecha.getTime() + OFFSET_HORAS * 3_600_000);
   return {
     dia: local.getUTCDay(), // 0 domingo .. 6 sábado
     hora: local.getUTCHours(),
+    minuto: local.getUTCMinutes(),
     iso: local.toISOString().slice(0, 10),
   };
+}
+
+/** El instante UTC de una fecha local (YYYY-MM-DD) a una hora local dada. */
+export function instanteLocal(iso: string, hora: number, minuto = 0): Date {
+  const [a, m, d] = iso.split("-").map(Number) as [number, number, number];
+  return new Date(Date.UTC(a, m - 1, d, hora - OFFSET_HORAS, minuto));
 }
 
 /** ¿Es día hábil según la configuración? */

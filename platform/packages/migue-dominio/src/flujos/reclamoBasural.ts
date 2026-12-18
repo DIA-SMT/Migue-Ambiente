@@ -41,15 +41,20 @@ import type {
 } from "../mensajeria.ts";
 import {
   alertaSinUbicacion,
+  conPunto,
   INTENTOS_DE_UBICACION,
   mensajeSinSalida,
   notaDeUbicacion,
   resolverUbicacion,
+  zonaDelLugar,
 } from "./ubicacionEnFlujo.ts";
 import type { Arranque, ContextoFlujo, DatosFlujo, DefinicionFlujo, Efecto, Transicion } from "./tipos.ts";
 
-/** El lugar, como se guarda entre turnos. */
-type Lugar = Pick<Ubicacion, "texto" | "legible" | "aproximada">;
+/**
+ * El lugar, como se guarda entre turnos. El punto viaja con él para que el
+ * ticket quede en el mapa del panel y con su zona (045).
+ */
+type Lugar = Pick<Ubicacion, "texto" | "legible" | "aproximada" | "punto">;
 
 interface DatosBasural extends DatosFlujo {
   readonly ubicacion?: Lugar;
@@ -122,7 +127,7 @@ function conRelato(d: DatosBasural, entrante: MensajeEntrante): DatosBasural {
 function lugarNuevo(entrante: MensajeEntrante, actual: Lugar): Lugar | null {
   const leida = leerUbicacion({ texto: entrante.texto ?? "", media: entrante.media ?? null }).ubicacion;
   if (leida === null || leida.texto === actual.texto) return null;
-  return leida;
+  return conPunto(leida, entrante);
 }
 
 /** ¿El mensaje dice algo más que el lugar? */
@@ -181,6 +186,8 @@ function cerrarAviso(
         fotoCategoria: categoria,
         fotoDetalle: d.fotoDetalle ?? null,
         notas: notas.length > 0 ? notas.join(" ") : null,
+        zona: zonaDelLugar(ctx, lugar)?.nombre ?? null,
+        punto: lugar?.punto ?? null,
       },
     },
   ];
@@ -233,10 +240,11 @@ export const flujoReclamoBasural: DefinicionFlujo = {
 
     if (entrante !== null && entrante.seleccion == null) {
       d = conRelato(conFoto(d, entrante), entrante);
-      lugar ??= ubicacionDelPrimerMensaje({
+      const leido = ubicacionDelPrimerMensaje({
         texto: entrante.texto ?? "",
         media: entrante.media ?? null,
       });
+      lugar ??= leido === null ? null : conPunto(leido, entrante);
     }
 
     if (lugar === null) return { tipo: "en", paso: "ubicacion", datos: d };

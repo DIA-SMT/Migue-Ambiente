@@ -2,9 +2,9 @@
  * Los dibujos del panel: la marca de agua botánica y los iconos de la barra.
  *
  * SVG escrito a mano, sin librería de iconos. No es purismo: una librería de
- * iconos trae cientos de dibujos para usar siete, y ninguno de los siete diría
- * «retiro de residuos no habituales». Estos son pocos, están hechos para este
- * panel, y pesan lo que pesan siete trazos.
+ * iconos trae cientos de dibujos para usar unos pocos, y ninguno diría «retiro
+ * de residuos no habituales». Estos son pocos, están hechos para este panel, y
+ * pesan lo que pesan unos trazos.
  *
  * Los iconos comparten la misma gramática —trazo de 1,6, extremos redondeados,
  * sin relleno— para que se lean como un juego y no como una colección.
@@ -91,6 +91,16 @@ export function IconoTextos({ className }: { className?: string }) {
     <svg {...comun} className={className}>
       <path d="M8 5.5C6 6.4 4.7 8.2 4.7 10.3c0 1.7 1 2.9 2.4 2.9 1.3 0 2.2-.9 2.2-2.1 0-1.2-.8-2-1.9-2-.3 0-.5 0-.7.1.2-1.1 1-2.1 2.2-2.7z" />
       <path d="M15.6 5.5c-2 .9-3.3 2.7-3.3 4.8 0 1.7 1 2.9 2.4 2.9 1.3 0 2.2-.9 2.2-2.1 0-1.2-.8-2-1.9-2-.3 0-.5 0-.7.1.2-1.1 1-2.1 2.2-2.7z" />
+    </svg>
+  );
+}
+
+/** Mapa de zonas: un plano plegado con un punto. */
+export function IconoMapa({ className }: { className?: string }) {
+  return (
+    <svg {...comun} className={className}>
+      <path d="M2.5 5.5 7 3.5l6 2 4.5-2v11L13 16.5l-6-2-4.5 2z" />
+      <path d="M7 3.5v11M13 5.5v11" />
     </svg>
   );
 }

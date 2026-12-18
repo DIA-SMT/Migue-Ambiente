@@ -26,6 +26,7 @@ que manda el vecino y generar un ticket para el equipo.
 | Panel | **https://srv1915283.hstgr.cloud/** |
 | Base de datos, auth y archivos | Supabase hosteado (proyecto `zbudokglvsqgfvrxwesm`, São Paulo) |
 | Modelos de lenguaje | OpenRouter |
+| Dónde queda una dirección escrita, y los mosaicos del mapa del panel | OpenStreetMap (Nominatim), sin credencial. Sólo sale la calle y la altura |
 
 La base **no** está en la VPS: es Supabase, y se usan tres de sus servicios
 —PostgREST, Auth y Storage—, no sólo Postgres. Eso es lo que hace que no sea

@@ -13,16 +13,33 @@
  *
  * 2. La foto tiene techo de intentos. La spec dice «loop hasta recibir imagen»,
  *    pero un bucle sin salida deja atrapado a quien no puede sacar la foto.
+ *
+ * Y dos cosas que vienen del bot de WhatsApp que tenía el área (documento
+ * «Reglas de respuesta del bot de Ambiente», diciembre de 2026):
+ *
+ * 3. Una cuarta opción, «Otro tipo de residuo»: hasta 1 m³ y nada que necesite
+ *    equipamiento especial. Sin ella, quien tenía algo que no era escombro,
+ *    poda ni mueble quedaba repreguntado entre tres opciones que no eran la
+ *    suya. Sólo se ofrece si la fila `otro` está cargada en los límites.
+ *
+ * 4. Si se sabe dónde queda el lugar en el mapa, se dice la zona, el día en
+ *    que el pedido entra en la orden y el plazo contado desde ese día (ver
+ *    `reglas/zonas.ts`). Si no se sabe —una esquina, un pin impreciso, una
+ *    dirección que el mapa no encontró— se confirma como antes, con los días
+ *    de todas las zonas: mejor eso que adivinar la zona de alguien.
  */
 import { interpretarCantidad } from "../reglas/cantidad.ts";
 import { interpretarDireccion, formatearDireccion } from "../reglas/direccion.ts";
 import type { MemoriaUbicacion } from "../reglas/ubicacion.ts";
 import {
   alertaSinUbicacion,
+  cargaEnZona,
+  conPunto,
   INTENTOS_DE_UBICACION,
   mensajeSinSalida,
   notaDeUbicacion,
   resolverUbicacion,
+  zonaDelLugar,
 } from "./ubicacionEnFlujo.ts";
 import {
   detectarCategoria,
@@ -32,6 +49,8 @@ import {
   type Categoria,
 } from "../reglas/volumen.ts";
 import { calcularVencimiento, describirPlazo, formatearFechaLocal } from "../reglas/sla.ts";
+import { diaLegible, fechaYHoraLegible } from "../reglas/zonas.ts";
+import type { Ubicacion } from "../reglas/ubicacion.ts";
 import { configSla, describirPuntosVerdes, leerConfig, leerTexto, tieneTexto } from "../datos/catalogo.ts";
 import { interpolar, sinPuntoFinal } from "../texto.ts";
 import { decir, preguntar, textoEfectivo, tieneImagen } from "../mensajeria.ts";
@@ -63,34 +82,82 @@ function leer(datos: DatosFlujo): DatosRetiro {
 }
 
 /** Opciones de tipificación. Se repiten en dos lugares, así que van una vez. */
-const OPCIONES_CATEGORIA = [
+const OPCIONES_BASE = [
   { id: "escombros", etiqueta: "Escombros / material de construcción" },
   { id: "poda", etiqueta: "Restos de poda / ramas" },
   { id: "voluminosos", etiqueta: "Muebles, electrodomésticos, chatarra" },
 ] as const;
 
+const OPCION_OTRO = { id: "otro", etiqueta: "Otro tipo de residuo" } as const;
+
+const CATEGORIAS: readonly Categoria[] = ["escombros", "poda", "voluminosos", "otro"];
+
+/**
+ * «Otro» se ofrece sólo si su límite está cargado y activo. Ofrecerlo sin
+ * límite llevaría al vecino a «ese tipo de residuo no se gestiona por este
+ * canal» después de haberlo elegido de una lista nuestra.
+ */
+function opcionesCategoria(ctx: ContextoFlujo) {
+  return limiteDe("otro", ctx.catalogo.limitesVolumen) === null
+    ? OPCIONES_BASE
+    : [...OPCIONES_BASE, OPCION_OTRO];
+}
+
+/** Respaldo de `retiro_otro_aviso`, por si el deploy llega antes que la 045. */
+const AVISO_OTRO =
+  "Para «otro tipo de residuo» el retiro gratuito es de hasta 1 m³, y no incluye lo que necesite equipamiento especial para cargarlo.";
+
+/** Respaldo de `retiro_confirmacion_zona`. */
+const CONFIRMACION_CON_ZONA =
+  "✅ Solicitud registrada.\n\n📍 {direccion} está en {zona}.\n📋 Tu pedido entra en la orden del {dia_carga}. Ese día sacá los residuos a la vereda a las {hora_sacar}.\n⏱️ Plazo máximo: {vencimiento}.\n\nCuando pase el servicio, escribime «listo» ✅";
+
 // ---------------------------------------------------------------------------
 // Definición
 // ---------------------------------------------------------------------------
+
+/** Dónde es, con lo que hace falta para la confirmación y el ticket. */
+type Lugar = Pick<Ubicacion, "texto" | "legible" | "aproximada" | "punto">;
 
 /** El ticket del pedido, con todo lo que se juntó. */
 function cerrarRetiro(
   ctx: ContextoFlujo,
   d: DatosRetiro,
-  direccion: string,
-  /** Cómo nombrar el lugar frente al vecino; por defecto, la dirección. */
-  legible: string = direccion,
+  lugar: Lugar | null,
   nota: string | null = null,
 ): Transicion {
   const sla = configSla(ctx.catalogo);
-  const vencimiento = calcularVencimiento(ctx.ahora, sla);
+  const direccion = lugar?.texto ?? "";
+  const legible = lugar?.legible ?? "";
+  const empresa = leerConfig(ctx.catalogo, "empresa_recoleccion", "la empresa");
 
-  const confirmacion = interpolar(leerTexto(ctx.catalogo, "retiro_confirmacion"), {
-    plazo: describirPlazo(sla),
-    vencimiento: formatearFechaLocal(vencimiento),
-    empresa: leerConfig(ctx.catalogo, "empresa_recoleccion", "la empresa"),
-    direccion: legible,
-  });
+  // Con zona y día de carga, la confirmación dice qué día y hasta cuándo. Sin
+  // eso, la de siempre: el plazo desde ahora y los días de todas las zonas.
+  const zona = zonaDelLugar(ctx, lugar);
+  const carga = zona === null ? null : cargaEnZona(ctx, zona);
+  const vencimiento = carga?.vencimiento ?? calcularVencimiento(ctx.ahora, sla);
+
+  const confirmacion =
+    zona !== null && carga !== null
+      ? interpolar(
+          tieneTexto(ctx.catalogo, "retiro_confirmacion_zona")
+            ? leerTexto(ctx.catalogo, "retiro_confirmacion_zona")
+            : CONFIRMACION_CON_ZONA,
+          {
+            direccion: legible,
+            zona: zona.nombre,
+            dia_carga: diaLegible(carga.dia),
+            hora_sacar: zona.horaSacar ?? "la hora de siempre",
+            vencimiento: fechaYHoraLegible(carga.vencimiento),
+            plazo: describirPlazo(sla),
+            empresa,
+          },
+        )
+      : interpolar(leerTexto(ctx.catalogo, "retiro_confirmacion"), {
+          plazo: describirPlazo(sla),
+          vencimiento: formatearFechaLocal(vencimiento),
+          empresa,
+          direccion: legible,
+        });
 
   return {
     tipo: "terminar",
@@ -116,6 +183,9 @@ function cerrarRetiro(
           fotoCategoria: d.fotoCategoria ?? null,
           fotoDetalle: d.fotoDetalle ?? null,
           notas: nota,
+          zona: zona?.nombre ?? null,
+          punto: lugar?.punto ?? null,
+          diaCarga: carga?.dia ?? null,
         },
       },
       // La descarga se encola DESPUÉS del ticket y en el mismo array a
@@ -213,7 +283,7 @@ export const flujoRetiroNoHabitual: DefinicionFlujo = {
     // -----------------------------------------------------------------------
     residuo: {
       abrir: (ctx) => [
-        preguntar(leerTexto(ctx.catalogo, "retiro_pedir_tipo"), OPCIONES_CATEGORIA),
+        preguntar(leerTexto(ctx.catalogo, "retiro_pedir_tipo"), opcionesCategoria(ctx)),
       ],
 
       procesar: (ctx, datos, entrante): Transicion => {
@@ -225,11 +295,23 @@ export const flujoRetiroNoHabitual: DefinicionFlujo = {
         const limites = ctx.catalogo.limitesVolumen;
 
         // La categoría puede venir de un botón, del texto, o de un turno previo.
-        const categoria =
-          previo.categoria ??
-          (["escombros", "poda", "voluminosos"].includes(entrante.seleccion ?? "")
-            ? (entrante.seleccion as Categoria)
-            : detectarCategoria(texto, limites));
+        const elegida = CATEGORIAS.includes(entrante.seleccion as Categoria)
+          ? (entrante.seleccion as Categoria)
+          : null;
+        const categoria = previo.categoria ?? elegida ?? detectarCategoria(texto, limites);
+        // El aviso de «otro» va UNA vez, en el turno en que lo eligió: dice el
+        // límite y lo que no entra, antes de preguntarle cuánto tiene.
+        const avisos =
+          elegida === "otro" && previo.categoria !== "otro"
+            ? [
+                decir(
+                  tieneTexto(ctx.catalogo, "retiro_otro_aviso")
+                    ? leerTexto(ctx.catalogo, "retiro_otro_aviso")
+                    : AVISO_OTRO,
+                  "nada",
+                ),
+              ]
+            : [];
 
         if (categoria === null) {
           return {
@@ -240,7 +322,7 @@ export const flujoRetiroNoHabitual: DefinicionFlujo = {
             datos: { texto },
             mensaje: preguntar(
               "No me quedó claro de qué tipo de residuo se trata. ¿Cuál de estos es?",
-              OPCIONES_CATEGORIA,
+              opcionesCategoria(ctx),
             ),
           };
         }
@@ -288,7 +370,12 @@ export const flujoRetiroNoHabitual: DefinicionFlujo = {
             // Se guarda la categoría aunque no podamos avanzar: sin esto, el
             // «8 bolsas» del turno siguiente llegaría sin saber de qué son.
             datos: { categoria, texto },
-            mensaje: decir(preguntaParaPrecisar(resultado), "texto"),
+            // `repetir` lleva un solo mensaje: el aviso de «otro» va adelante,
+            // en el mismo globo.
+            mensaje: decir(
+              [...avisos.map((a) => a.texto), preguntaParaPrecisar(resultado)].join("\n\n"),
+              "texto",
+            ),
           };
         }
 
@@ -307,22 +394,40 @@ export const flujoRetiroNoHabitual: DefinicionFlujo = {
         // misma función y el mismo texto que usaría el paso siguiente—, así que
         // no hay ninguna interpretación nueva que pueda equivocarse distinto.
         const yaDioLaDireccion = interpretarDireccion(textoTurno);
+        const lugarDelTurno: Lugar | null = yaDioLaDireccion.completa
+          ? conPunto(
+              {
+                texto: formatearDireccion(yaDioLaDireccion),
+                legible: formatearDireccion(yaDioLaDireccion),
+                aproximada: false,
+              },
+              entrante,
+            )
+          : null;
+        const conAvisos = (t: Transicion): Transicion =>
+          avisos.length > 0 && (t.tipo === "terminar" || t.tipo === "abandonar")
+            ? { ...t, mensajes: [...avisos, ...t.mensajes] }
+            : avisos.length > 0 && t.tipo === "avanzar"
+              ? { ...t, mensajes: [...avisos, ...(t.mensajes ?? [])] }
+              : t;
 
         if (resultado.tipo === "dentro") {
           const conDatos = { ...previo, ...comunes, excedeLimite: false, retiroParcial: false };
-          return yaDioLaDireccion.completa
-            ? cerrarRetiro(ctx, conDatos, formatearDireccion(yaDioLaDireccion))
-            : {
-                tipo: "avanzar",
-                a: "direccion",
-                datos: { ...comunes, excedeLimite: false, retiroParcial: false },
-              };
+          return conAvisos(
+            lugarDelTurno !== null
+              ? cerrarRetiro(ctx, conDatos, lugarDelTurno)
+              : {
+                  tipo: "avanzar",
+                  a: "direccion",
+                  datos: { ...comunes, excedeLimite: false, retiroParcial: false },
+                },
+          );
         }
 
         // Excede. Qué hacer lo decide la tabla, no el código: la spec dice
         // retiro parcial con ticket, un borrador dice derivar sin ticket.
         if (resultado.accion === "derivar_sin_ticket") {
-          return {
+          return conAvisos({
             tipo: "abandonar",
             motivo: "excede_limite_derivado",
             mensajes: [
@@ -332,23 +437,25 @@ export const flujoRetiroNoHabitual: DefinicionFlujo = {
                 "nada",
               ),
             ],
-          };
+          });
         }
 
         const conExceso = { ...previo, ...comunes, excedeLimite: true, retiroParcial: true };
-        if (yaDioLaDireccion.completa) {
-          const cierre = cerrarRetiro(ctx, conExceso, formatearDireccion(yaDioLaDireccion));
-          return cierre.tipo === "terminar"
-            ? { ...cierre, mensajes: [decir(resultado.texto, "nada"), ...cierre.mensajes] }
-            : cierre;
+        if (lugarDelTurno !== null) {
+          const cierre = cerrarRetiro(ctx, conExceso, lugarDelTurno);
+          return conAvisos(
+            cierre.tipo === "terminar"
+              ? { ...cierre, mensajes: [decir(resultado.texto, "nada"), ...cierre.mensajes] }
+              : cierre,
+          );
         }
 
-        return {
+        return conAvisos({
           tipo: "avanzar",
           a: "direccion",
           datos: { ...comunes, excedeLimite: true, retiroParcial: true },
           mensajes: [decir(resultado.texto, "nada")],
-        };
+        });
       },
     },
 
@@ -370,7 +477,7 @@ export const flujoRetiroNoHabitual: DefinicionFlujo = {
           // Se registra igual —la foto y la cantidad ya están— y una persona lo
           // contacta para saber dónde. Sin la confirmación: no hay a dónde
           // prometerle que vaya el camión.
-          const cierre = cerrarRetiro(ctx, d, "", "", notaDeUbicacion(null));
+          const cierre = cerrarRetiro(ctx, d, null, notaDeUbicacion(null));
           return cierre.tipo === "terminar"
             ? {
                 ...cierre,
@@ -380,13 +487,7 @@ export const flujoRetiroNoHabitual: DefinicionFlujo = {
             : cierre;
         }
 
-        return cerrarRetiro(
-          ctx,
-          d,
-          paso.ubicacion.texto,
-          paso.ubicacion.legible,
-          notaDeUbicacion(paso.ubicacion),
-        );
+        return cerrarRetiro(ctx, d, paso.ubicacion, notaDeUbicacion(paso.ubicacion));
       },
     },
   },

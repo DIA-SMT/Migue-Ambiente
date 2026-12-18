@@ -15,6 +15,8 @@ import { CacheConVencimiento, TTL_REGLAS_MS } from "./cache.ts";
 import type { ReglaExclusion } from "../reglas/exclusiones.ts";
 import type { LimiteVolumen } from "../reglas/volumen.ts";
 import { CONFIG_SLA_POR_DEFECTO, type ConfigSla, type ModoSla } from "../reglas/sla.ts";
+import { leerGeometria, leerHora, type Poligonos, type ReglasDeCarga } from "../reglas/zonas.ts";
+import { HORARIO_POR_DEFECTO, type HorarioDeAtencion } from "../reglas/horario.ts";
 import { enumerar } from "../texto.ts";
 
 export interface PuntoVerde {
@@ -34,6 +36,12 @@ export interface ZonaRecoleccion {
   readonly dias: readonly string[];
   readonly horaSacar: string | null;
   readonly observaciones: string | null;
+  /**
+   * La forma de la zona en el mapa, o null si no está cargada. Con null el bot
+   * no puede ubicar un pedido en esta zona y le muestra los días de todas,
+   * como antes de la 045.
+   */
+  readonly poligonos: Poligonos | null;
 }
 
 export interface RespuestaFija {
@@ -90,9 +98,13 @@ async function cargarCatalogo(): Promise<Catalogo> {
       .select("id, nombre, direccion, tipo, horario, materiales, observaciones, orden")
       .eq("activo", true)
       .order("orden"),
+    // `*` y no la lista de columnas: `poligono` llega con la 045, y el deploy
+    // no espera a la migración. Con la lista, un bot nuevo contra una base sin
+    // la columna no podría leer el catálogo y dejaría de contestar del todo;
+    // con `*`, simplemente no tiene polígonos.
     db
       .from("zonas_recoleccion")
-      .select("id, nombre, dias, hora_sacar, observaciones")
+      .select("*")
       .eq("activo", true)
       .order("nombre"),
     db
@@ -170,6 +182,7 @@ async function cargarCatalogo(): Promise<Catalogo> {
         dias: (f.dias ?? []) as string[],
         horaSacar: (f.hora_sacar ?? null) as string | null,
         observaciones: (f.observaciones ?? null) as string | null,
+        poligonos: leerGeometria((f as { poligono?: unknown }).poligono ?? null),
       }),
     ),
   };
@@ -223,6 +236,39 @@ export function configSla(catalogo: Catalogo): ConfigSla {
     jornadaDesde: Number(leerConfig(catalogo, "sla_jornada_desde", CONFIG_SLA_POR_DEFECTO.jornadaDesde)),
     jornadaHasta: Number(leerConfig(catalogo, "sla_jornada_hasta", CONFIG_SLA_POR_DEFECTO.jornadaHasta)),
     feriados: leerConfig<readonly string[]>(catalogo, "feriados", CONFIG_SLA_POR_DEFECTO.feriados),
+  };
+}
+
+/**
+ * Cuándo entra un retiro en la orden y desde cuándo corre su plazo. Ver
+ * `reglas/zonas.ts`. Los respaldos son los del bot del área: corte a las 12:50
+ * y plazo desde las 16 h.
+ */
+export function reglasDeCarga(catalogo: Catalogo): ReglasDeCarga {
+  const corte = leerHora(leerConfig(catalogo, "orden_hora_corte", "12:50")) ?? { hora: 12, minuto: 50 };
+  const desde = Number(leerConfig(catalogo, "plazo_desde_hora", 16));
+  return {
+    corte,
+    plazoDesdeHora: Number.isInteger(desde) && desde >= 0 && desde <= 23 ? desde : 16,
+  };
+}
+
+/** El horario de atención de los asesores. Ver `reglas/horario.ts`. */
+export function horarioDeAsesores(catalogo: Catalogo): HorarioDeAtencion {
+  const dias = leerConfig<unknown>(catalogo, "asesor_dias", HORARIO_POR_DEFECTO.dias);
+  const desde = Number(leerConfig(catalogo, "asesor_desde", HORARIO_POR_DEFECTO.desde));
+  const hasta = Number(leerConfig(catalogo, "asesor_hasta", HORARIO_POR_DEFECTO.hasta));
+  const valido = (h: number) => Number.isFinite(h) && h >= 0 && h <= 24;
+  return {
+    // Un valor que no sea una lista de textos no puede dejar al bot sin
+    // horario: vuelve el del bot del área.
+    dias:
+      Array.isArray(dias) && dias.every((d) => typeof d === "string")
+        ? (dias as string[])
+        : HORARIO_POR_DEFECTO.dias,
+    desde: valido(desde) ? desde : HORARIO_POR_DEFECTO.desde,
+    hasta: valido(hasta) && hasta > desde ? hasta : HORARIO_POR_DEFECTO.hasta,
+    feriados: configSla(catalogo).feriados,
   };
 }
 

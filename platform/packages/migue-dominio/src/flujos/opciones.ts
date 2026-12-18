@@ -143,12 +143,13 @@ export function resolverOpcion(
  * cuando el vecino elige del menú ya dijo qué quiere, así que no hace falta
  * llamar al clasificador para adivinarlo.
  *
- * Son SIETE y no cuatro. La spec planteaba cuatro ramas con un submenú para los
+ * Son OCHO y no cuatro. La spec planteaba cuatro ramas con un submenú para los
  * programas, pero los tres programas son flujos distintos —EDUCÁ, TRANSFORMÁ y
  * SEPARÁ capturan datos distintos— así que un submenú sería un paso más para
  * llegar al mismo lugar. La séptima, el basural, la pidió el área en diciembre
- * de 2026. Siete opciones se siguen leyendo de un vistazo, y WhatsApp admite
- * diez filas en una lista.
+ * de 2026, y la octava —alguien tirando basura— viene del bot de WhatsApp del
+ * área (la 045). Ocho opciones se siguen leyendo de un vistazo, y WhatsApp
+ * admite diez filas en una lista.
  *
  * Y hay un motivo más duro: la primera versión de este menú tenía una opción
  * «programas» que no correspondía a ningún flujo. Elegirla hacía que
@@ -165,7 +166,7 @@ export function resolverOpcion(
  * Y son CORTAS a propósito. Las primeras etiquetas eran frases —«Taller o charla
  * para una institución (EDUCÁ)»— y seis frases apiladas, en Telegram una por
  * fila, se leen como un muro: el vecino ya venía de un saludo que enumeraba lo
- * mismo en prosa. Ahora la presentación no enumera y las seis opciones se
+ * mismo en prosa. Ahora la presentación no enumera y las opciones se
  * recorren de un vistazo. El límite duro más chico es el título de fila de
  * WhatsApp (24 code points), y ninguna lo pasa: así ninguna se recorta.
  */
@@ -175,6 +176,7 @@ export const OPCIONES_MENU: readonly OpcionElegible[] = [
   // Al lado del otro reclamo, que es con lo que se confundía. La pidió el área
   // al probar el bot: «¿no estaría la opción de volcadero o basural?».
   { id: "reclamo_basural", etiqueta: "Basural o volcadero" },
+  { id: "reclamo_arrojo", etiqueta: "Alguien tira basura" },
   { id: "programa_separa", etiqueta: "Reciclables y SEPARÁ" },
   { id: "programa_educa", etiqueta: "Talleres (EDUCÁ)" },
   { id: "programa_transforma", etiqueta: "Murales (TRANSFORMÁ)" },
@@ -352,5 +354,37 @@ export function votoDe(entrante: {
   if (t === "👍" || t === util) return { voto: "util", sobre: "respuesta", mensajeId: null };
   if (t === "👎" || t === noUtil) return { voto: "no_util", sobre: "respuesta", mensajeId: null };
 
+  return null;
+}
+
+// ---------------------------------------------------------------------------
+// ¿Se hizo el servicio?
+// ---------------------------------------------------------------------------
+
+/**
+ * Los botones de la pregunta que se manda al vencer el plazo de un pedido
+ * (`seguimientoPlazo.ts`). Llevan el id del ticket pegado, igual que los del
+ * voto llevan el del mensaje: el toque dice de qué pedido habla aunque el
+ * vecino tenga otro abierto, y aunque lo toque días después.
+ */
+export const OPCIONES_CUMPLIMIENTO: readonly OpcionElegible[] = [
+  { id: "cumplido_si", etiqueta: "✅ Sí, ya pasaron" },
+  { id: "cumplido_no", etiqueta: "❌ No, todavía no" },
+];
+
+export function opcionesDeCumplimiento(ticketId: string): readonly OpcionElegible[] {
+  return OPCIONES_CUMPLIMIENTO.map((o) => ({ ...o, id: `${o.id}:${ticketId}` }));
+}
+
+/** El toque de uno de esos botones: de qué pedido y qué contestó. null si no es eso. */
+export function cumplimientoDe(entrante: {
+  readonly seleccion?: string | null;
+}): { readonly ticketId: string | null; readonly cumplido: boolean } | null {
+  const sel = entrante.seleccion ?? "";
+  const corte = sel.indexOf(":");
+  const clave = corte === -1 ? sel : sel.slice(0, corte);
+  const ticketId = corte === -1 ? null : sel.slice(corte + 1) || null;
+  if (clave === "cumplido_si") return { ticketId, cumplido: true };
+  if (clave === "cumplido_no") return { ticketId, cumplido: false };
   return null;
 }

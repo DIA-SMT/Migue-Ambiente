@@ -12,7 +12,7 @@ import { catalogoPrueba } from "../flujos/_fixtures.ts";
 import { describirZonas, type ZonaRecoleccion } from "./catalogo.ts";
 
 function zona(nombre: string, dias: string[], horaSacar: string | null = null): ZonaRecoleccion {
-  return { id: nombre, nombre, dias, horaSacar, observaciones: null };
+  return { id: nombre, nombre, dias, horaSacar, observaciones: null, poligonos: null };
 }
 
 function describir(zonas: ZonaRecoleccion[]): string {

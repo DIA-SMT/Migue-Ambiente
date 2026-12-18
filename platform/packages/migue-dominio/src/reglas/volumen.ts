@@ -14,7 +14,12 @@
 import type { CantidadDeclarada, Unidad } from "./cantidad.ts";
 import { contienePalabra } from "../texto.ts";
 
-export type Categoria = "escombros" | "poda" | "voluminosos";
+/**
+ * «otro» llegó con la 045, del bot de WhatsApp del área: lo que no es escombro,
+ * poda ni mueble, hasta 1 m³. No tiene palabras propias —«otro» no se detecta
+ * en un texto—, así que sólo entra por el botón.
+ */
+export type Categoria = "escombros" | "poda" | "voluminosos" | "otro";
 export type AccionExceso = "parcial_con_ticket" | "derivar_sin_ticket";
 
 export interface LimiteVolumen {

@@ -18,6 +18,7 @@ import {
   crearAlertaAsesor,
   crearSolicitudPrograma,
   crearTicket,
+  registrarCumplimiento,
   type Procedencia,
 } from "./registros.ts";
 import type { Efecto } from "../flujos/tipos.ts";
@@ -86,6 +87,11 @@ async function aplicarUno(efecto: Efecto, procedencia: Procedencia): Promise<Res
     case "crear_alerta_asesor": {
       const id = await crearAlertaAsesor(efecto.datos, procedencia);
       return { efecto: efecto.tipo, ok: true, id };
+    }
+
+    case "registrar_cumplimiento": {
+      await registrarCumplimiento(efecto.ticketId, efecto.cumplido);
+      return { efecto: efecto.tipo, ok: true, id: efecto.ticketId };
     }
 
     case "cerrar_conversacion": {

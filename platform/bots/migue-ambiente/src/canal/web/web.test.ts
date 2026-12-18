@@ -223,7 +223,7 @@ describe("el canal web por HTTP", () => {
     const { datos } = await entrar();
     assert.equal(datos.nueva, true);
     assert.equal(datos.saludo.length, 2);
-    assert.equal(datos.saludo[1]!.opciones?.length, 7);
+    assert.equal(datos.saludo[1]!.opciones?.length, 8, "las ocho del menú, con «Alguien tira basura»");
     assert.equal(atendidos.length, antes);
   });
 

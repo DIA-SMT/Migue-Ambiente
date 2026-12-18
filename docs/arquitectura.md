@@ -4,9 +4,11 @@ El mapa para quien llega nuevo: qué procesos corren, por dónde pasa un mensaje
 de un vecino, dónde queda cada dato y qué quiere decir cada palabra que se usa
 en el código. No reemplaza a los README de cada carpeta: les dice dónde entrar.
 
-> Verificado contra el código el 16/12/2026 (commit `e2a655d`). Si cambiás algo
-> de lo que se cuenta acá —un proceso, un canal, una tabla, el orden de
-> resolución—, actualizá esta página en el mismo PR.
+> Verificado contra el código el 16/12/2026 (commit `e2a655d`). Lo que trajo la
+> migración 045 —zonas con forma, el pedido en curso, el seguimiento del plazo,
+> el reclamo por alguien que tira basura y el mapa del panel— se verificó el
+> 17/12/2026. Si cambiás algo de lo que se cuenta acá —un proceso, un canal, una
+> tabla, el orden de resolución—, actualizá esta página en el mismo PR.
 
 ---
 
@@ -34,6 +36,7 @@ flowchart LR
   tg["Telegram"]
   wa["WhatsApp Cloud API"]
   or["OpenRouter<br/>router · respuesta · visión"]
+  osm["OpenStreetMap<br/>Nominatim · mosaicos"]
 
   vecino --> tg
   vecino --> wa
@@ -45,12 +48,14 @@ flowchart LR
   bot -->|service_role| pg
   bot --> st
   bot --> or
+  bot -->|"sólo calle y altura"| osm
   worker -->|service_role| pg
   worker <--> st
   personal --> panel
   panel --> auth
   panel -->|"clave anon + RLS"| pg
   panel --> st
+  personal -.->|"mosaicos del mapa"| osm
 ```
 
 Tres cosas para retener de la imagen:
@@ -73,7 +78,7 @@ genera la configuración de PM2. Todos con `instances: 1`; más abajo está por 
 
 | Proceso PM2 | Código | Qué hace | Escucha en | Credenciales |
 |---|---|---|---|---|
-| `migue-ambiente` | [`bots/migue-ambiente/src/index.ts`](../platform/bots/migue-ambiente/src/index.ts) | Atiende los tres canales y corre la encuesta de cierre | `:3033` API del chat (si `CHAT_URL`) · `:3002` webhook de WhatsApp (si está encendido) | `service_role`, Telegram, OpenRouter, WhatsApp |
+| `migue-ambiente` | [`bots/migue-ambiente/src/index.ts`](../platform/bots/migue-ambiente/src/index.ts) | Atiende los tres canales y corre los barridos de la encuesta de cierre y del seguimiento del plazo | `:3033` API del chat (si `CHAT_URL`) · `:3002` webhook de WhatsApp (si está encendido) | `service_role`, Telegram, OpenRouter, WhatsApp |
 | `migue-worker` | [`bots/migue-ambiente/src/worker/index.ts`](../platform/bots/migue-ambiente/src/worker/index.ts) | Indexa documentos y archiva fotos | nada: consulta la cola | `service_role`, tokens de canal para bajar fotos |
 | `migue-panel` | [`platform/panel`](../platform/panel) | El panel de gestión del área | `:3001` | clave anónima + Supabase Auth |
 | `migue-chat` | [`platform/chat`](../platform/chat) | La página pública del chat | `:3034` | ninguna |
@@ -101,6 +106,17 @@ Un canal que **invita** deja de conversar: a todo lo que el vecino escriba le
 contesta con un botón que abre el chat web, con un enlace sólo suyo
 ([`canal/invitacion.ts`](../platform/bots/migue-ambiente/src/canal/invitacion.ts)).
 
+**El geocodificador no necesita credencial.** Para saber en qué zona cae una
+dirección escrita, el bot le pregunta a Nominatim, el buscador de
+OpenStreetMap
+([`geocodificador.ts`](../platform/bots/migue-ambiente/src/geocodificador.ts)).
+Sale sólo la calle y la altura, nunca el nombre ni el teléfono; se acepta sólo
+un resultado a nivel de casa, se respeta el límite de una consulta por segundo
+del servicio público y lo ya buscado se recuerda en memoria. Si no contesta, el
+trámite sigue sin zona. `NOMINATIM_URL` apunta a otra instancia si algún día
+hace falta; vacía, usa la pública. Se apaga desde Reglas con
+`geocodificar_direcciones`.
+
 ---
 
 ## El camino de un mensaje
@@ -113,7 +129,9 @@ flowchart TD
   exc -->|sí| deriva["Deriva al organismo que corresponde<br/>(gas, agua, alumbrado…)"]
   exc -->|no| voto{"2 · ¿Tocó un botón de voto?"}
   voto -->|sí| registra["Registra el voto"]
-  voto -->|no| flujo{"3 · ¿Hay un trámite a medias?"}
+  voto -->|no| pedido{"2c · ¿Contesta por su pedido?<br/>(sí / no al vencer, «ya pasaron»)"}
+  pedido -->|sí| cumple["Registra si se cumplió;<br/>si no, avisa al área"]
+  pedido -->|no| flujo{"3 · ¿Hay un trámite a medias?"}
   flujo -->|sí| sigue["Avanza el flujo"]
   flujo -->|no| router["4 · El router clasifica"]
   router --> tramite["Empieza un trámite"]
@@ -139,7 +157,10 @@ Paso a paso, con el archivo donde vive cada cosa:
    los reintentos (mismo id de mensaje del canal, ver la migración 035). Después
    resuelve en el orden de la figura. **El orden es la política**: un «hay olor
    a gas» en medio de un pedido de escombros se deriva en el acto, no al terminar
-   el pedido.
+   el pedido. El paso 2c atiende la respuesta a la pregunta del vencimiento y
+   el «ya pasaron» escrito (ver [el pedido en curso](#el-pedido-en-curso-y-el-seguimiento-del-plazo)):
+   va antes del trámite a medias porque el botón trae el id de un pedido ya
+   registrado y no tiene nada que ver con lo que se esté pidiendo ahora.
 3. **Los flujos devuelven efectos como datos.** Un trámite es un reductor puro
    ([`flujos/motor.ts`](../platform/packages/migue-dominio/src/flujos/motor.ts)):
    recibe el estado y el mensaje, y devuelve el próximo paso, los mensajes y una
@@ -191,10 +212,23 @@ de [`nucleo/_puertos.ts`](../platform/packages/migue-dominio/src/nucleo/_puertos
 | `retiro_no_habitual` | [`retiroNoHabitual.ts`](../platform/packages/migue-dominio/src/flujos/retiroNoHabitual.ts) | ticket «Pedido No Habitual» | `foto` |
 | `reclamo_recoleccion` | [`reclamoRecoleccion.ts`](../platform/packages/migue-dominio/src/flujos/reclamoRecoleccion.ts) | ticket «Falta de Recolección» | `diagnostico`, `ubicacion` |
 | `reclamo_basural` | [`reclamoBasural.ts`](../platform/packages/migue-dominio/src/flujos/reclamoBasural.ts) | ticket «Basural o Volcadero» | `ubicacion`, `foto` |
+| `reclamo_arrojo` | [`reclamoArrojo.ts`](../platform/packages/migue-dominio/src/flujos/reclamoArrojo.ts) | ticket «Vehículo arrojando basura» o «Persona arrojando basura» | `foto_vehiculo` (la patente), `foto_persona` |
 | `programa_educa`, `programa_transforma`, `programa_separa` | [`programas.ts`](../platform/packages/migue-dominio/src/flujos/programas.ts) | solicitud en `program_requests` | — |
+| `pedido_activo` | [`pedidoActivo.ts`](../platform/packages/migue-dominio/src/flujos/pedidoActivo.ts) | nada: muestra el pedido en curso o pasa al asesor | — |
+
+**La zona y el día de la orden.** Con un pin, o con una dirección que el
+geocodificador ubicó, el trámite sabe en qué zona cae el lugar: lo compara con
+los polígonos de `zonas_recoleccion`
+([`reglas/zonas.ts`](../platform/packages/migue-dominio/src/reglas/zonas.ts)). El
+retiro le dice al vecino qué día entra en la orden de su zona —el primero de
+sus días de carga, hoy incluido si escribe antes de la hora de corte— y el
+plazo corre desde las 16 h de ese día, como hacía el bot de WhatsApp del área.
+Los reclamos guardan la zona y el punto, para el mapa del panel. Un pin
+impreciso (más de 150 m) no decide la zona, y sin zona todo sigue como antes de
+la 045: el plazo corre desde el pedido.
 
 Las reglas que usan los flujos —cantidades, volumen, plazos, direcciones,
-ubicación de Google Maps— están en
+ubicación de Google Maps, zonas, horario de los asesores— están en
 [`reglas/`](../platform/packages/migue-dominio/src/reglas), y sus decisiones
 están explicadas en el
 [README del dominio](../platform/packages/migue-dominio/README.md).
@@ -227,6 +261,41 @@ reinicio: es un barrido periódico que consulta la base
 la entrega, [`encuestaCierre.ts`](../platform/packages/migue-dominio/src/encuestaCierre.ts)
 para el contenido). Los votos van a `valoraciones`, y el primero que toca el
 vecino es el que cuenta (migración 029).
+
+### El pedido en curso y el seguimiento del plazo
+
+Las dos cosas las hacía el bot de WhatsApp del área, y llegaron con la 045. Sólo
+alcanzan a los pedidos con plazo prometido, «Pedido No Habitual» y «Falta de
+Recolección», mientras siguen En Proceso.
+
+- **Quien vuelve, vuelve por su pedido.** Si el vecino saluda y tiene un pedido
+  en curso de los últimos 30 días, en vez del menú ve ese pedido y tres
+  salidas: verlo (con el día de la orden y el vencimiento), hacer otro, o
+  hablar con una persona. Si escribe otra cosa, el menú lo suelta y el mensaje
+  sigue su curso.
+- **Al vencer el plazo, se pregunta.** Un barrido cada cinco minutos
+  ([`seguimientoPlazo.ts`](../platform/bots/migue-ambiente/src/seguimientoPlazo.ts)
+  para la entrega,
+  [`seguimientoPlazo.ts`](../platform/packages/migue-dominio/src/seguimientoPlazo.ts)
+  del dominio para el texto) le pregunta al vecino, una sola vez, si el servicio
+  se hizo. Toma sólo los pedidos vencidos en los últimos tres días, para que el
+  primer barrido después del deploy no le escriba a todos los que tienen un
+  pedido viejo. Marca el pedido antes de mandar, así dos barridos no preguntan
+  dos veces.
+- **La respuesta.** «Sí» —el botón, un «sí» escrito después de la pregunta o
+  un «ya pasaron»— deja el pedido Resuelto, salvo que el área ya lo haya movido
+  a otro estado. «No» no
+  cambia el estado: lo marca como incumplido y crea un pedido de asesor, que es
+  la lista que el área ya mira todos los días. Las dos quedan en
+  `fulfillment` del ticket. Un «listo» escrito cuenta sólo si el servicio ya
+  pudo haber pasado: no antes de una hora del pedido ni antes del día de la
+  orden.
+- **Sólo Telegram y el chat web.** WhatsApp no deja escribirle a alguien que no
+  habló en las últimas 24 horas si no es con una plantilla aprobada por Meta, y
+  esa plantilla no existe. En el chat web la pregunta espera un día en el
+  buzón de novedades: si el vecino no vuelve a abrir el chat en ese tiempo, no
+  la ve. En cualquier canal, un pedido preguntado y sin respuesta aparece así en
+  su ficha del panel.
 
 ---
 
@@ -301,12 +370,19 @@ paquete.
 | El día a día | Clima | `/clima` | Los votos del vecino, con la respuesta que valoró al lado |
 | | Interacciones | `/interacciones` | Cada consulta, con la charla completa desplegable |
 | | Pedidos de asesor | `/alertas` | Vecinos que pidieron hablar con una persona |
-| | Pedidos y reclamos | `/casos` | Tickets y solicitudes, con la foto y su veredicto |
+| | Pedidos y reclamos | `/casos` | Tickets y solicitudes, con la foto y su veredicto, la zona, el día de la orden y lo que contestó el vecino al vencer el plazo |
+| | Mapa de zonas | `/zonas` | Las zonas Norte y Sur con sus días, los barrios y los pedidos en curso que tienen punto |
 | | Métricas | `/metricas` | A cuánta gente atendió, cómo resolvió, qué documentos usó, costo y velocidad |
 | Administración | Personal | `/personal` | Quién entra al panel |
 
 Además: `/ingresar` (login), `/salud` (para el monitoreo) y `/conversaciones`,
 que sólo redirige a Interacciones para no romper enlaces viejos.
+
+El mapa de zonas usa Leaflet con los mosaicos de OpenStreetMap: los pide el
+navegador de quien lo mira, no el servidor. Al navegador llegan, de cada pedido,
+el tipo, la dirección, la zona, las fechas y el punto; ni el nombre ni el chat
+del vecino. Las zonas se dibujan con la misma función con la que el bot decide
+la zona de un punto (`compartido.ts`), así lo que se ve es lo que el bot usa.
 
 Un cambio en el panel llega al bot en menos de un minuto sin reiniciar nada: el
 bot cachea el catálogo 60 segundos.
@@ -335,7 +411,7 @@ que crea cada tabla. Cómo se aplican y se prueban está en
 | | `textos_bot` | Cada frase que Migue le dice al vecino | panel | 001 |
 | | `reglas_exclusion` | Palabras que derivan a otro organismo (gas, agua, alumbrado…) | panel | 003 |
 | | `limites_volumen` | Cuánto entra en el retiro gratuito | panel | 003 |
-| | `puntos_verdes`, `zonas_recoleccion` | Lugares y recorridos | panel | 003 |
+| | `puntos_verdes`, `zonas_recoleccion` | Lugares y recorridos. Desde la 045 cada zona tiene su forma (`poligono`, GeoJSON) | panel | 003 |
 | **Conocimiento** | `documentos` | Los documentos subidos y su estado de indexado | panel | 002 |
 | | `fragmentos` | El texto de cada documento, partido para buscar | worker | 002 |
 | | `faqs` | Preguntas y respuestas escritas por el área | panel | 002 |
@@ -344,7 +420,7 @@ que crea cada tabla. Cómo se aplican y se prueban está en
 | | `mensajes` | Cada mensaje, entrante o saliente, con su traza | bot | 004 |
 | | `sin_respuesta` | Preguntas que no se pudieron contestar, agrupadas | bot (el panel las resuelve) | 004 |
 | | `valoraciones` | Votos y comentarios del vecino | bot | 022 |
-| **Pedidos** | `tickets` | Retiros y reclamos | bot (el panel cambia el estado) | 000 |
+| **Pedidos** | `tickets` | Retiros y reclamos. Desde la 045, también la zona, el punto, el día de la orden y lo que contestó el vecino al vencer el plazo | bot (el panel cambia el estado) | 000 |
 | | `program_requests` | Solicitudes de programas (Educa, Transforma, Separa) | bot | 000 |
 | | `alertas_asesor` | Pedidos de hablar con una persona | bot (el panel los atiende) | 037 |
 | **Operación** | `trabajos` | La cola del worker | panel y bot | 006 |
@@ -367,6 +443,9 @@ Claves de `configuracion` que conviene conocer:
 | `modelo_router`, `modelo_respuesta`, `modelo_vision` | Qué modelo de OpenRouter usa cada tarea. Vaciar `modelo_vision` apaga la visión |
 | `enlace_migue` | A dónde se deriva lo que no es de Ambiente. Vacío, no se deriva |
 | `exclusiones_durante_flujo` | Si una exclusión puede interrumpir un trámite a medias |
+| `orden_hora_corte`, `plazo_desde_hora` | Hasta qué hora un retiro entra en la orden del día, y desde qué hora de ese día corre el plazo |
+| `asesor_dias`, `asesor_desde`, `asesor_hasta` | El horario de los asesores. Fuera de él, el pedido de asesor se toma igual y se le dice al vecino que lo atienden al volver |
+| `geocodificar_direcciones` | Si una dirección escrita se manda a OpenStreetMap para saber su zona |
 
 ---
 
@@ -384,7 +463,7 @@ Claves de `configuracion` que conviene conocer:
 | **Puertos** | Las dependencias con efectos —base, Redis, modelos— que entran por parámetro al orquestador. En los tests son falsas |
 | **Catálogo** | Lo que el bot consulta en cada mensaje —configuración, textos, reglas, Puntos Verdes, zonas y respuestas fijas—, cargado junto y cacheado 60 s |
 | **Flujo / trámite** | Una conversación con pasos que termina en un pedido: retiro, reclamo o programa |
-| **Efecto** | Lo que un flujo pide hacer en el mundo, devuelto como dato: `crear_ticket`, `crear_solicitud_programa`, `guardar_media`, `crear_alerta_asesor`, `cerrar_conversacion` |
+| **Efecto** | Lo que un flujo pide hacer en el mundo, devuelto como dato: `crear_ticket`, `crear_solicitud_programa`, `guardar_media`, `crear_alerta_asesor`, `registrar_cumplimiento`, `cerrar_conversacion` |
 | **Procedencia** | Canal, usuario y conversación de un efecto: de quién es el ticket |
 | **Exclusión** | Un tema con dueño conocido fuera de Ambiente (gas, agua, alumbrado…). Se deriva antes que cualquier otra cosa |
 | **Derivar** | Mandar al vecino a otro lado. A otro organismo, por una exclusión; a Migue, por estar fuera de alcance |
@@ -398,6 +477,12 @@ Claves de `configuracion` que conviene conocer:
 | **Veredicto de foto** | Lo que dijo el modelo de visión sobre la foto: si corresponde, de qué categoría es, o `no_evaluada` |
 | **Trabajo** | Una tarea en la cola del worker |
 | **Ticket** | Un retiro o reclamo registrado, con el plazo que se le prometió al vecino |
+| **Zona** | Norte o Sur: el recorrido de recolección que pasa por un lugar. Se sabe por el punto, contra la forma de la zona |
+| **Orden / día de carga** | El día en que un retiro entra en el recorrido de su zona. El plazo del retiro corre desde ese día |
+| **Pedido en curso** | Un «Pedido No Habitual» o «Falta de Recolección» del vecino que sigue En Proceso |
+| **Seguimiento del plazo** | La pregunta, al vencer el plazo, de si el servicio se hizo |
+| **Cumplimiento** | Lo que contestó el vecino a esa pregunta: `cumplido` o `incumplido` |
+| **Geocodificar** | Buscar el punto de una dirección escrita, para saber su zona |
 | **Invitación** | Un canal que, en vez de conversar, manda un botón al chat web |
 | **Enlace / sesión** | En el chat web: el enlace presta los datos de contacto; la sesión (cookie) es la identidad |
 
@@ -419,7 +504,10 @@ romper cualquiera rompe algo en otro lado.
 - **Ante la duda, preguntar o admitir que no se sabe.** Un dato inventado le
   arruina la semana al vecino; una pregunta más no.
 - **Nada que falle tumba la conversación.** Ni un efecto, ni la visión, ni la
-  encuesta.
+  encuesta, ni el geocodificador.
+- **A un servicio de afuera, lo mínimo.** Al geocodificador le llega la calle y
+  la altura, sin nombre ni teléfono; al navegador que dibuja el mapa del panel,
+  el pedido sin quién lo hizo.
 - **RLS es la seguridad.** `service_role` vive sólo en el bot y el worker. Toda
   tabla nueva se crea con RLS activo.
 - **Lo caliente en Redis, lo durable en Supabase.** Si Redis se vacía, se pierden

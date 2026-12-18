@@ -8,7 +8,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { flujoReclamoBasural as flujo } from "./reclamoBasural.ts";
-import { catalogoPrueba, contextoPrueba, dijo, efectoDe, simular } from "./_fixtures.ts";
+import { catalogoPrueba, contextoPrueba, dijo, efectoDe, PUNTO_NORTE, PUNTO_SUR, simular } from "./_fixtures.ts";
 
 const VOLCADERO = {
   veredicto: "valida",
@@ -149,5 +149,31 @@ describe("cuando no se puede saber dónde", () => {
     assert.ok(alerta, "hay una alerta para que lo contacten");
     assert.match(alerta.datos.motivo ?? "", /la calle no tiene nombre/, "con lo que el vecino fue diciendo");
     assert.ok(dijo(s.dichos, "le avisé a una persona del equipo"));
+  });
+});
+
+describe("la zona del aviso (045)", () => {
+  it("con el pin, el ticket lleva la zona y el punto para el mapa del panel", () => {
+    const s = simular(flujo, [{ ubicacion: `${PUNTO_NORTE.lat},${PUNTO_NORTE.lon}` }, { texto: "sin foto" }]);
+    const t = efectoDe(s.efectos, "crear_ticket")!.datos;
+    assert.equal(t.zona, "Zona Norte");
+    assert.deepEqual(t.punto, PUNTO_NORTE);
+  });
+
+  it("el lugar escrito al pedirlo, si el geocodificador lo ubicó, también", () => {
+    const s = simular(flujo, [{ texto: "sin foto" }], contextoPrueba(), {
+      texto: "hay un basural en Lavalle 500",
+      geo: { ...PUNTO_SUR, consulta: "Lavalle 500" },
+    });
+    assert.equal(efectoDe(s.efectos, "crear_ticket")!.datos.zona, "Zona Sur");
+  });
+
+  it("al corregir el lugar, la zona sigue al lugar nuevo", () => {
+    const s = simular(flujo, [
+      { texto: "Lavalle y Salta" },
+      { ubicacion: `${PUNTO_NORTE.lat},${PUNTO_NORTE.lon}` },
+      { texto: "sin foto" },
+    ]);
+    assert.equal(efectoDe(s.efectos, "crear_ticket")!.datos.zona, "Zona Norte");
   });
 });

@@ -2814,3 +2814,51 @@ button.pildora.activa:hover {
   font-size: 0.88rem;
   font-variant-numeric: tabular-nums;
 }
+
+/* ======================================================== mapa de zonas === */
+
+.mapa-zonas {
+  height: min(62vh, 620px);
+  min-height: 360px;
+  border: 1px solid var(--linea);
+  border-radius: 12px;
+  overflow: hidden;
+  box-shadow: var(--sombra);
+  /* Leaflet apila sus paneles con z-index altos; sin esto, el mapa tapa los
+     menús y cajones del panel. */
+  isolation: isolate;
+  z-index: 0;
+}
+.mapa-controles {
+  display: flex;
+  gap: 20px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+  font-size: 0.9rem;
+  color: var(--tinta-media);
+}
+.mapa-leyenda {
+  list-style: none;
+  padding: 0;
+  margin: 14px 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 24px;
+  font-size: 0.9rem;
+}
+.mapa-leyenda .muestra {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+  margin-right: 7px;
+  vertical-align: -1px;
+}
+/* El navegador marca con un recuadro la zona tocada, como si fuera un botón. */
+.mapa-zonas path.leaflet-interactive:focus {
+  outline: none;
+}
+.mapa-zonas .leaflet-popup-content strong {
+  display: block;
+  margin-bottom: 3px;
+}

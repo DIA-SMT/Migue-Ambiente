@@ -8,6 +8,7 @@ import {
   IconoCasos,
   IconoClima,
   IconoDocumentos,
+  IconoMapa,
   IconoMensajes,
   IconoMetricas,
   IconoPersonal,
@@ -23,7 +24,7 @@ import { InsigniaAsesor } from "./InsigniaAsesor";
  * Las secciones se agrupan por para qué sirven, no por qué tabla tocan. «Lo que
  * Migue sabe» junta documentos, respuestas y textos porque son las tres formas
  * de cambiar lo que el bot contesta; «El día a día» junta lo que se mira todas
- * las mañanas. Un menú plano de siete ítems obliga a leerlos todos cada vez.
+ * las mañanas. Un menú plano obliga a leer todos los ítems cada vez.
  *
  * Las que todavía no existen se listan igual, atenuadas y sin enlace: el área ve
  * el alcance completo de lo que el panel va a administrar, y no parece que
@@ -73,6 +74,9 @@ const GRUPOS = [
       // pantalla sin entrar a mirar.
       { href: "/alertas", texto: "Pedidos de asesor", Icono: IconoAsesor, listo: true },
       { href: "/casos", texto: "Pedidos y reclamos", Icono: IconoCasos, listo: true },
+      // Al lado de los pedidos: es dónde están. Lo pidió el área con su mapa
+      // de zonas de recolección (diciembre de 2026).
+      { href: "/zonas", texto: "Mapa de zonas", Icono: IconoMapa, listo: true },
       { href: "/metricas", texto: "Métricas", Icono: IconoMetricas, listo: true },
     ],
   },

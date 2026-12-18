@@ -55,6 +55,12 @@ export interface Ubicacion {
   readonly legible: string;
   /** La cuadrilla va a tener que confirmar con el vecino antes de salir. */
   readonly aproximada: boolean;
+  /**
+   * El punto en el mapa, cuando se sabe: viene con el pin o las coordenadas, o
+   * lo agrega el flujo si el geocodificador ubicó la dirección. Sirve para
+   * saber la zona de recolección (`zonas.ts`) y para el mapa del panel.
+   */
+  readonly punto?: { readonly lat: number; readonly lon: number } | null;
 }
 
 const POR_PIN = "la ubicación que me mandaste";
@@ -129,6 +135,9 @@ export function leerPin(referencia: string): Ubicacion | null {
       (imprecisa ? ` (precisión aproximada: ${Math.round(precision!)} m)` : ""),
     legible: POR_PIN,
     aproximada: imprecisa,
+    // Con una precisión de kilómetros el punto puede caer en la otra zona: se
+    // guarda para el mapa, pero el flujo no lo usa para decidir la zona.
+    punto: { lat, lon },
   };
 }
 
@@ -160,6 +169,7 @@ export function leerEnlaceOCoordenadas(texto: string): Ubicacion | null {
         texto: `Ubicación compartida: ${enlaceDeMapa(Number(c[1]), Number(c[2]))}`,
         legible: POR_PIN,
         aproximada: false,
+        punto: { lat: Number(c[1]), lon: Number(c[2]) },
       };
     }
     // Un enlace corto (maps.app.goo.gl/…) no trae las coordenadas: hay que
@@ -178,6 +188,7 @@ export function leerEnlaceOCoordenadas(texto: string): Ubicacion | null {
       texto: `Ubicación compartida: ${enlaceDeMapa(Number(suelta[1]), Number(suelta[2]))}`,
       legible: POR_PIN,
       aproximada: false,
+      punto: { lat: Number(suelta[1]), lon: Number(suelta[2]) },
     };
   }
   return null;
