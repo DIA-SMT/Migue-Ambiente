@@ -85,9 +85,9 @@ export function resolverUbicacion(
   };
 }
 
-/** El respaldo de `ubicacion_sin_salida`. */
+/** El respaldo de `ubicacion_sin_salida`, con la misma forma que le dio la migración 048. */
 const SIN_SALIDA_POR_DEFECTO =
-  "No te preocupes: registré tu pedido y le avisé a una persona del equipo de Ambiente para que te ayude a ubicar el lugar. Te responden por este chat en el horario de atención.";
+  "✅ No te preocupes: registré tu pedido y le avisé a una persona del equipo de Ambiente para que te ayude a ubicar el lugar.\n\n💬 Te responden por este chat en el horario de atención.";
 
 /** Lo que se le dice al vecino cuando el bot deja de preguntar dónde es. */
 export function mensajeSinSalida(ctx: ContextoFlujo): MensajeSaliente {

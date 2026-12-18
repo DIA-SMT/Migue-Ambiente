@@ -499,9 +499,12 @@ export function comoMandarLaUbicacion(canal: Canal): string {
   }
 }
 
-/** El respaldo de `ubicacion_sin_direccion`, por si el área vacía el texto. */
+/**
+ * El respaldo de `ubicacion_sin_direccion`, por si el área vacía el texto. Con
+ * la misma forma que le dio la migración 048 en la base.
+ */
 export const SIN_DIRECCION_POR_DEFECTO =
-  "No hay problema. Mandame la ubicación del lugar: {como} Si no podés, contame cómo llegar: el barrio y algo que esté cerca, como una escuela, una plaza o un negocio.";
+  "No hay problema.\n\n📍 Mandame la ubicación del lugar: {como}\n\n🧭 Si no podés, contame cómo llegar: el barrio y algo que esté cerca, como una escuela, una plaza o un negocio.";
 
 /**
  * La repregunta cuando todavía no se sabe dónde. UNA pregunta, como pide el

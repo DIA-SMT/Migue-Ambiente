@@ -15,9 +15,13 @@ import { describirHorario, estaEnHorario } from "../reglas/horario.ts";
 import { interpolar } from "../texto.ts";
 import { decir, type MensajeSaliente } from "../mensajeria.ts";
 
-/** Respaldo de `asesor_fuera_de_horario`, el del bot de WhatsApp del área. */
+/**
+ * Respaldo de `asesor_fuera_de_horario`, el del bot de WhatsApp del área, en
+ * renglones como lo dejó la migración 048 en la base: si los dos difieren, el
+ * vecino ve una forma u otra según si la migración ya se aplicó.
+ */
 const FUERA_DE_HORARIO =
-  "Gracias por escribirnos 🙏 En este momento estamos fuera del horario de atención con asesores, que es {horario}. Tu pedido quedó registrado y te respondemos por este chat en cuanto estemos disponibles.";
+  "Gracias por escribirnos 🙏\n\n🕐 En este momento estamos fuera del horario de atención con asesores, que es {horario}.\n\n✅ Tu pedido quedó registrado y te respondemos por este chat en cuanto estemos disponibles.";
 
 export function mensajeDeAsesor(catalogo: Catalogo, ahora: Date): MensajeSaliente {
   const horario = horarioDeAsesores(catalogo);

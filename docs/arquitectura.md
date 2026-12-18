@@ -216,6 +216,16 @@ de [`nucleo/_puertos.ts`](../platform/packages/migue-dominio/src/nucleo/_puertos
   JSON con un campo explícito para decir que no puede responder. Lo que no se
   supo contestar queda en `sin_respuesta`, que en el panel es la lista de
   trabajo para escribir FAQs.
+- **Cómo se ve la respuesta.** El prompt de
+  [`conocimiento/responder.ts`](../platform/packages/migue-dominio/src/conocimiento/responder.ts)
+  fija, fuera del estilo que se edita en el panel, la forma del texto: plano,
+  sin markdown, y cuando enumera tres cosas o más, una por renglón con un ícono
+  y todos sus detalles. Está fijo en el código porque la forma la deciden los
+  canales, que muestran los saltos de renglón y los íconos pero no el markdown,
+  y porque un estilo propio cargado en el panel la borraría sin que nadie lo
+  note. Se sumó el 18/12/2026, cuando el área mostró una respuesta que
+  enumeraba ocho servicios en un solo párrafo. Los textos fijos del bot siguen
+  la misma forma desde la migración 048.
 - **El menú, una vez.** Si el vecino insiste con algo que sigue sin encajar, se
   lo deriva a Migue, el asistente general del municipio (`enlace_migue`). Ver la
   migración 026.

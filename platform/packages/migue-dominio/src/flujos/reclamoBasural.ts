@@ -78,10 +78,11 @@ interface DatosBasural extends DatosFlujo {
 //
 // Los tres se pueden editar desde el panel, y los tres tienen respaldo acá: la
 // migración que los siembra puede llegar a la base después que el código, y un
-// vecino no puede recibir «[falta texto: …]».
+// vecino no puede recibir «[falta texto: …]». El de la ubicación va en
+// renglones, igual que en la base desde la migración 048.
 
 const PEDIR_UBICACION =
-  "Para que una cuadrilla lo encuentre necesito saber dónde está: una esquina (por ejemplo, 9 de Julio y Matheu), calle y altura, o la ubicación de Google Maps. Si tenés una foto del lugar, mandala también.";
+  "Para que una cuadrilla lo encuentre necesito saber dónde está:\n\n📍 una esquina (por ejemplo, 9 de Julio y Matheu)\n🏠 calle y altura\n🗺️ o la ubicación de Google Maps\n\n📸 Si tenés una foto del lugar, mandala también.";
 
 const PEDIR_FOTO =
   "¿Tenés una foto del lugar? Ayuda al equipo a saber qué hace falta para limpiarlo. Si no tenés, escribí «sin foto» y lo registro igual.";
