@@ -8,8 +8,17 @@
  * repregunta que corresponde, y decide cuándo dejar de preguntar y pasarle el
  * caso a una persona.
  */
-import { configSla, leerTexto, reglasDeCarga, tieneTexto, type ZonaRecoleccion } from "../datos/catalogo.ts";
+import {
+  configSla,
+  leerConfig,
+  leerTexto,
+  reglasDeCarga,
+  tieneTexto,
+  type ZonaRecoleccion,
+} from "../datos/catalogo.ts";
 import { diaDeCarga, vencimientoDesdeCarga, zonaDelPunto } from "../reglas/zonas.ts";
+import { barriosMencionados, lugarDelPunto, lugarQueContieneATodos } from "../reglas/territorio.ts";
+import { BARRIOS, DISTRITOS, type Distrito } from "../territorio/capas.ts";
 import { decir, textoEfectivo, type MensajeEntrante, type MensajeSaliente } from "../mensajeria.ts";
 import {
   leerUbicacion,
@@ -187,16 +196,81 @@ export function conPunto<U extends Pick<Ubicacion, "texto"> & { readonly punto?:
   return { ...ubicacion, punto: { lat: geo.lat, lon: geo.lon } };
 }
 
+/** Lo que hace falta de un lugar para saber dónde cae. */
+type LugarUbicable = Pick<Ubicacion, "aproximada"> & {
+  readonly texto?: string;
+  readonly punto?: Ubicacion["punto"];
+};
+
+/** La zona, el barrio y el distrito de un lugar; cada uno null si no se sabe. */
+export interface TerritorioDelLugar {
+  readonly zona: ZonaRecoleccion | null;
+  readonly barrio: string | null;
+  readonly distrito: Distrito | null;
+}
+
+const SIN_TERRITORIO: TerritorioDelLugar = { zona: null, barrio: null, distrito: null };
+
+/**
+ * Dónde cae el lugar: zona de recolección, barrio y distrito.
+ *
+ * Con un punto confiable —un pin preciso, o la dirección que encontró el
+ * geocodificador— todo sale del punto. Sin él, lo que el vecino nombró: si
+ * escribió «barrio Oeste II» (y uno solo), ese es el barrio; el distrito y la
+ * zona se saben si el barrio cae ENTERO en uno de ellos. Así quien vive donde
+ * las calles no tienen nombre ni altura igual sabe qué día entra su retiro.
+ *
+ * La zona por el barrio se apaga desde Reglas con `ubicar_por_barrio`: es lo
+ * único de acá que cambia lo que se le dice al vecino. El barrio y el distrito
+ * sólo van al ticket, para el panel.
+ *
+ * Un pin impreciso no decide nada por sí mismo: una ubicación a 400 m puede
+ * caer en el barrio de al lado.
+ */
+export function territorioDelLugar(ctx: ContextoFlujo, lugar: LugarUbicable | null): TerritorioDelLugar {
+  if (lugar === null) return SIN_TERRITORIO;
+
+  const nombrados = barriosMencionados(lugar.texto ?? "", BARRIOS);
+  const unNombre = new Set(nombrados.map((b) => b.nombre)).size === 1;
+
+  if (lugar.punto && !lugar.aproximada) {
+    const barrio = lugarDelPunto(lugar.punto, BARRIOS)?.nombre ?? (unNombre ? nombrados[0]!.nombre : null);
+    return {
+      zona: zonaDelPunto(lugar.punto, ctx.catalogo.zonas),
+      barrio,
+      distrito: lugarDelPunto(lugar.punto, DISTRITOS),
+    };
+  }
+
+  if (!unNombre) return SIN_TERRITORIO;
+  return {
+    zona:
+      leerConfig(ctx.catalogo, "ubicar_por_barrio", true) === true
+        ? lugarQueContieneATodos(nombrados, ctx.catalogo.zonas)
+        : null,
+    barrio: nombrados[0]!.nombre,
+    distrito: lugarQueContieneATodos(nombrados, DISTRITOS),
+  };
+}
+
 /**
  * La zona de recolección del lugar, o null si no se puede saber con
- * confianza: sin punto, con un pin impreciso, o fuera de todas las zonas.
+ * confianza: sin punto ni barrio, con un pin impreciso, fuera de todas las
+ * zonas, o en un barrio que cruza el borde entre dos.
  */
-export function zonaDelLugar(
-  ctx: ContextoFlujo,
-  lugar: Pick<Ubicacion, "aproximada"> & { readonly punto?: Ubicacion["punto"] } | null,
-): ZonaRecoleccion | null {
-  if (!lugar?.punto || lugar.aproximada) return null;
-  return zonaDelPunto(lugar.punto, ctx.catalogo.zonas);
+export function zonaDelLugar(ctx: ContextoFlujo, lugar: LugarUbicable | null): ZonaRecoleccion | null {
+  return territorioDelLugar(ctx, lugar).zona;
+}
+
+/** Lo que va al ticket del territorio de un lugar. */
+export function territorioParaElTicket(
+  territorio: TerritorioDelLugar,
+): { readonly zona: string | null; readonly barrio: string | null; readonly distrito: number | null } {
+  return {
+    zona: territorio.zona?.nombre ?? null,
+    barrio: territorio.barrio,
+    distrito: territorio.distrito?.numero ?? null,
+  };
 }
 
 /** El día de carga y el vencimiento de un retiro en esa zona. */

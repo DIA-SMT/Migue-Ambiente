@@ -577,6 +577,69 @@ describe("la zona del pedido (045)", () => {
   });
 });
 
+describe("el barrio y el distrito del pedido (047)", () => {
+  const hastaDireccion = [{ imagen: "foto1" }, { texto: "3 bolsas de escombros" }];
+  const pin = (p: { lat: number; lon: number }) => `${p.lat},${p.lon}`;
+
+  it("con un pin, el barrio y el distrito salen del punto", () => {
+    const s = simular(flujo, [...hastaDireccion, { ubicacion: pin(PUNTO_SUR) }]);
+    const t = efectoDe(s.efectos, "crear_ticket")!.datos;
+    assert.equal(t.barrio, "Sur");
+    assert.equal(t.distrito, 10);
+    assert.equal(t.zona, "Zona Sur");
+  });
+
+  it("sin calle ni altura, el barrio que nombra dice la zona si cae entero en ella", () => {
+    // Quien vive donde las calles no tienen nombre: no hay punto, pero el
+    // barrio Oeste II está todo adentro de Zona Norte (en las zonas de prueba).
+    const s = simular(flujo, [...hastaDireccion, { texto: "Barrio Oeste II manzana C casa 14" }]);
+    const confirmacion = s.dichos.at(-1)!;
+    assert.ok(dijo([confirmacion], "Zona Norte"), confirmacion);
+    assert.ok(dijo([confirmacion], "viernes 21 de agosto"), "el día de la orden de su zona");
+
+    const t = efectoDe(s.efectos, "crear_ticket")!.datos;
+    assert.equal(t.barrio, "Oeste II");
+    assert.equal(t.distrito, 1);
+    assert.equal(t.zona, "Zona Norte");
+    assert.equal(t.diaCarga, "2026-08-21");
+    assert.equal(t.punto ?? null, null, "no se inventa un punto: no se sabe la casa");
+  });
+
+  it("un nombre que es de dos barrios en zonas distintas no decide la zona", () => {
+    // Hay dos «San José»: uno en cada zona de prueba, y en distritos distintos.
+    const s = simular(flujo, [...hastaDireccion, { texto: "Barrio San José manzana 4 casa 12" }]);
+    const t = efectoDe(s.efectos, "crear_ticket")!.datos;
+    assert.equal(t.barrio, "San Jose", "el barrio sí: es el mismo nombre");
+    assert.equal(t.zona ?? null, null);
+    assert.equal(t.distrito ?? null, null);
+    assert.ok(!dijo([s.dichos.at(-1)!], "orden del"), "confirma como siempre");
+  });
+
+  it("con `ubicar_por_barrio` apagado, el barrio va al ticket pero no decide la zona", () => {
+    const config = new Map(catalogoPrueba().configuracion);
+    config.set("ubicar_por_barrio", false);
+    const ctx = contextoPrueba(catalogoPrueba({ configuracion: config }));
+    const s = simular(flujo, [...hastaDireccion, { texto: "Barrio Oeste II manzana C casa 14" }], ctx);
+    const t = efectoDe(s.efectos, "crear_ticket")!.datos;
+    assert.equal(t.barrio, "Oeste II");
+    assert.equal(t.zona ?? null, null);
+    assert.ok(!dijo([s.dichos.at(-1)!], "orden del"));
+  });
+
+  it("un pin impreciso tampoco decide el barrio", () => {
+    const s = simular(flujo, [...hastaDireccion, { ubicacion: `${pin(PUNTO_SUR)},900` }]);
+    const t = efectoDe(s.efectos, "crear_ticket")!.datos;
+    assert.equal(t.barrio ?? null, null);
+    assert.equal(t.distrito ?? null, null);
+  });
+
+  it("una calle que se llama como un barrio no es el barrio", () => {
+    const s = simular(flujo, [...hastaDireccion, { texto: "San Martín 800" }]);
+    const t = efectoDe(s.efectos, "crear_ticket")!.datos;
+    assert.equal(t.barrio ?? null, null);
+  });
+});
+
 describe("otro tipo de residuo (045)", () => {
   /** Los ids que ofrece la pregunta del tipo de residuo. */
   const ofrecidas = (ctx = contextoPrueba()) =>

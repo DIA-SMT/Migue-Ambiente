@@ -2460,6 +2460,69 @@ begin
 end $$;
 \echo '   OK: las zonas tienen forma, otro residuo tiene limite, tira basura es reclamo y el panel no reescribe el seguimiento'
 
+\echo '== T · el barrio y el distrito del pedido (047) =='
+-- ===========================================================================
+-- El barrio y el distrito son lo que el bot supo del lugar, como la zona: el
+-- panel los ve y no los reescribe. Se asume el rol, como en R y S.
+do $$
+declare
+  v_oper uuid := '77777777-7777-7777-7777-777777777747';
+  n int;
+begin
+  -- 1 - La regla de la zona por el barrio esta sembrada, encendida.
+  if not exists (select 1 from public.configuracion
+                  where clave = 'ubicar_por_barrio' and valor = 'true'::jsonb) then
+    raise exception 'falta ubicar_por_barrio, o no esta encendida';
+  end if;
+
+  -- 2 - El distrito es un numero de distrito, no cualquier cosa.
+  insert into public.tickets (ticket_type, status, address, chat_id, user_name, sla_deadline,
+                              zone, neighborhood, district)
+  values ('Basural o Volcadero', 'En Proceso', 'Direccion de prueba T', '999', 'Vecino T',
+          now() + interval '3 days', 'Zona Norte', 'Oeste II', 1);
+  begin
+    update public.tickets set district = 0 where address = 'Direccion de prueba T';
+    raise exception 'district acepto el distrito 0';
+  exception when check_violation then null;
+  end;
+
+  -- 3 - El panel ve el barrio y el distrito, y no los reescribe.
+  insert into auth.users (id, email, email_confirmed_at) values (v_oper, 'operador.t@smt.gob.ar', now())
+  on conflict (id) do nothing;
+  insert into public.personal_panel (usuario_id, correo, nombre, rol)
+  values (v_oper, 'operador.t@smt.gob.ar', 'Operador T', 'operador')
+  on conflict (usuario_id) do update set activo = true;
+
+  perform set_config('request.jwt.claim.sub', v_oper::text, true);
+  set local role authenticated;
+  select count(*) into n from public.tickets
+   where address = 'Direccion de prueba T' and neighborhood = 'Oeste II' and district = 1;
+  if n <> 1 then reset role; raise exception 'el panel no ve el barrio y el distrito del pedido (%)', n; end if;
+  begin
+    update public.tickets set neighborhood = 'Otro barrio' where address = 'Direccion de prueba T';
+    reset role;
+    raise exception 'el panel pudo reescribir el barrio del pedido';
+  exception when insufficient_privilege then null;
+  end;
+  begin
+    update public.tickets set district = 2 where address = 'Direccion de prueba T';
+    reset role;
+    raise exception 'el panel pudo reescribir el distrito del pedido';
+  exception when insufficient_privilege then null;
+  end;
+  -- Lo que el equipo si gestiona sigue andando.
+  update public.tickets set status = 'Resuelto' where address = 'Direccion de prueba T';
+  get diagnostics n = row_count;
+  reset role;
+  if n <> 1 then raise exception 'el panel ya no puede cambiar el estado de un pedido con barrio'; end if;
+
+  perform set_config('request.jwt.claim.sub', '', true);
+  delete from public.tickets where address = 'Direccion de prueba T';
+  delete from public.personal_panel where usuario_id = v_oper;
+  delete from auth.users where id = v_oper;
+end $$;
+\echo '   OK: la regla esta sembrada, el distrito es un numero y el panel ve el barrio sin reescribirlo'
+
 \echo '=============================================='
 \echo ' TODAS LAS PRUEBAS FUNCIONALES PASARON'
 \echo '=============================================='

@@ -24,9 +24,11 @@
  *
  * 4. Si se sabe dónde queda el lugar en el mapa, se dice la zona, el día en
  *    que el pedido entra en la orden y el plazo contado desde ese día (ver
- *    `reglas/zonas.ts`). Si no se sabe —una esquina, un pin impreciso, una
- *    dirección que el mapa no encontró— se confirma como antes, con los días
- *    de todas las zonas: mejor eso que adivinar la zona de alguien.
+ *    `reglas/zonas.ts`). La zona sale del punto o, sin punto, del barrio que
+ *    nombró el vecino si cae entero en una zona (`territorioDelLugar`). Si no
+ *    se sabe —una esquina, un pin impreciso, una dirección que el mapa no
+ *    encontró en un barrio que cruza el borde— se confirma como antes, con los
+ *    días de todas las zonas: mejor eso que adivinar la zona de alguien.
  *
  * LO QUE YA DIJO NO SE VUELVE A PREGUNTAR. Al probarlo (diciembre de 2026),
  * «quiero que retiren 4 bolsas de escombros de Lamadrid 550» recibía, después
@@ -49,7 +51,8 @@ import {
   mensajeSinSalida,
   notaDeUbicacion,
   resolverUbicacion,
-  zonaDelLugar,
+  territorioDelLugar,
+  territorioParaElTicket,
 } from "./ubicacionEnFlujo.ts";
 import {
   detectarCategoria,
@@ -196,7 +199,8 @@ function cerrarRetiro(
 
   // Con zona y día de carga, la confirmación dice qué día y hasta cuándo. Sin
   // eso, la de siempre: el plazo desde ahora y los días de todas las zonas.
-  const zona = zonaDelLugar(ctx, lugar);
+  const territorio = territorioDelLugar(ctx, lugar);
+  const zona = territorio.zona;
   const carga = zona === null ? null : cargaEnZona(ctx, zona);
   const vencimiento = carga?.vencimiento ?? calcularVencimiento(ctx.ahora, sla);
 
@@ -247,7 +251,7 @@ function cerrarRetiro(
           fotoCategoria: d.fotoCategoria ?? null,
           fotoDetalle: d.fotoDetalle ?? null,
           notas: nota,
-          zona: zona?.nombre ?? null,
+          ...territorioParaElTicket(territorio),
           punto: lugar?.punto ?? null,
           diaCarga: carga?.dia ?? null,
         },

@@ -43,13 +43,16 @@ falló.
 | `flujos/retiroNoHabitual.ts`, `reclamoRecoleccion.ts`, `reclamoBasural.ts`, `reclamoArrojo.ts`, `programas.ts` | Los trámites |
 | `flujos/pedidoActivo.ts` | El menú de quien saluda con un pedido en curso: verlo, hacer otro o hablar con una persona |
 | `flujos/asesor.ts` | Lo que se le contesta a quien pide una persona, según esté o no en el horario de los asesores |
-| `flujos/ubicacionEnFlujo.ts` | El paso «¿dónde es?», compartido por todos los trámites, y la zona del lugar |
+| `flujos/ubicacionEnFlujo.ts` | El paso «¿dónde es?», compartido por todos los trámites, y la zona, el barrio y el distrito del lugar (`territorioDelLugar`) |
 | `flujos/opciones.ts` | Relaciona lo que el vecino escribe («1», «la primera») con las opciones ofrecidas |
 | `reglas/exclusiones.ts` | Derivaciones: gas, SAT, alumbrado, arbolado, neumáticos |
 | `reglas/cantidad.ts` | Interpreta la cantidad declarada en texto libre |
 | `reglas/volumen.ts` | Decide si el pedido entra en el servicio gratuito |
 | `reglas/sla.ts` | Calcula el plazo que el bot le promete al vecino |
 | `reglas/zonas.ts` | En qué zona cae un punto, qué día entra un retiro en la orden de su zona y desde cuándo corre el plazo |
+| `reglas/territorio.ts` | En qué barrio o distrito cae un punto (con 50 m de tolerancia en el borde, la regla de CIMBA), qué barrio nombra el vecino y en qué zona cae entero un barrio |
+| `reglas/calles.ts` | Cómo se le pregunta una dirección al buscador: calle y altura sin lo que sigue, abreviaturas expandidas y los nombres que CIMBA juntó de datos reales |
+| `territorio/capas.ts` | Los barrios y los distritos del GIS municipal, los mismos que usa CIMBA. Se importa como `@migue/dominio/territorio` |
 | `reglas/horario.ts` | Si a esta hora hay asesores, y cómo se dice el horario |
 | `reglas/cumplimiento.ts` | Si un mensaje dice que el servicio se hizo («ya pasaron», «listo») o contesta sí o no |
 | `reglas/direccion.ts`, `reglas/ubicacion.ts` | Direcciones como las escribe la gente, y todo lo que alcanza para ubicar un caso: pin de Google Maps, coordenadas, esquinas, manzana y casa |
@@ -66,7 +69,7 @@ falló.
 | `texto.ts` | Normalización y coincidencia por palabra completa |
 | `seguimientoPlazo.ts` | La pregunta que se le hace al vecino al vencer el plazo, con los botones que llevan el id del pedido. Cuándo y por dónde se manda lo decide el barrido del bot |
 | `marcadores.ts` | Qué textos aceptan marcadores como `{plazo}`, para que el panel valide bien |
-| `compartido.ts` | Lo único del dominio que también corre en el navegador, para el panel: los marcadores y la zona de un punto, que el mapa de zonas usa igual que el bot |
+| `compartido.ts` | Lo único del dominio que también corre en el navegador, para el panel: los marcadores y la zona, el barrio y el distrito de un punto, que el mapa de zonas usa igual que el bot. Las funciones, no los datos: los polígonos los sirve el panel aparte |
 | `demo.ts` | Puertos en memoria para levantar un canal sin credenciales. No va a producción |
 
 ## El catálogo
@@ -209,9 +212,42 @@ ese día. Es como respondía el bot de WhatsApp del área: un pedido del jueves 
 las 10 en Zona Sur entra en la orden del jueves; uno del jueves a las 13, en la
 del sábado.
 
+Sin punto, la zona puede salir del **barrio** que nombró el vecino («barrio
+Oeste II, manzana C casa 14»): si ese barrio cae entero en una zona, es esa
+zona. Es para quien vive donde las calles no tienen nombre ni altura, que era
+justo quien se quedaba sin día de carga. Si el barrio cruza el borde entre dos
+zonas, o hay dos barrios con ese nombre en zonas distintas, no se decide. Se
+apaga desde Reglas con `ubicar_por_barrio` (047).
+
 Sin zona —un pin impreciso, una dirección que no se encontró, una zona sin
-forma— el plazo corre desde el pedido, como antes. Así, que falle el mapa nunca
-deja un pedido sin plazo.
+forma, un barrio que cruza el borde— el plazo corre desde el pedido, como antes.
+Así, que falle el mapa nunca deja un pedido sin plazo.
+
+### Los barrios y los distritos son los de CIMBA
+
+`territorio/` tiene la capa de barrios y la de distritos del GIS municipal (327
+y 20 al 18/12/2026), copiadas de CIMBA, el sistema de bacheo de la Dirección de Obras
+Viales, con `herramientas/territorio-desde-cimba.mjs`. Así un pedido de Ambiente
+y un bache de Obras Viales dicen el mismo barrio. Con ellas viajaron las reglas
+que CIMBA ya había probado con miles de baches:
+
+- **El borde no deja a nadie afuera.** Un punto que cae sobre el límite, o a
+  pocos metros, es del lugar más cercano dentro de 50 m. Con contención pura, en
+  CIMBA el bache de la avenida que separa dos distritos quedaba sin ninguno.
+- **El barrio que nombra el vecino se reconoce por su nombre exacto**, sin
+  tildes ni mayúsculas, con «II» igual a «2» y las siglas juntas («S.M.A.T.A.»),
+  y sólo después de «barrio», «B°» o de un nombre que ya dice que es un barrio
+  («Villa…», «Asentamiento…»). «San Martín 800» es una calle; «barrio San
+  Martín», un barrio.
+- **Un barrio está en una zona si cae entero**, con 30 m de gracia: las dos capas
+  vienen de mapas distintos y donde el límite es una calle una la dibuja por el
+  medio y la otra por el cordón. Medido el 18/12/2026, de 0 a 15 m se suman 44
+  barrios y de 15 a 30 m, 5 más; ahí se aplana.
+
+No están en la base porque no son una decisión del área: son la geografía de la
+ciudad. Viajan versionadas, se prueban sin base y el bot no las vuelve a bajar
+con el catálogo cada sesenta segundos. El panel las sirve desde acá, así el mapa
+dibuja los mismos bordes con los que decide el bot.
 
 ### La dirección escrita se busca afuera, con lo mínimo
 
@@ -220,6 +256,12 @@ El dominio no sabe que existe OpenStreetMap: el orquestador llama al puerto
 el texto que se buscó). El flujo usa ese punto sólo si el texto buscado es
 exactamente la dirección que él leyó: mejor sin punto que con el de otra
 cuadra. Por eso las pruebas lo prueban sin red, con un `geo` armado a mano.
+
+Lo que sí es del dominio es **qué** se pregunta (`reglas/calles.ts`), porque es
+una regla sobre direcciones y no sobre la red: la calle y la altura sin el
+departamento ni lo que va después de una coma, «Av.» como Avenida, y los nombres
+que ningún buscador reconoce («Cris Alvarez» es Crisóstomo Álvarez), sacados de
+los reportes de calidad de CIMBA.
 
 Qué dirección se busca lo decide cada trámite con `lugarParaElMapa`, porque
 tiene que ser exactamente la que el paso va a guardar: si no, el punto no se usa,

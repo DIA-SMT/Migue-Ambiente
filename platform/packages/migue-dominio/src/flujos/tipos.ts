@@ -116,6 +116,13 @@ export interface DatosTicket {
   readonly punto?: { readonly lat: number; readonly lon: number } | null;
   /** Retiro no habitual: el día (YYYY-MM-DD) en que entra en la orden de su zona. */
   readonly diaCarga?: string | null;
+  /**
+   * El barrio y el número de distrito del lugar, con las capas del GIS
+   * municipal que usa CIMBA (ver `reglas/territorio.ts`). Por el punto, o por el
+   * barrio que nombró el vecino. Opcionales por lo mismo que la zona.
+   */
+  readonly barrio?: string | null;
+  readonly distrito?: number | null;
 }
 
 export interface DatosSolicitudPrograma {

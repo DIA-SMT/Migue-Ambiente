@@ -81,6 +81,15 @@ describe("el módulo compartido puede correr en el navegador", () => {
     assert.deepEqual([...externas], []);
   });
 
+  it("no arrastra los barrios ni los distritos", () => {
+    // Son 170 KB de polígonos. El mapa del panel los baja aparte, cuando hacen
+    // falta; si `compartido.ts` llegara a `territorio/capas.ts`, irían en el
+    // bundle de todas las pantallas del panel.
+    const { visitados } = dependenciasExternas(path.join(AQUI, "compartido.ts"));
+    const datos = visitados.filter((v) => v.endsWith(".json") || v.includes(`${path.sep}territorio${path.sep}`));
+    assert.deepEqual(datos.map((v) => path.relative(AQUI, v)), []);
+  });
+
   it("el detector de dependencias funciona de verdad", () => {
     // Sin esto, un parser roto haría pasar los dos tests de arriba por no
     // encontrar nada. Se lo apunta a un módulo que SÍ importa pdfjs.

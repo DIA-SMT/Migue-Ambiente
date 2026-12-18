@@ -10,6 +10,7 @@
     "./reglas": "./src/reglas/index.ts",
     "./ingesta": "./src/ingesta/index.ts",
     "./compartido": "./src/compartido.ts",
+    "./territorio": "./src/territorio/capas.ts",
     "./demo": "./src/demo.ts"
   },
   "scripts": {

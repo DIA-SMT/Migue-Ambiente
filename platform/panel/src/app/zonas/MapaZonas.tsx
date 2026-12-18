@@ -3,7 +3,13 @@
 import "leaflet/dist/leaflet.css";
 import { useEffect, useRef, useState } from "react";
 import type { LayerGroup, Map as MapaLeaflet } from "leaflet";
-import { leerGeometria, zonaDelPunto, type Poligonos } from "@migue/dominio/compartido";
+import {
+  leerGeometria,
+  lugarDelPunto,
+  zonaDelPunto,
+  type LugarConForma,
+  type Poligonos,
+} from "@migue/dominio/compartido";
 
 /**
  * El mapa de zonas, dibujado con Leaflet sobre OpenStreetMap.
@@ -14,8 +20,10 @@ import { leerGeometria, zonaDelPunto, type Poligonos } from "@migue/dominio/comp
  * igual aunque el mapa tarde.
  *
  * Las formas se leen con `leerGeometria` y el clic se resuelve con
- * `zonaDelPunto`, las MISMAS funciones que usa el bot. Lo que este mapa dice
- * de un punto es lo que el bot le diría a un vecino parado ahí.
+ * `zonaDelPunto` y `lugarDelPunto`, las MISMAS funciones que usa el bot. Lo que
+ * este mapa dice de un punto —zona, barrio y distrito— es lo que el bot le
+ * diría a un vecino parado ahí. Los barrios y los distritos son los del GIS
+ * municipal que usa CIMBA, servidos desde el dominio (`app/mapa/[capa]`).
  *
  * Los textos de los globos se arman con `textContent` y nunca como HTML: la
  * dirección la escribió un vecino, y Leaflet mete en la página como HTML lo
@@ -38,6 +46,8 @@ export interface PedidoDelMapa {
   readonly tipo: string;
   readonly direccion: string;
   readonly zona: string | null;
+  readonly barrio: string | null;
+  readonly distrito: number | null;
   readonly diaCarga: string | null;
   readonly vence: string | null;
   readonly lat: number;
@@ -49,6 +59,40 @@ const COLORES = ["#2e9e6b", "#0066ff", "#d6a51f", "#c74438", "#7a5cc2"];
 
 /** El centro de San Miguel de Tucumán. */
 const CENTRO: [number, number] = [-26.828, -65.217];
+
+/** Una capa del territorio: el GeoJSON para dibujar y los lugares para ubicar un punto. */
+interface Capa {
+  readonly datos: unknown;
+  readonly lugares: readonly LugarConForma[];
+}
+
+type NombreCapa = "barrios" | "distritos";
+
+/**
+ * Las capas se bajan una vez por pestaña y sólo cuando hacen falta: al
+ * prenderlas o al tocar el mapa. Son 170 KB entre las dos. Si la descarga
+ * falla, se olvida, así el próximo intento vuelve a pedirla.
+ */
+const capas = new Map<NombreCapa, Promise<Capa>>();
+
+function cargarCapa(nombre: NombreCapa): Promise<Capa> {
+  const guardada = capas.get(nombre);
+  if (guardada) return guardada;
+  const carga = fetch(`/mapa/${nombre}.geojson`).then(async (respuesta) => {
+    if (!respuesta.ok) throw new Error(String(respuesta.status));
+    const datos = (await respuesta.json()) as { features?: unknown };
+    const features = Array.isArray(datos.features) ? datos.features : [];
+    const lugares = features.flatMap((f: { properties?: { nombre?: unknown }; geometry?: unknown }) => {
+      const poligonos = leerGeometria(f.geometry ?? null);
+      const n = f.properties?.nombre;
+      return poligonos && typeof n === "string" ? [{ nombre: n, poligonos }] : [];
+    });
+    return { datos, lugares };
+  });
+  carga.catch(() => capas.delete(nombre));
+  capas.set(nombre, carga);
+  return carga;
+}
 
 /** Un globo armado con nodos de texto: la dirección del vecino nunca se interpreta como HTML. */
 function globo(titulo: string, lineas: readonly string[]): HTMLElement {
@@ -109,8 +153,10 @@ export function MapaZonas({
   const contenedor = useRef<HTMLDivElement>(null);
   const mapa = useRef<MapaLeaflet | null>(null);
   const capaBarrios = useRef<LayerGroup | null>(null);
+  const capaDistritos = useRef<LayerGroup | null>(null);
   const capaPedidos = useRef<LayerGroup | null>(null);
   const [verBarrios, setVerBarrios] = useState(false);
+  const [verDistritos, setVerDistritos] = useState(false);
   const [verPedidos, setVerPedidos] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -149,19 +195,39 @@ export function MapaZonas({
       }
       if (limites.isValid()) m.fitBounds(limites, { padding: [20, 20] });
 
-      // Tocar el mapa dice en qué zona cae ese punto, con la regla del bot.
+      // Tocar el mapa dice en qué zona, barrio y distrito cae ese punto, con
+      // las reglas del bot. La primera vez espera a que bajen las capas.
       const zonasDelBot = conForma.flatMap((z) => (z.poligonos ? [{ ...z, poligonos: z.poligonos }] : []));
       m.on("click", (e) => {
-        const zona = zonaDelPunto({ lat: e.latlng.lat, lon: e.latlng.lng }, zonasDelBot);
-        const contenido = zona
-          ? globo(zona.nombre, [
-              `Días de carga: ${zona.dias}`,
-              ...(zona.horaSacar ? [`Se sacan a las ${zona.horaSacar}`] : []),
-            ])
-          : globo("Fuera de las zonas", [
-              "Un pedido de acá no tiene día de carga: Migue lo confirma con el plazo desde el pedido.",
-            ]);
-        L.popup().setLatLng(e.latlng).setContent(contenido).openOn(m);
+        const punto = { lat: e.latlng.lat, lon: e.latlng.lng };
+        const zona = zonaDelPunto(punto, zonasDelBot);
+        void Promise.all([cargarCapa("barrios"), cargarCapa("distritos")])
+          .then(
+            ([barrios, distritos]) => [
+              lugarDelPunto(punto, barrios.lugares)?.nombre ?? null,
+              lugarDelPunto(punto, distritos.lugares)?.nombre ?? null,
+            ],
+            // Sin las capas, el globo dice la zona igual.
+            () => [null, null],
+          )
+          .then(([barrio, distrito]) => {
+            if (mapa.current !== m) return;
+            const territorio = [
+              ...(barrio ? [`Barrio ${barrio}`] : []),
+              ...(distrito ? [distrito] : []),
+            ];
+            const contenido = zona
+              ? globo(zona.nombre, [
+                  `Días de carga: ${zona.dias}`,
+                  ...(zona.horaSacar ? [`Se sacan a las ${zona.horaSacar}`] : []),
+                  ...territorio,
+                ])
+              : globo("Fuera de las zonas", [
+                  "Un pedido de acá no tiene día de carga: Migue lo confirma con el plazo desde el pedido.",
+                  ...territorio,
+                ]);
+            L.popup().setLatLng(e.latlng).setContent(contenido).openOn(m);
+          });
       });
 
       capaPedidos.current = L.layerGroup().addTo(m);
@@ -172,6 +238,7 @@ export function MapaZonas({
       mapa.current?.remove();
       mapa.current = null;
       capaBarrios.current = null;
+      capaDistritos.current = null;
       capaPedidos.current = null;
     };
     // Las zonas vienen del servidor y no cambian mientras la pantalla está abierta.
@@ -206,6 +273,8 @@ export function MapaZonas({
             globo(p.tipo, [
               p.direccion,
               p.zona ? `Zona: ${p.zona}` : "Sin zona: el punto cae fuera de las zonas",
+              ...(p.barrio ? [`Barrio ${p.barrio}`] : []),
+              ...(p.distrito ? [`Distrito ${p.distrito}`] : []),
               ...(p.diaCarga ? [`Orden del ${diaCorto(p.diaCarga)}`] : []),
               ...(p.vence ? [`Vence el ${fechaCorta(p.vence)}`] : []),
             ]),
@@ -218,27 +287,54 @@ export function MapaZonas({
     };
   }, [pedidos, verPedidos]);
 
-  // Los barrios: se bajan la primera vez que alguien los pide (son 150 KB).
-  useEffect(() => {
+  // Los barrios y los distritos: se bajan la primera vez que alguien los pide.
+  useEffect(
+    () =>
+      alternarCapa(capaBarrios, verBarrios, "barrios", {
+        color: "#3c5349",
+        weight: 0.8,
+        fillOpacity: 0,
+        dashArray: "3 3",
+      }),
+    [verBarrios],
+  );
+  useEffect(
+    () =>
+      alternarCapa(capaDistritos, verDistritos, "distritos", {
+        color: "#7a5cc2",
+        weight: 1.6,
+        fillOpacity: 0,
+      }),
+    [verDistritos],
+  );
+
+  /**
+   * Prende o apaga una capa del territorio. Devuelve la limpieza del efecto:
+   * si se apaga antes de que termine de bajar, no se agrega.
+   */
+  function alternarCapa(
+    referencia: { current: LayerGroup | null },
+    ver: boolean,
+    nombre: NombreCapa,
+    estilo: { color: string; weight: number; fillOpacity: number; dashArray?: string },
+  ): () => void {
     let cancelado = false;
     (async () => {
       const m = mapa.current;
       if (!m) return;
-      if (!verBarrios) {
-        capaBarrios.current?.remove();
+      if (!ver) {
+        referencia.current?.remove();
         return;
       }
       const L = await import("leaflet");
-      if (!capaBarrios.current) {
-        const respuesta = await fetch("/mapa/barrios.geojson");
-        if (!respuesta.ok) throw new Error(String(respuesta.status));
-        const datos = await respuesta.json();
+      if (!referencia.current) {
+        const capa = await cargarCapa(nombre);
         if (cancelado) return;
-        capaBarrios.current = L.geoJSON(datos, {
-          style: { color: "#3c5349", weight: 0.8, fillOpacity: 0, dashArray: "3 3" },
-          onEachFeature: (f, capa) => {
-            const nombre = (f.properties as { nombre?: string } | null)?.nombre;
-            if (nombre) capa.bindTooltip(nombre, { sticky: true });
+        referencia.current = L.geoJSON(capa.datos as Parameters<typeof L.geoJSON>[0], {
+          style: estilo,
+          onEachFeature: (f, c) => {
+            const n = (f.properties as { nombre?: string } | null)?.nombre;
+            if (n) c.bindTooltip(n, { sticky: true });
           },
           // Tocables para mostrar el nombre. El clic sigue llegando al mapa
           // (Leaflet lo propaga por defecto), así que adentro de un barrio
@@ -246,12 +342,12 @@ export function MapaZonas({
           interactive: true,
         });
       }
-      if (!cancelado && mapa.current) capaBarrios.current.addTo(mapa.current);
-    })().catch(() => setError("No pude cargar los barrios."));
+      if (!cancelado && mapa.current) referencia.current.addTo(mapa.current);
+    })().catch(() => setError(`No pude cargar los ${nombre}.`));
     return () => {
       cancelado = true;
     };
-  }, [verBarrios]);
+  }
 
   const sinForma = zonas.filter((z) => z.activa && !leerGeometria(z.poligono));
 
@@ -274,6 +370,10 @@ export function MapaZonas({
         <label>
           <input type="checkbox" checked={verBarrios} onChange={(e) => setVerBarrios(e.target.checked)} />{" "}
           Barrios
+        </label>
+        <label>
+          <input type="checkbox" checked={verDistritos} onChange={(e) => setVerDistritos(e.target.checked)} />{" "}
+          Distritos
         </label>
       </div>
 

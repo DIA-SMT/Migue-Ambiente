@@ -3,6 +3,23 @@
 Scripts que se corren a mano. No son tests: los tests verifican reglas, esto
 mira qué le pasa a los documentos de verdad.
 
+## `territorio-desde-cimba.mjs`
+
+Trae los barrios y los distritos del GIS municipal desde el repo de CIMBA
+(DIA-SMT/CIMBA) a `src/territorio/`. Es la única forma en que entran: si el GIS
+cambia y CIMBA lo actualiza, se vuelve a correr y el diff muestra qué barrios
+cambiaron. No sale a internet ni toca la base.
+
+```bash
+node herramientas/territorio-desde-cimba.mjs ~/ruta/al/repo/de/CIMBA
+```
+
+Se queda sólo con el nombre (y el número del distrito), pasa todo a MultiPolygon
+y arregla mayúsculas rotas del GIS («Juan Xxiii»). No corrige ortografías: eso
+sería decidir cómo se llama un barrio. Después de correrla, `pnpm test`: la
+prueba de `reglas/territorio.test.ts` verifica que cada barrio se lea y se
+encuentre por su nombre.
+
 Todos se corren **desde la raíz del paquete** (`platform/packages/migue-dominio`).
 
 ## `medir-ingesta.mjs`

@@ -20,8 +20,8 @@ export const dynamic = "force-dynamic";
  * del mapa original: ese mapa trae una frecuencia por zona que no coincide con
  * los días de carga de los residuos no habituales.
  *
- * Al navegador llega lo justo para dibujar: tipo, dirección, zona y fechas de
- * cada pedido. Ni el nombre ni el chat del vecino.
+ * Al navegador llega lo justo para dibujar: tipo, dirección, zona, barrio,
+ * distrito y fechas de cada pedido. Ni el nombre ni el chat del vecino.
  */
 export default async function PaginaZonas() {
   const persona = await personaActual();
@@ -62,6 +62,8 @@ export default async function PaginaZonas() {
       tipo: String(t["ticket_type"] ?? "Pedido"),
       direccion: String(t["address"] ?? ""),
       zona: (t["zone"] ?? null) as string | null,
+      barrio: (t["neighborhood"] ?? null) as string | null,
+      distrito: (t["district"] ?? null) as number | null,
       diaCarga: (t["pickup_date"] ?? null) as string | null,
       vence: (t["sla_deadline"] ?? null) as string | null,
       lat: Number(t["latitude"]),
@@ -80,8 +82,9 @@ export default async function PaginaZonas() {
         <p className="bajada">
           Las zonas de recolección que usa Migue para decirle a cada vecino qué día entra su pedido
           en la orden, y los pedidos en curso de los últimos 30 días que tienen ubicación. Tocá
-          cualquier punto del mapa para ver en qué zona cae. Los días y la hora se cambian en
-          Reglas → Puntos y Zonas.
+          cualquier punto del mapa para ver en qué zona, barrio y distrito cae. Los barrios y los
+          distritos son los del GIS municipal, los mismos que usa CIMBA. Los días y la hora se
+          cambian en Reglas → Puntos y Zonas.
         </p>
 
         {error && <div className="aviso mal">No pude leer el mapa: {error.message}</div>}

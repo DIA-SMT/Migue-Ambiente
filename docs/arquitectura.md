@@ -7,8 +7,10 @@ en el código. No reemplaza a los README de cada carpeta: les dice dónde entrar
 > Verificado contra el código el 16/12/2026 (commit `e2a655d`). Lo que trajo la
 > migración 045 —zonas con forma, el pedido en curso, el seguimiento del plazo,
 > el reclamo por alguien que tira basura y el mapa del panel— se verificó el
-> 17/12/2026. Si cambiás algo de lo que se cuenta acá —un proceso, un canal, una
-> tabla, el orden de resolución—, actualizá esta página en el mismo PR.
+> 17/12/2026, y lo de la 047 —los barrios y distritos de CIMBA y el
+> geocodificador con sus reglas— el 18/12/2026. Si cambiás algo de lo que se
+> cuenta acá —un proceso, un canal, una tabla, el orden de resolución—,
+> actualizá esta página en el mismo PR.
 
 ---
 
@@ -110,16 +112,25 @@ contesta con un botón que abre el chat web, con un enlace sólo suyo
 dirección escrita, el bot le pregunta a Nominatim, el buscador de
 OpenStreetMap
 ([`geocodificador.ts`](../platform/bots/migue-ambiente/src/geocodificador.ts)).
-Sale sólo la calle y la altura, nunca el nombre ni el teléfono; se acepta sólo
-un resultado a nivel de casa, se respeta el límite de una consulta por segundo
-del servicio público y lo ya buscado se recuerda en memoria. Si no contesta, el
-trámite sigue sin zona. Qué dirección se busca lo decide cada trámite
-(`lugarParaElMapa`): la misma que va a guardar como lugar, y nada más. En
-«Alguien tira basura», mientras se pide la foto de la patente, se busca sólo lo
-que el vecino presenta como lugar («fue en Lamadrid 550»), para no mandar afuera
-la descripción de un vehículo. `NOMINATIM_URL` apunta a otra instancia si algún día
-hace falta; vacía, usa la pública. Se apaga desde Reglas con
-`geocodificar_direcciones`.
+Sale sólo la calle y la altura, nunca el nombre, el teléfono ni el departamento;
+se acepta sólo la casa con la altura pedida, se respeta el límite de una
+consulta por segundo del servicio público y lo ya buscado se recuerda en
+memoria. Si no contesta, el trámite sigue sin zona. Qué dirección se busca lo
+decide cada trámite (`lugarParaElMapa`): la misma que va a guardar como lugar,
+y nada más. En «Alguien tira basura», mientras se pide la foto de la patente,
+se busca sólo lo que el vecino presenta como lugar («fue en Lamadrid 550»),
+para no mandar afuera la descripción de un vehículo. `NOMINATIM_URL` apunta a
+otra instancia si algún día hace falta; vacía, usa la pública. Se apaga desde
+Reglas con `geocodificar_direcciones`.
+
+Cómo pregunta lo aprendió CIMBA, el sistema de bacheo de la Municipalidad, con
+miles de direcciones de esta misma ciudad, y se trajo en diciembre de 2026: la
+consulta estructurada (calle y altura por separado) con varios candidatos, y si
+no trae nada, el texto libre; «Av.» como Avenida, y los nombres que ningún
+buscador reconoce, como «Cris Alvarez» por Crisóstomo Álvarez
+([`reglas/calles.ts`](../platform/packages/migue-dominio/src/reglas/calles.ts)).
+Antes se aceptaba cualquier resultado a nivel casa, y «Gral. Paz 1200» caía en
+una casa de otra calle que tenía «Gral.» en el nombre.
 
 ---
 
@@ -230,6 +241,21 @@ plazo corre desde las 16 h de ese día, como hacía el bot de WhatsApp del área
 Los reclamos guardan la zona y el punto, para el mapa del panel. Un pin
 impreciso (más de 150 m) no decide la zona, y sin zona todo sigue como antes de
 la 045: el plazo corre desde el pedido.
+
+**El barrio y el distrito.** Desde la 047 cada pedido guarda también su barrio
+y su distrito, con las capas del GIS municipal que usa CIMBA
+([`territorio/`](../platform/packages/migue-dominio/src/territorio),
+[`reglas/territorio.ts`](../platform/packages/migue-dominio/src/reglas/territorio.ts)):
+salen del punto, con 50 m de tolerancia en el borde como en CIMBA, o del barrio
+que nombró el vecino («barrio Oeste II, manzana C casa 14»). Sin punto, si ese
+barrio cae entero en una zona, también dice la zona y con ella el día de la
+orden: es para quien vive donde las calles no tienen nombre ni altura. Si el
+barrio cruza el borde, no se decide. Se apaga desde Reglas con
+`ubicar_por_barrio`.
+
+Las esquinas todavía no se ubican en el mapa. CIMBA lo hace cruzando el trazado
+de las calles de OpenStreetMap, que baja una vez de Overpass; el 18/12/2026 no
+se pudo bajar desde el entorno de trabajo, y queda pendiente.
 
 **Lo que el vecino ya dijo no se le vuelve a preguntar.** Los trámites que piden
 un lugar leen el mensaje con que el vecino los pidió (`iniciar`) y lo que manda
@@ -390,8 +416,8 @@ paquete.
 | El día a día | Clima | `/clima` | Los votos del vecino, con la respuesta que valoró al lado |
 | | Interacciones | `/interacciones` | Cada consulta, con la charla completa desplegable |
 | | Pedidos de asesor | `/alertas` | Vecinos que pidieron hablar con una persona |
-| | Pedidos y reclamos | `/casos` | Tickets y solicitudes, con la foto y su veredicto, la zona, el día de la orden y lo que contestó el vecino al vencer el plazo |
-| | Mapa de zonas | `/zonas` | Las zonas Norte y Sur con sus días, los barrios y los pedidos en curso que tienen punto |
+| | Pedidos y reclamos | `/casos` | Tickets y solicitudes, con la foto y su veredicto, la zona, el barrio, el distrito, el día de la orden y lo que contestó el vecino al vencer el plazo |
+| | Mapa de zonas | `/zonas` | Las zonas Norte y Sur con sus días, los barrios y distritos de CIMBA y los pedidos en curso que tienen punto |
 | | Métricas | `/metricas` | A cuánta gente atendió, cómo resolvió, qué documentos usó, costo y velocidad |
 | Administración | Personal | `/personal` | Quién entra al panel |
 
@@ -400,9 +426,14 @@ que sólo redirige a Interacciones para no romper enlaces viejos.
 
 El mapa de zonas usa Leaflet con los mosaicos de OpenStreetMap: los pide el
 navegador de quien lo mira, no el servidor. Al navegador llegan, de cada pedido,
-el tipo, la dirección, la zona, las fechas y el punto; ni el nombre ni el chat
-del vecino. Las zonas se dibujan con la misma función con la que el bot decide
-la zona de un punto (`compartido.ts`), así lo que se ve es lo que el bot usa.
+el tipo, la dirección, la zona, el barrio, el distrito, las fechas y el punto;
+ni el nombre ni el chat del vecino. Las zonas se dibujan con la misma función con
+la que el bot decide la zona de un punto (`compartido.ts`), así lo que se ve es
+lo que el bot usa. Los barrios y los distritos, igual: el panel los sirve desde
+el dominio en `/mapa/barrios.geojson` y `/mapa/distritos.geojson`
+([`app/mapa/[capa]/route.ts`](../platform/panel/src/app/mapa/[capa]/route.ts)),
+armados en el build, y el clic en el mapa dice zona, barrio y distrito con las
+funciones del bot.
 
 Un cambio en el panel llega al bot en menos de un minuto sin reiniciar nada: el
 bot cachea el catálogo 60 segundos.
@@ -440,7 +471,7 @@ que crea cada tabla. Cómo se aplican y se prueban está en
 | | `mensajes` | Cada mensaje, entrante o saliente, con su traza | bot | 004 |
 | | `sin_respuesta` | Preguntas que no se pudieron contestar, agrupadas | bot (el panel las resuelve) | 004 |
 | | `valoraciones` | Votos y comentarios del vecino | bot | 022 |
-| **Pedidos** | `tickets` | Retiros y reclamos. Desde la 045, también la zona, el punto, el día de la orden y lo que contestó el vecino al vencer el plazo | bot (el panel cambia el estado) | 000 |
+| **Pedidos** | `tickets` | Retiros y reclamos. Desde la 045, también la zona, el punto, el día de la orden y lo que contestó el vecino al vencer el plazo; desde la 047, el barrio y el distrito | bot (el panel cambia el estado) | 000 |
 | | `program_requests` | Solicitudes de programas (Educa, Transforma, Separa) | bot | 000 |
 | | `alertas_asesor` | Pedidos de hablar con una persona | bot (el panel los atiende) | 037 |
 | **Operación** | `trabajos` | La cola del worker | panel y bot | 006 |
@@ -466,6 +497,7 @@ Claves de `configuracion` que conviene conocer:
 | `orden_hora_corte`, `plazo_desde_hora` | Hasta qué hora un retiro entra en la orden del día, y desde qué hora de ese día corre el plazo |
 | `asesor_dias`, `asesor_desde`, `asesor_hasta` | El horario de los asesores. Fuera de él, el pedido de asesor se toma igual y se le dice al vecino que lo atienden al volver |
 | `geocodificar_direcciones` | Si una dirección escrita se manda a OpenStreetMap para saber su zona |
+| `ubicar_por_barrio` | Si, sin punto, el barrio que nombra el vecino puede decidir la zona (cuando cae entero en una) |
 
 ---
 
@@ -503,6 +535,8 @@ Claves de `configuracion` que conviene conocer:
 | **Seguimiento del plazo** | La pregunta, al vencer el plazo, de si el servicio se hizo |
 | **Cumplimiento** | Lo que contestó el vecino a esa pregunta: `cumplido` o `incumplido` |
 | **Geocodificar** | Buscar el punto de una dirección escrita, para saber su zona |
+| **Barrio / distrito** | Las divisiones de la ciudad del GIS municipal, las mismas que usa CIMBA. Se guardan en cada pedido; un barrio que cae entero en una zona dice la zona |
+| **CIMBA** | El sistema de bacheo de la Dirección de Obras Viales (repo DIA-SMT/CIMBA). Migue usa sus capas de barrios y distritos y sus reglas para buscar direcciones |
 | **Invitación** | Un canal que, en vez de conversar, manda un botón al chat web |
 | **Enlace / sesión** | En el chat web: el enlace presta los datos de contacto; la sesión (cookie) es la identidad |
 
@@ -527,7 +561,12 @@ romper cualquiera rompe algo en otro lado.
   encuesta, ni el geocodificador.
 - **A un servicio de afuera, lo mínimo.** Al geocodificador le llega la calle y
   la altura, sin nombre ni teléfono; al navegador que dibuja el mapa del panel,
-  el pedido sin quién lo hizo.
+  el pedido sin quién lo hizo. El barrio y el distrito se calculan acá, sin
+  salir a ningún lado.
+- **La ciudad es la misma que la de CIMBA.** Barrios y distritos salen de la
+  capa del GIS municipal que usa el sistema de bacheo, para que un pedido de
+  Ambiente y un bache de Obras Viales digan el mismo barrio. Se actualizan con
+  `herramientas/territorio-desde-cimba.mjs`, nunca a mano.
 - **RLS es la seguridad.** `service_role` vive sólo en el bot y el worker. Toda
   tabla nueva se crea con RLS activo.
 - **Lo caliente en Redis, lo durable en Supabase.** Si Redis se vacía, se pierden

@@ -54,6 +54,20 @@ export {
 } from "./zonas.ts";
 
 export {
+  lugarDelPunto,
+  lugarQueContieneLaForma,
+  lugarQueContieneATodos,
+  barriosMencionados,
+  distanciaM,
+  distanciaAlBordeM,
+  TOLERANCIA_BORDE_M,
+  TOLERANCIA_FORMA_M,
+  type LugarConForma,
+} from "./territorio.ts";
+
+export { calleParaBuscar, calleYAltura } from "./calles.ts";
+
+export {
   estaEnHorario,
   describirHorario,
   HORARIO_POR_DEFECTO,

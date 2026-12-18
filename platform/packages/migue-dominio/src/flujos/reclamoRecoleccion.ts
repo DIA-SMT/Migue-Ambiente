@@ -32,7 +32,8 @@ import {
   mensajeSinSalida,
   notaDeUbicacion,
   resolverUbicacion,
-  zonaDelLugar,
+  territorioDelLugar,
+  territorioParaElTicket,
 } from "./ubicacionEnFlujo.ts";
 import type {
   Arranque,
@@ -351,7 +352,7 @@ function cerrarReclamo(
         fotoCategoria: d.fotoCategoria ?? null,
         fotoDetalle: d.fotoDetalle ?? null,
         notas: notas.length > 0 ? notas.join(" ") : null,
-        zona: zonaDelLugar(ctx, lugar)?.nombre ?? null,
+        ...territorioParaElTicket(territorioDelLugar(ctx, lugar)),
         punto: lugar?.punto ?? null,
       },
     },
