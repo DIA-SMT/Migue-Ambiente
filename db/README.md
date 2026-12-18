@@ -77,6 +77,7 @@ PR.
 | `045_reglas_del_bot_del_area_y_zonas.sql` | Las reglas del bot de WhatsApp del área: la forma de cada zona, la zona y el seguimiento del pedido, la hora de corte de la orden, el horario de los asesores, «otro tipo de residuo», los electrónicos como voluminosos y «alguien tira basura» como reclamo |
 | `046_lo_que_ya_dijo_no_se_pregunta.sql` | El texto `reclamo_completar`: cuando el vecino ya dijo dónde al pedir el reclamo por falta de recolección, se le confirma el lugar y se le pide sólo lo que falta |
 | `047_barrio_y_distrito.sql` | El barrio y el distrito de cada pedido, con las capas del GIS municipal que usa CIMBA, y `ubicar_por_barrio`: si el barrio que nombra el vecino puede decidir la zona |
+| `048_mensajes_largos_en_renglones.sql` | Los textos largos del bot, de las derivaciones y del aviso de límite, en renglones y con íconos, con las mismas palabras. Sólo cambia los que siguen como los dejó la semilla: lo que el área editó queda como está |
 
 ## Decisiones que conviene conocer
 

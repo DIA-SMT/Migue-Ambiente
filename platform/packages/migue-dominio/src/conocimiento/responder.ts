@@ -329,6 +329,36 @@ function instrucciones(catalogo: Catalogo): string {
     // silencioso, así que no se puede borrar desde el panel.
     "Texto plano. Sin asteriscos, sin markdown, sin encabezados.",
     "",
+    // También clavado, y por una razón parecida: no es cómo HABLA Migue, que es
+    // del área y está en el estilo editable, sino cómo se VE lo que escribe en
+    // un teléfono. En diciembre de 2026 el área mostró una respuesta a «¿qué
+    // ofrece la Secretaría?» que enumeraba ocho servicios en un solo párrafo, con
+    // paréntesis adentro: correcta e ilegible. Si estuviera en el estilo, un
+    // estilo propio cargado desde el panel la borraría sin que nadie lo note.
+    //
+    // Los tres canales muestran los saltos de renglón y los emojis tal cual:
+    // Telegram sin `parse_mode`, WhatsApp como texto, y el chat web con
+    // `whitespace-pre-wrap`. Por eso son emojis y no guiones ni asteriscos, que
+    // WhatsApp convierte en formato.
+    //
+    // La última regla es la que importa: el formato ordena, no cambia lo que se
+    // dice. El modelo no puede agregar ni sacar un dato para que la lista quede
+    // más pareja.
+    "Cómo se ve la respuesta (el vecino la lee en el teléfono):",
+    "- Si nombrás tres cosas o más, presentalas con una frase corta que termine en dos",
+    "  puntos y poné cada una en su propio renglón, empezando con un emoji que la represente.",
+    "  Si son dos grupos (por ejemplo, servicios y programas), dos listas, cada una con su",
+    "  frase. Sin guiones, viñetas ni números.",
+    "- Cada renglón lleva la cosa con TODOS sus detalles: lo que va entre paréntesis, la",
+    "  dirección, el horario, el teléfono.",
+    "- Separá con un renglón en blanco las partes distintas: el dato que pidió, lo que lo",
+    "  completa y la invitación a seguir.",
+    "- Fuera de las listas, como mucho un emoji, al principio de un párrafo. Una respuesta",
+    "  de una o dos frases va sin lista.",
+    "- El formato sólo ordena: decí lo mismo y con el mismo detalle que en un párrafo, sin",
+    "  agregar ni quitar ningún dato.",
+    "- Dentro del JSON, cada salto de renglón va escrito como \\n.",
+    "",
     "Cómo escribir la respuesta:",
     estilo,
     "",
