@@ -152,6 +152,27 @@ export function direccionParaUbicar(
 }
 
 /**
+ * `direccionParaUbicar` con la firma que pide `DefinicionFlujo.lugarParaElMapa`,
+ * para los trámites que leen el lugar igual en todos sus pasos.
+ */
+export function lugarParaElMapa(
+  _paso: string | null,
+  datos: Readonly<Record<string, unknown>> | null,
+  entrante: MensajeEntrante,
+): string | null {
+  return direccionParaUbicar(datos, entrante);
+}
+
+/**
+ * ¿El mensaje dice algo más que el lugar? Una dirección sola o un enlace no
+ * son relato: en las notas del ticket serían ruido.
+ */
+export function cuentaAlgoMas(entrante: MensajeEntrante, lugar: Ubicacion): boolean {
+  if (lugar.tipo === "enlace" || lugar.tipo === "coordenadas") return false;
+  return (entrante.texto ?? "").trim().length > lugar.legible.length + 20;
+}
+
+/**
  * La ubicación con su punto: el que ya traía (un pin) o el que encontró el
  * geocodificador para ESTA dirección. Si el geocodificador buscó otro texto, no
  * se usa: mejor sin punto que con el de otro lugar.

@@ -20,11 +20,18 @@ import type { Puertos } from "./nucleo/orquestador.ts";
  * El reemplazo del modelo: raíces de palabras, y nada más inteligente que eso.
  *
  * El orden importa: «no pasó el camión a llevarse la poda» es un reclamo, y
- * «tiran escombros en la esquina» es un basural, no un retiro.
+ * «tiran escombros en la esquina» es un basural, no un retiro. Si dice QUIÉN
+ * tira —«una camioneta tira escombros»—, es el reclamo por alguien que tira
+ * basura, como en la instrucción del router de producción. «camion» va con
+ * límite de palabra: sin él, «camioneta» contaba como el camión que no pasó.
  */
 const PISTAS: ReadonlyArray<readonly [RegExp, Intencion]> = [
+  [
+    /\b(auto|camioneta|moto|carro|vehiculo|patente|vecino|vecina|persona|alguien|tipo|senora|senor)\b.*\b(tira|tiro|tiran|tiraron|tirando|arroja|arrojo|arrojan|vuelca|volco)\b/,
+    "reclamo_arrojo",
+  ],
   [/basural|volcadero|tiran (basura|escombros)|dejan (basura|residuos)/, "reclamo_basural"],
-  [/no (paso|pasa|pasaron|vino|vinieron|levant|retir|junt)|camion/, "reclamo_recoleccion"],
+  [/no (paso|pasa|pasaron|vino|vinieron|levant|retir|junt)|\bcamion\b/, "reclamo_recoleccion"],
   [/escombro|poda|ramas?\b|mueble|colchon|heladera|chatarra|cascote/, "retiro_no_habitual"],
   [/mural/, "programa_transforma"],
   [/taller|charla|escuela|colegio/, "programa_educa"],

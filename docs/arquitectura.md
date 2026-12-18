@@ -113,7 +113,11 @@ OpenStreetMap
 Sale sólo la calle y la altura, nunca el nombre ni el teléfono; se acepta sólo
 un resultado a nivel de casa, se respeta el límite de una consulta por segundo
 del servicio público y lo ya buscado se recuerda en memoria. Si no contesta, el
-trámite sigue sin zona. `NOMINATIM_URL` apunta a otra instancia si algún día
+trámite sigue sin zona. Qué dirección se busca lo decide cada trámite
+(`lugarParaElMapa`): la misma que va a guardar como lugar, y nada más. En
+«Alguien tira basura», mientras se pide la foto de la patente, se busca sólo lo
+que el vecino presenta como lugar («fue en Lamadrid 550»), para no mandar afuera
+la descripción de un vehículo. `NOMINATIM_URL` apunta a otra instancia si algún día
 hace falta; vacía, usa la pública. Se apaga desde Reglas con
 `geocodificar_direcciones`.
 
@@ -226,6 +230,22 @@ plazo corre desde las 16 h de ese día, como hacía el bot de WhatsApp del área
 Los reclamos guardan la zona y el punto, para el mapa del panel. Un pin
 impreciso (más de 150 m) no decide la zona, y sin zona todo sigue como antes de
 la 045: el plazo corre desde el pedido.
+
+**Lo que el vecino ya dijo no se le vuelve a preguntar.** Los trámites que piden
+un lugar leen el mensaje con que el vecino los pidió (`iniciar`) y lo que manda
+mientras se le pide otra cosa: «no pasa el camión por Lamadrid 550 hace 3
+días» ya dice dónde y desde cuándo, y el epígrafe de la foto de un retiro puede
+traer la dirección y la cantidad. Cuando lo anotan, se lo confirman («Anoté el
+lugar: …») y siguen con lo que falta. Hay dos cuidados:
+
+- **El reclamo por falta de recolección no se registra sin darle un turno al
+  vecino.** Si ya dijo dónde, el bot le pide sólo lo que falta (`reclamo_completar`, de
+  la 046) y le deja el aviso para cancelar si sólo quería saber su turno.
+- **Antes de la pregunta del lugar, se toma sólo lo inequívoco.** El retiro no
+  toma una esquina suelta, porque «ropero y cama» tiene esa forma. «Alguien tira
+  basura» no toma calle y altura sueltas mientras se pide la foto de la
+  patente, porque «un Corsa 2008» también tiene esa forma. Ver
+  [el README del dominio](../platform/packages/migue-dominio/README.md#la-dirección-escrita-se-busca-afuera-con-lo-mínimo).
 
 Las reglas que usan los flujos —cantidades, volumen, plazos, direcciones,
 ubicación de Google Maps, zonas, horario de los asesores— están en

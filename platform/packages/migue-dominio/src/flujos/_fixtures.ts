@@ -257,6 +257,11 @@ const TEXTOS = new Map<string, string>([
   ["pedido_pendientes", "Quedó registrado sin {faltante}."],
   ["dato_foto_reclamo", "una foto de la basura sin recolectar"],
   ["dato_dias", "desde cuándo no pasa el camión"],
+  // Textual de la 046: cuando ya dijo dónde al pedir el reclamo.
+  [
+    "reclamo_completar",
+    "Anoté el lugar: {direccion}. Para completar el reclamo, ¿me pasás {faltante}? Si no tenés, contestame igual y lo registro con lo que hay.",
+  ],
   ["despedida", "¡De nada! Cualquier otra cosa, escribime."],
   // La derivación a Migue, el asistente general del municipio. Con el marcador
   // {migue}, que sale de `configuracion.enlace_migue`.

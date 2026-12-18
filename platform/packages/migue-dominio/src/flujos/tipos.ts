@@ -299,6 +299,23 @@ export interface DefinicionFlujo {
     datos: DatosFlujo,
     entrante: MensajeEntrante | null,
   ) => Arranque;
+  /**
+   * Opcional, para los trámites que piden un lugar y terminan en un ticket: la
+   * dirección escrita en este mensaje que conviene ubicar en el mapa, o null.
+   * `paso` es null en el mensaje con que lo pidió.
+   *
+   * El orquestador la busca ANTES del reductor, que es puro y no sale a
+   * internet, y el punto le llega pegado al mensaje (`entrante.geo`). Por eso
+   * tiene que leer exactamente lo que va a leer el paso: el punto se usa sólo
+   * si la consulta es el mismo texto que el paso guarda como dirección. Y lo
+   * que no se va a guardar como lugar no se manda a buscar: sale a un servicio
+   * de afuera.
+   */
+  readonly lugarParaElMapa?: (
+    paso: string | null,
+    datos: Readonly<Record<string, unknown>> | null,
+    entrante: MensajeEntrante,
+  ) => string | null;
 }
 
 export interface ResultadoAvance {
