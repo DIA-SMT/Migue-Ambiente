@@ -113,7 +113,9 @@ OpenStreetMap
 Sale sólo la calle y la altura, nunca el nombre ni el teléfono; se acepta sólo
 un resultado a nivel de casa, se respeta el límite de una consulta por segundo
 del servicio público y lo ya buscado se recuerda en memoria. Si no contesta, el
-trámite sigue sin zona. `NOMINATIM_URL` apunta a otra instancia si algún día
+trámite sigue sin zona. En «Alguien tira basura» se busca sólo en el paso que
+pregunta dónde: antes el vecino describe vehículos, y una patente se puede leer
+como calle y altura. `NOMINATIM_URL` apunta a otra instancia si algún día
 hace falta; vacía, usa la pública. Se apaga desde Reglas con
 `geocodificar_direcciones`.
 

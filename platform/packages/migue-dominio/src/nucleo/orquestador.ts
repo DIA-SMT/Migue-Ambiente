@@ -90,12 +90,21 @@ const FLUJOS: Readonly<Record<NombreFlujo, DefinicionFlujo>> = {
  * Los trámites que piden un lugar y terminan en un ticket. En ellos vale la pena
  * ubicar la dirección en el mapa: el punto dice la zona (y con ella el día de
  * carga del retiro) y pone el pedido en el mapa del panel.
+ *
+ * El valor dice en qué pasos: `null` es en cualquiera, también en el mensaje
+ * con que arranca el trámite. En el reclamo por alguien que tira basura, sólo
+ * en el paso que pregunta el lugar: en los otros el vecino describe vehículos,
+ * y «una Hilux patente AE 456» se lee como calle y altura. Buscarla sería
+ * mandar una patente a un servicio de afuera, y para nada.
  */
-const FLUJOS_CON_LUGAR: ReadonlySet<NombreFlujo> = new Set([
-  "retiro_no_habitual",
-  "reclamo_recoleccion",
-  "reclamo_basural",
-  "reclamo_arrojo",
+const FLUJOS_CON_LUGAR: ReadonlyMap<NombreFlujo, ReadonlySet<string> | null> = new Map<
+  NombreFlujo,
+  ReadonlySet<string> | null
+>([
+  ["retiro_no_habitual", null],
+  ["reclamo_recoleccion", null],
+  ["reclamo_basural", null],
+  ["reclamo_arrojo", new Set(["ubicacion"])],
 ]);
 
 // ---------------------------------------------------------------------------
@@ -558,7 +567,14 @@ export async function procesarMensaje(
       // La dirección escrita se ubica en el mapa ANTES del reductor, por lo
       // mismo que la foto: el reductor es puro, y el punto le llega como dato.
       if (!saliendo) {
-        paraElFlujo = await conPuntoDeLaDireccion(paraElFlujo, estadoVigente.flujo, estadoVigente.datos, catalogo, puertos);
+        paraElFlujo = await conPuntoDeLaDireccion(
+          paraElFlujo,
+          estadoVigente.flujo,
+          estadoVigente.paso,
+          estadoVigente.datos,
+          catalogo,
+          puertos,
+        );
       }
 
       const ctxFlujo = { catalogo, ahora: puertos.ahora() };
@@ -930,7 +946,7 @@ export async function procesarMensaje(
         { catalogo, ahora: puertos.ahora() },
         {},
         delMenu === null
-          ? await conPuntoDeLaDireccion(entrante, decision.flujo, null, catalogo, puertos)
+          ? await conPuntoDeLaDireccion(entrante, decision.flujo, null, null, catalogo, puertos)
           : null,
       );
 
@@ -1071,11 +1087,15 @@ function puedeHaberPasado(pedido: ResumenPedido, ahora: Date): boolean {
 async function conPuntoDeLaDireccion(
   entrante: MensajeEntrante,
   flujo: NombreFlujo,
+  /** El paso en que está el trámite; null si recién arranca. */
+  paso: string | null,
   datos: Readonly<Record<string, unknown>> | null,
   catalogo: Catalogo,
   puertos: Puertos,
 ): Promise<MensajeEntrante> {
   if (!puertos.ubicarDireccion || !FLUJOS_CON_LUGAR.has(flujo)) return entrante;
+  const pasos = FLUJOS_CON_LUGAR.get(flujo) ?? null;
+  if (pasos !== null && (paso === null || !pasos.has(paso))) return entrante;
   if (leerConfig(catalogo, "geocodificar_direcciones", true) !== true) return entrante;
   const consulta = direccionParaUbicar(datos, entrante);
   if (consulta === null) return entrante;

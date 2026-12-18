@@ -978,3 +978,29 @@ describe("la dirección escrita, en el mapa", () => {
     assert.deepEqual(puertos.registro.direccionesUbicadas, []);
   });
 });
+
+describe("alguien tira basura: la patente no sale a buscarse", () => {
+  const geocodificar = new Map([
+    ["una Hilux patente AE 456", { lat: -26.81, lon: -65.21 }],
+    ["Lamadrid 550", { lat: -26.84, lon: -65.22 }],
+  ]);
+  const opciones = { intencion: "reclamo_arrojo" as const, confianza: 0.95, geocodificar };
+
+  it("lo que describe al vehículo, mientras pide la foto, no va al geocodificador", async () => {
+    // El lector de direcciones lee «una Hilux patente AE 456» como calle y
+    // altura. Fuera del paso que pregunta el lugar, en este trámite no se busca.
+    const { puertos } = await conversar(
+      [{ texto: "están tirando basura" }, { seleccion: "vehiculo" }, { texto: "una Hilux patente AE 456 KL" }],
+      opciones,
+    );
+    assert.deepEqual(puertos.registro.direccionesUbicadas, []);
+  });
+
+  it("en el paso que pregunta dónde, la dirección sí se busca", async () => {
+    const { puertos } = await conversar(
+      [{ texto: "están tirando basura" }, { seleccion: "vehiculo" }, { texto: "sin foto" }, { texto: "Lamadrid 550" }],
+      opciones,
+    );
+    assert.deepEqual(puertos.registro.direccionesUbicadas, ["Lamadrid 550"]);
+  });
+});

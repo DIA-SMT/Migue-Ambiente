@@ -9,7 +9,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { flujoReclamoArrojo as flujo, quienDe } from "./reclamoArrojo.ts";
-import { catalogoPrueba, contextoPrueba, dijo, efectoDe, PUNTO_NORTE, simular } from "./_fixtures.ts";
+import { catalogoPrueba, contextoPrueba, dijo, efectoDe, PUNTO_NORTE, PUNTO_SUR, simular } from "./_fixtures.ts";
 
 describe("quienDe", () => {
   it("un vehículo se reconoce por cualquier vehículo, o por la patente", () => {
@@ -108,17 +108,58 @@ describe("una persona", () => {
 });
 
 describe("lo que ya dijo no se vuelve a preguntar", () => {
-  it("«una camioneta tira escombros en 9 de Julio y Matheu» arranca en la foto, con el lugar", () => {
-    const s = simular(flujo, [], contextoPrueba(), { texto: "una camioneta tira escombros en 9 de Julio y Matheu" });
-    assert.equal(s.estado?.paso, "foto_vehiculo");
-    const s2 = simular(
-      flujo,
-      [{ texto: "sin foto" }],
-      contextoPrueba(),
-      { texto: "una camioneta tira escombros en 9 de Julio y Matheu" },
-    );
-    assert.equal(s2.estado?.paso, "cuando", "el lugar ya estaba");
+  const ENLACE = `https://www.google.com/maps?q=${PUNTO_NORTE.lat},${PUNTO_NORTE.lon}`;
+
+  it("REGRESIÓN · el enlace mandado mientras pide la foto se anota, y no se pregunta dónde", () => {
+    // Lo que pasó al probarlo (diciembre de 2026): el vecino pegó el enlace de
+    // Google Maps cuando se le pedía la foto, el bot le volvió a pedir la foto,
+    // y después del «sin foto» le preguntó «¿Dónde pasó?».
+    const s = simular(flujo, [{ seleccion: "vehiculo" }, { texto: ENLACE }]);
+    assert.equal(s.estado?.paso, "foto_vehiculo", "la foto se le recuerda una vez");
+    assert.ok(dijo([s.dichos.at(-1)!], "Anoté el lugar"));
+
+    const s2 = simular(flujo, [{ seleccion: "vehiculo" }, { texto: ENLACE }, { texto: "sin foto" }]);
+    assert.equal(s2.estado?.paso, "cuando", "salta la pregunta del lugar");
+    assert.ok(!dijo(s2.dichos, "¿Dónde pasó?"));
+    assert.equal(s2.dichos.filter((m) => m.includes("Anoté el lugar")).length, 1, "el eco va una sola vez");
   });
+
+  it("el recordatorio de la foto cuenta: a la próxima sigue aunque no diga «sin foto»", () => {
+    const s = simular(flujo, [{ seleccion: "persona" }, { texto: ENLACE }, { texto: "era el de la casa de al lado" }]);
+    assert.equal(s.estado?.paso, "cuando");
+  });
+
+  it("el pin mientras pregunta quién fue también se anota", () => {
+    const s = simular(flujo, [{ ubicacion: `${PUNTO_NORTE.lat},${PUNTO_NORTE.lon}` }, { seleccion: "vehiculo" }, { texto: "sin foto" }]);
+    assert.equal(s.estado?.paso, "cuando");
+  });
+
+  it("con el lugar por enlace, el ticket lleva la zona y el enlace no ensucia las notas", () => {
+    const s = simular(flujo, [{ seleccion: "vehiculo" }, { texto: ENLACE }, { texto: "sin foto" }, { texto: "anoche" }]);
+    const t = efectoDe(s.efectos, "crear_ticket")!.datos;
+    assert.equal(t.zona, "Zona Norte");
+    assert.doesNotMatch(t.notas ?? "", /google\.com/);
+  });
+
+  it("un pin en el paso de cuándo corrige el lugar y vuelve a preguntar cuándo", () => {
+    const sur = `https://www.google.com/maps?q=${PUNTO_SUR.lat},${PUNTO_SUR.lon}`;
+    const s = simular(flujo, [{ seleccion: "vehiculo" }, { texto: ENLACE }, { texto: "sin foto" }, { texto: sur }]);
+    assert.equal(s.estado?.paso, "cuando");
+    const s2 = simular(flujo, [{ seleccion: "vehiculo" }, { texto: ENLACE }, { texto: "sin foto" }, { texto: sur }, { texto: "anoche" }]);
+    assert.equal(efectoDe(s2.efectos, "crear_ticket")!.datos.zona, "Zona Sur");
+  });
+
+  for (const descripcion of ["una Hilux patente AE 456 KL", "un Fiat 147 rojo", "un Fiat y una moto"]) {
+    it(`«${descripcion}» describe el vehículo: no se toma como lugar`, () => {
+      // El lector de direcciones lo lee como calle y altura o como esquina.
+      // Antes del paso que pregunta dónde, sólo vale un pin o un enlace.
+      const alPedirlo = simular(flujo, [], contextoPrueba(), { texto: `${descripcion} tiró escombros` });
+      assert.equal(alPedirlo.estado?.datos["ubicacion"], undefined, "al pedirlo");
+
+      const enLaFoto = simular(flujo, [{ seleccion: "vehiculo" }, { texto: descripcion }, { texto: "sin foto" }]);
+      assert.equal(enLaFoto.estado?.paso, "ubicacion", "mientras pide la foto");
+    });
+  }
 
   it("con la ubicación de Google Maps, el ticket lleva la zona", () => {
     const s = simular(flujo, [

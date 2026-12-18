@@ -221,6 +221,13 @@ el texto que se buscó). El flujo usa ese punto sólo si el texto buscado es
 exactamente la dirección que él leyó: mejor sin punto que con el de otra
 cuadra. Por eso las pruebas lo prueban sin red, con un `geo` armado a mano.
 
+En el reclamo por alguien que tira basura, el orquestador busca sólo en el paso
+que pregunta dónde, y el flujo toma un lugar antes de preguntarlo sólo si es un
+pin o un enlace de Google Maps. El lector de direcciones toma «un Fiat 147» o
+«una Hilux patente AE 456» por calle y altura, y en ese trámite el vecino
+describe vehículos todo el tiempo: buscarlo sería mandar una patente afuera, y
+guardarlo, registrar el reclamo en un lugar que no existe.
+
 ## Secretos
 
 Viven en `/srv/bots/.secrets/migue.env` (permisos 600, dueño `bots`), fuera del
