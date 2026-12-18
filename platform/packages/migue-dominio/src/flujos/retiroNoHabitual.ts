@@ -29,15 +29,25 @@
  *    se sabe —una esquina, un pin impreciso, una dirección que el mapa no
  *    encontró en un barrio que cruza el borde— se confirma como antes, con los
  *    días de todas las zonas: mejor eso que adivinar la zona de alguien.
+ *
+ * LO QUE YA DIJO NO SE VUELVE A PREGUNTAR. Al probarlo (diciembre de 2026),
+ * «quiero que retiren 4 bolsas de escombros de Lamadrid 550» recibía, después
+ * de la foto, la pregunta del tipo y la cantidad y después la de la dirección.
+ * Ahora el mensaje con que lo pide cuenta para el tipo y la cantidad, y el
+ * lugar se anota en cuanto aparece —al pedirlo, en el epígrafe de la foto,
+ * junto con la cantidad—. La foto se pide igual: es el único requisito que no
+ * se puede adelantar por escrito. Antes de la pregunta de la dirección, el
+ * lugar se lee con `ubicacionEnUnRelato`: en un pedido de retiro se enumeran
+ * cosas, y «ropero y cama» tiene la forma de una esquina.
  */
 import { interpretarCantidad } from "../reglas/cantidad.ts";
-import { interpretarDireccion, formatearDireccion } from "../reglas/direccion.ts";
-import type { MemoriaUbicacion } from "../reglas/ubicacion.ts";
+import { ubicacionEnUnRelato, type MemoriaUbicacion } from "../reglas/ubicacion.ts";
 import {
   alertaSinUbicacion,
   cargaEnZona,
   conPunto,
   INTENTOS_DE_UBICACION,
+  lugarParaElMapa,
   mensajeSinSalida,
   notaDeUbicacion,
   resolverUbicacion,
@@ -57,8 +67,8 @@ import type { Ubicacion } from "../reglas/ubicacion.ts";
 import { configSla, describirPuntosVerdes, leerConfig, leerTexto, tieneTexto } from "../datos/catalogo.ts";
 import { interpolar, sinPuntoFinal } from "../texto.ts";
 import { decir, preguntar, textoEfectivo, tieneImagen } from "../mensajeria.ts";
-import type { CategoriaFoto, EstadoVeredicto } from "../mensajeria.ts";
-import type { ContextoFlujo, DatosFlujo, DefinicionFlujo, Transicion } from "./tipos.ts";
+import type { CategoriaFoto, EstadoVeredicto, MensajeEntrante, MensajeSaliente } from "../mensajeria.ts";
+import type { Arranque, ContextoFlujo, DatosFlujo, DefinicionFlujo, Transicion } from "./tipos.ts";
 
 /** Lo que el flujo va acumulando. Guardado en Redis entre mensajes. */
 interface DatosRetiro extends DatosFlujo {
@@ -78,6 +88,8 @@ interface DatosRetiro extends DatosFlujo {
   readonly fotoObjetada?: boolean;
   /** La mitad de una dirección, o que ya se le explicó cómo mandar el pin. */
   readonly memoriaUbicacion?: MemoriaUbicacion;
+  /** El lugar, si lo dijo antes de que se le pregunte. Con él no se pregunta. */
+  readonly lugar?: Lugar;
 }
 
 function leer(datos: DatosFlujo): DatosRetiro {
@@ -120,6 +132,58 @@ const CONFIRMACION_CON_ZONA =
 
 /** Dónde es, con lo que hace falta para la confirmación y el ticket. */
 type Lugar = Pick<Ubicacion, "texto" | "legible" | "aproximada" | "punto">;
+
+/**
+ * El lugar que trae este turno, dicho antes de la pregunta de la dirección, si
+ * es nuevo: el primero, o uno distinto, que corrige al anterior.
+ */
+function lugarAdelantado(d: DatosRetiro, entrante: MensajeEntrante): Lugar | null {
+  const leida = ubicacionEnUnRelato({ texto: textoEfectivo(entrante), media: entrante.media ?? null });
+  if (leida === null || leida.texto === d.lugar?.texto) return null;
+  return conPunto(leida, entrante);
+}
+
+/** «Anoté el lugar: …», para que sepa que no se lo van a volver a pedir. */
+function ecoDelLugar(lugar: Lugar | null): MensajeSaliente[] {
+  return lugar === null ? [] : [decir(`Anoté el lugar: ${lugar.legible}.`, "nada")];
+}
+
+/**
+ * Después de la foto: si lo que ya contó alcanza para el tipo y la cantidad, no
+ * se le pregunta. Se pasa lo acumulado por el mismo procesador del paso
+ * `residuo`, con un turno vacío, así que no hay una lectura nueva que pueda
+ * equivocarse distinto. Si sabe el tipo pero falta la cantidad, se le pregunta
+ * sólo eso, en el paso `cantidad`; si no sabe ni el tipo, se abre `residuo`.
+ */
+function despuesDeLaFoto(
+  ctx: ContextoFlujo,
+  d: DatosRetiro,
+  nuevos: DatosRetiro,
+  entrante: MensajeEntrante,
+  eco: MensajeSaliente[],
+): Transicion {
+  const aResiduo: Transicion = { tipo: "avanzar", a: "residuo", datos: nuevos, mensajes: eco };
+  if (!d.texto) return aResiduo;
+  const t = flujoRetiroNoHabitual.pasos["residuo"]!.procesar(ctx, d, {
+    ...entrante,
+    texto: null,
+    media: null,
+    seleccion: null,
+  });
+  switch (t.tipo) {
+    case "repetir":
+      return leer(t.datos ?? {}).categoria
+        ? { tipo: "avanzar", a: "cantidad", datos: { ...nuevos, ...t.datos }, mensajes: [...eco, t.mensaje] }
+        : aResiduo;
+    case "avanzar":
+      return { ...t, datos: { ...nuevos, ...t.datos }, mensajes: [...eco, ...(t.mensajes ?? [])] };
+    case "terminar":
+    case "abandonar":
+      return { ...t, mensajes: [...eco, ...t.mensajes] };
+    default:
+      return aResiduo;
+  }
+}
 
 /** El ticket del pedido, con todo lo que se juntó. */
 function cerrarRetiro(
@@ -213,12 +277,27 @@ function cerrarRetiro(
 export const flujoRetiroNoHabitual: DefinicionFlujo = {
   nombre: "retiro_no_habitual",
   pasoInicial: "foto",
+  lugarParaElMapa,
+
+  /**
+   * Lo que escribió al pedirlo cuenta: para el tipo y la cantidad, que se leen
+   * de todo lo acumulado, y para el lugar. La foto se pide igual.
+   */
+  iniciar: (_ctx, datos, entrante): Arranque => {
+    if (entrante === null || entrante.seleccion != null) return { tipo: "en", paso: "foto" };
+    const texto = textoEfectivo(entrante);
+    const lugar = lugarAdelantado(leer(datos), entrante);
+    return { tipo: "en", paso: "foto", datos: { ...(texto ? { texto } : {}), ...(lugar ? { lugar } : {}) } };
+  },
 
   pasos: {
     // -----------------------------------------------------------------------
     foto: {
-      abrir: (ctx) => [
+      abrir: (ctx, datos) => [
         decir(leerTexto(ctx.catalogo, "retiro_requisitos"), "nada"),
+        // Si ya dijo dónde, se le confirma entre los requisitos —que piden la
+        // dirección— y el pedido de la foto.
+        ...ecoDelLugar(leer(datos).lugar ?? null),
         decir(leerTexto(ctx.catalogo, "retiro_pedir_foto"), "imagen"),
       ],
       maxIntentos: 4,
@@ -231,12 +310,17 @@ export const flujoRetiroNoHabitual: DefinicionFlujo = {
         const acumulado = [leer(datos).texto, textoEfectivo(entrante)]
           .filter(Boolean)
           .join(" · ");
+        // Lo mismo con el lugar: el epígrafe, o el enlace que manda mientras se
+        // le pide la foto, ya dicen dónde.
+        const lugar = lugarAdelantado(leer(datos), entrante);
+        const conLugar = lugar ? { lugar } : {};
 
         if (!tieneImagen(entrante)) {
+          const faltante = leerTexto(ctx.catalogo, "retiro_foto_faltante");
           return {
             tipo: "repetir",
-            datos: { texto: acumulado },
-            mensaje: decir(leerTexto(ctx.catalogo, "retiro_foto_faltante"), "imagen"),
+            datos: { texto: acumulado, ...conLugar },
+            mensaje: decir(lugar ? `Anoté el lugar: ${lugar.legible}. ${faltante}` : faltante, "imagen"),
           };
         }
 
@@ -256,7 +340,7 @@ export const flujoRetiroNoHabitual: DefinicionFlujo = {
         ) {
           return {
             tipo: "repetir",
-            datos: { texto: acumulado, fotoObjetada: true },
+            datos: { texto: acumulado, fotoObjetada: true, ...conLugar },
             mensaje: decir(
               interpolar(leerTexto(ctx.catalogo, "retiro_foto_no_corresponde"), {
                 detalle: sinPuntoFinal(v.detalle) ?? "no llego a distinguir residuos en la imagen",
@@ -266,21 +350,19 @@ export const flujoRetiroNoHabitual: DefinicionFlujo = {
           };
         }
 
-        return {
-          tipo: "avanzar",
-          a: "residuo",
-          datos: {
-            fotoReferencia: referencia,
-            texto: acumulado,
-            fotoVeredicto: v?.veredicto ?? "no_evaluada",
-            fotoCategoria: v?.categoria ?? null,
-            fotoDetalle: v?.detalle ?? null,
-          },
-          // La descarga NO se encola acá: va junto al ticket, en el cierre.
-          // Encolarla en este turno creaba una carrera — el worker guardaba la
-          // foto antes de que el ticket existiera, `registrarMediaGuardada`
-          // actualizaba cero filas y `photo_url` quedaba null para siempre.
+        // La descarga NO se encola acá: va junto al ticket, en el cierre.
+        // Encolarla en este turno creaba una carrera — el worker guardaba la
+        // foto antes de que el ticket existiera, `registrarMediaGuardada`
+        // actualizaba cero filas y `photo_url` quedaba null para siempre.
+        const nuevos: DatosRetiro = {
+          fotoReferencia: referencia,
+          texto: acumulado,
+          fotoVeredicto: v?.veredicto ?? "no_evaluada",
+          fotoCategoria: v?.categoria ?? null,
+          fotoDetalle: v?.detalle ?? null,
+          ...conLugar,
         };
+        return despuesDeLaFoto(ctx, { ...leer(datos), ...nuevos }, nuevos, entrante, ecoDelLugar(lugar));
       },
     },
 
@@ -303,6 +385,13 @@ export const flujoRetiroNoHabitual: DefinicionFlujo = {
           ? (entrante.seleccion as Categoria)
           : null;
         const categoria = previo.categoria ?? elegida ?? detectarCategoria(texto, limites);
+        // ¿Este turno dice dónde? Pasa cuando el vecino manda la foto con todo
+        // escrito en el epígrafe: el paso anterior consume el epígrafe y este
+        // turno es el domicilio. O cuando escribe «4 bolsas, en Lamadrid 550».
+        // Se guarda aunque todavía haya que repreguntar el tipo o la cantidad.
+        const lugarDelTurno = lugarAdelantado(previo, entrante);
+        const lugar: Lugar | null = lugarDelTurno ?? previo.lugar ?? null;
+        const conLugar = lugarDelTurno ? { lugar: lugarDelTurno } : {};
         // El aviso de «otro» va UNA vez, en el turno en que lo eligió: dice el
         // límite y lo que no entra, antes de preguntarle cuánto tiene.
         const avisos =
@@ -323,7 +412,7 @@ export const flujoRetiroNoHabitual: DefinicionFlujo = {
             // Se conserva lo acumulado. Es la rama simétrica de la de
             // `precisar`, que ya guardaba la categoría: sin esto, «8 bolsas» se
             // perdía mientras se aclaraba de qué eran.
-            datos: { texto },
+            datos: { texto, ...conLugar },
             mensaje: preguntar(
               "No me quedó claro de qué tipo de residuo se trata. ¿Cuál de estos es?",
               opcionesCategoria(ctx),
@@ -373,7 +462,7 @@ export const flujoRetiroNoHabitual: DefinicionFlujo = {
             tipo: "repetir",
             // Se guarda la categoría aunque no podamos avanzar: sin esto, el
             // «8 bolsas» del turno siguiente llegaría sin saber de qué son.
-            datos: { categoria, texto },
+            datos: { categoria, texto, ...conLugar },
             // `repetir` lleva un solo mensaje: el aviso de «otro» va adelante,
             // en el mismo globo.
             mensaje: decir(
@@ -389,25 +478,8 @@ export const flujoRetiroNoHabitual: DefinicionFlujo = {
           cantidadUnidad: resultado.unidadEvaluada,
         };
 
-        // ¿El mensaje que resolvió el tipo y la cantidad ERA la dirección? Pasa
-        // cuando el vecino manda la foto con todo escrito en el epígrafe: el
-        // paso anterior consume el epígrafe y este turno es el domicilio. Sin
-        // esto el bot le pide la dirección que acaba de escribir.
-        //
-        // Se usa `interpretarDireccion` sobre el turno pelado —exactamente la
-        // misma función y el mismo texto que usaría el paso siguiente—, así que
-        // no hay ninguna interpretación nueva que pueda equivocarse distinto.
-        const yaDioLaDireccion = interpretarDireccion(textoTurno);
-        const lugarDelTurno: Lugar | null = yaDioLaDireccion.completa
-          ? conPunto(
-              {
-                texto: formatearDireccion(yaDioLaDireccion),
-                legible: formatearDireccion(yaDioLaDireccion),
-                aproximada: false,
-              },
-              entrante,
-            )
-          : null;
+        // Si ya se sabe dónde, se registra sin preguntar la dirección: el bot no
+        // le pide lo que acaba de escribir.
         const conAvisos = (t: Transicion): Transicion =>
           avisos.length > 0 && (t.tipo === "terminar" || t.tipo === "abandonar")
             ? { ...t, mensajes: [...avisos, ...t.mensajes] }
@@ -418,8 +490,8 @@ export const flujoRetiroNoHabitual: DefinicionFlujo = {
         if (resultado.tipo === "dentro") {
           const conDatos = { ...previo, ...comunes, excedeLimite: false, retiroParcial: false };
           return conAvisos(
-            lugarDelTurno !== null
-              ? cerrarRetiro(ctx, conDatos, lugarDelTurno)
+            lugar !== null
+              ? cerrarRetiro(ctx, conDatos, lugar, notaDeUbicacion(lugar))
               : {
                   tipo: "avanzar",
                   a: "direccion",
@@ -445,8 +517,8 @@ export const flujoRetiroNoHabitual: DefinicionFlujo = {
         }
 
         const conExceso = { ...previo, ...comunes, excedeLimite: true, retiroParcial: true };
-        if (lugarDelTurno !== null) {
-          const cierre = cerrarRetiro(ctx, conExceso, lugarDelTurno);
+        if (lugar !== null) {
+          const cierre = cerrarRetiro(ctx, conExceso, lugar, notaDeUbicacion(lugar));
           return conAvisos(
             cierre.tipo === "terminar"
               ? { ...cierre, mensajes: [decir(resultado.texto, "nada"), ...cierre.mensajes] }
@@ -461,6 +533,13 @@ export const flujoRetiroNoHabitual: DefinicionFlujo = {
           mensajes: [decir(resultado.texto, "nada")],
         });
       },
+    },
+
+    // El mismo procesador que `residuo`, sin apertura: se llega acá desde la
+    // foto cuando ya se sabe el tipo y falta la cantidad, con la pregunta por la
+    // cantidad ya hecha.
+    cantidad: {
+      procesar: (ctx, datos, entrante) => flujoRetiroNoHabitual.pasos["residuo"]!.procesar(ctx, datos, entrante),
     },
 
     // -----------------------------------------------------------------------

@@ -32,7 +32,6 @@ import { flujoReclamoBasural } from "../flujos/reclamoBasural.ts";
 import { flujoReclamoArrojo } from "../flujos/reclamoArrojo.ts";
 import { flujoPedidoActivo, type ResumenPedido } from "../flujos/pedidoActivo.ts";
 import { mensajeDeAsesor } from "../flujos/asesor.ts";
-import { direccionParaUbicar } from "../flujos/ubicacionEnFlujo.ts";
 import { diceQueSeCumplio, respuestaSiNo } from "../reglas/cumplimiento.ts";
 import { enLocal } from "../reglas/sla.ts";
 import {
@@ -85,18 +84,6 @@ const FLUJOS: Readonly<Record<NombreFlujo, DefinicionFlujo>> = {
   programa_separa: flujoProgramaSepara,
   pedido_activo: flujoPedidoActivo,
 };
-
-/**
- * Los trámites que piden un lugar y terminan en un ticket. En ellos vale la pena
- * ubicar la dirección en el mapa: el punto dice la zona (y con ella el día de
- * carga del retiro) y pone el pedido en el mapa del panel.
- */
-const FLUJOS_CON_LUGAR: ReadonlySet<NombreFlujo> = new Set([
-  "retiro_no_habitual",
-  "reclamo_recoleccion",
-  "reclamo_basural",
-  "reclamo_arrojo",
-]);
 
 // ---------------------------------------------------------------------------
 // Puertos
@@ -558,7 +545,14 @@ export async function procesarMensaje(
       // La dirección escrita se ubica en el mapa ANTES del reductor, por lo
       // mismo que la foto: el reductor es puro, y el punto le llega como dato.
       if (!saliendo) {
-        paraElFlujo = await conPuntoDeLaDireccion(paraElFlujo, estadoVigente.flujo, estadoVigente.datos, catalogo, puertos);
+        paraElFlujo = await conPuntoDeLaDireccion(
+          paraElFlujo,
+          estadoVigente.flujo,
+          estadoVigente.paso,
+          estadoVigente.datos,
+          catalogo,
+          puertos,
+        );
       }
 
       const ctxFlujo = { catalogo, ahora: puertos.ahora() };
@@ -930,7 +924,7 @@ export async function procesarMensaje(
         { catalogo, ahora: puertos.ahora() },
         {},
         delMenu === null
-          ? await conPuntoDeLaDireccion(entrante, decision.flujo, null, catalogo, puertos)
+          ? await conPuntoDeLaDireccion(entrante, decision.flujo, null, null, catalogo, puertos)
           : null,
       );
 
@@ -1064,6 +1058,11 @@ function puedeHaberPasado(pedido: ResumenPedido, ahora: Date): boolean {
  * el geocodificador la encontró. Nunca lanza ni demora el turno más de lo que
  * tarde el geocodificador, que tiene su propio tiempo máximo.
  *
+ * Qué dirección buscar lo decide cada trámite con `lugarParaElMapa`: los que
+ * piden un lugar y terminan en un ticket, donde el punto dice la zona (y con
+ * ella el día de carga del retiro) y pone el pedido en el mapa del panel. Los
+ * demás no lo tienen y no se busca nada.
+ *
  * Se apaga desde el panel con `geocodificar_direcciones`: es lo que sale a
  * internet con la dirección del vecino (sólo la dirección, sin nombre ni
  * teléfono).
@@ -1071,13 +1070,17 @@ function puedeHaberPasado(pedido: ResumenPedido, ahora: Date): boolean {
 async function conPuntoDeLaDireccion(
   entrante: MensajeEntrante,
   flujo: NombreFlujo,
+  /** El paso en que está el trámite; null si recién arranca. */
+  paso: string | null,
   datos: Readonly<Record<string, unknown>> | null,
   catalogo: Catalogo,
   puertos: Puertos,
 ): Promise<MensajeEntrante> {
-  if (!puertos.ubicarDireccion || !FLUJOS_CON_LUGAR.has(flujo)) return entrante;
+  const lugarParaElMapa = FLUJOS[flujo].lugarParaElMapa;
+  if (!puertos.ubicarDireccion || !lugarParaElMapa) return entrante;
   if (leerConfig(catalogo, "geocodificar_direcciones", true) !== true) return entrante;
-  const consulta = direccionParaUbicar(datos, entrante);
+  if (entrante.seleccion != null) return entrante;
+  const consulta = lugarParaElMapa(paso, datos, entrante);
   if (consulta === null) return entrante;
   const punto = await puertos.ubicarDireccion(consulta).catch(() => null);
   return punto === null ? entrante : { ...entrante, geo: { consulta, lat: punto.lat, lon: punto.lon } };

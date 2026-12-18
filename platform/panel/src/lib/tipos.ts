@@ -376,7 +376,7 @@ export interface Ticket {
   followup_sent_at?: string | null;
   fulfillment?: "cumplido" | "incumplido" | null;
   fulfillment_at?: string | null;
-  // El barrio y el número de distrito del lugar (046), con las capas del GIS
+  // El barrio y el número de distrito del lugar (047), con las capas del GIS
   // municipal que usa CIMBA. Opcionales por lo mismo que los de la 045, y
   // tampoco los edita el panel.
   neighborhood?: string | null;

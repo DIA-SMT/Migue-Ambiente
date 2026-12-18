@@ -177,7 +177,7 @@ describe("la zona del aviso (045)", () => {
     assert.equal(efectoDe(s.efectos, "crear_ticket")!.datos.zona, "Zona Norte");
   });
 
-  it("el ticket lleva también el barrio y el distrito del punto (046)", () => {
+  it("el ticket lleva también el barrio y el distrito del punto (047)", () => {
     const s = simular(flujo, [{ ubicacion: `${PUNTO_SUR.lat},${PUNTO_SUR.lon}` }, { texto: "sin foto" }]);
     const t = efectoDe(s.efectos, "crear_ticket")!.datos;
     assert.equal(t.barrio, "Sur");

@@ -225,7 +225,7 @@ describe("validarValor · los días de atención de los asesores", () => {
   });
 });
 
-describe("las claves nuevas de la 045 y la 046 tienen pantalla", () => {
+describe("las claves nuevas de la 045 y la 047 tienen pantalla", () => {
   for (const clave of [
     "plazo_desde_hora",
     "geocodificar_direcciones",

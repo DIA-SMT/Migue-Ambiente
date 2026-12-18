@@ -75,7 +75,8 @@ PR.
 | `043_basurales_y_ubicacion_de_maps.sql` | Basurales y volcaderos, y la ubicación de Google Maps |
 | `044_el_registro_no_se_reescribe.sql` | El panel ya no reescribe mensajes ni conversaciones; de los pedidos sólo cambia estado y notas (auditoría de diciembre de 2026) |
 | `045_reglas_del_bot_del_area_y_zonas.sql` | Las reglas del bot de WhatsApp del área: la forma de cada zona, la zona y el seguimiento del pedido, la hora de corte de la orden, el horario de los asesores, «otro tipo de residuo», los electrónicos como voluminosos y «alguien tira basura» como reclamo |
-| `046_barrio_y_distrito.sql` | El barrio y el distrito de cada pedido, con las capas del GIS municipal que usa CIMBA, y `ubicar_por_barrio`: si el barrio que nombra el vecino puede decidir la zona |
+| `046_lo_que_ya_dijo_no_se_pregunta.sql` | El texto `reclamo_completar`: cuando el vecino ya dijo dónde al pedir el reclamo por falta de recolección, se le confirma el lugar y se le pide sólo lo que falta |
+| `047_barrio_y_distrito.sql` | El barrio y el distrito de cada pedido, con las capas del GIS municipal que usa CIMBA, y `ubicar_por_barrio`: si el barrio que nombra el vecino puede decidir la zona |
 
 ## Decisiones que conviene conocer
 
@@ -141,7 +142,7 @@ de la 044 sigue dejándole cambiar sólo estado, fecha de resolución y notas: l
 que dijo el vecino es evidencia, como el veredicto de la foto. Lo prueba la
 sección S de las pruebas funcionales.
 
-**El barrio y el distrito, también.** La 046 suma `tickets.neighborhood` y
+**El barrio y el distrito, también.** La 047 suma `tickets.neighborhood` y
 `tickets.district`. Como la zona, el panel los lee y no los edita: no están en el
 GRANT por columna de la 044. Los polígonos de barrios y distritos no están en la
 base sino en el código (`platform/packages/migue-dominio/src/territorio/`): son
@@ -173,7 +174,7 @@ constraints de `005`. Verificado en tres pasadas consecutivas.
   el trigger contador de mensajes y, por sección, lo que trajo cada migración
   que toca permisos o reglas (la S es la de la 045: zonas con forma, «otro
   residuo», la regla de infracciones y que el panel no reescriba el seguimiento;
-  la T, la de la 046: el barrio y el distrito se ven y no se reescriben)
+  la T, la de la 047: el barrio y el distrito se ven y no se reescriben)
 
 `validar.sh` aplica las migraciones tres veces seguidas, para probar que son
 idempotentes, y después corre las pruebas funcionales. Por último hace una

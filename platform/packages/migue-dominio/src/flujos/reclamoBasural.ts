@@ -42,7 +42,9 @@ import type {
 import {
   alertaSinUbicacion,
   conPunto,
+  cuentaAlgoMas,
   INTENTOS_DE_UBICACION,
+  lugarParaElMapa,
   mensajeSinSalida,
   notaDeUbicacion,
   resolverUbicacion,
@@ -129,12 +131,6 @@ function lugarNuevo(entrante: MensajeEntrante, actual: Lugar): Lugar | null {
   const leida = leerUbicacion({ texto: entrante.texto ?? "", media: entrante.media ?? null }).ubicacion;
   if (leida === null || leida.texto === actual.texto) return null;
   return conPunto(leida, entrante);
-}
-
-/** ¿El mensaje dice algo más que el lugar? */
-function cuentaAlgoMas(entrante: MensajeEntrante, lugar: Ubicacion): boolean {
-  if (lugar.tipo === "enlace" || lugar.tipo === "coordenadas") return false;
-  return (entrante.texto ?? "").trim().length > lugar.legible.length + 20;
 }
 
 /** «no», «no tengo», «sin foto», «después»: no hay foto, y está bien. */
@@ -229,6 +225,7 @@ function despuesDelLugar(ctx: ContextoFlujo, d: DatosBasural, lugar: Lugar, entr
 export const flujoReclamoBasural: DefinicionFlujo = {
   nombre: "reclamo_basural",
   pasoInicial: "ubicacion",
+  lugarParaElMapa,
 
   /**
    * Lo que el vecino ya dijo al pedirlo —el lugar, la foto, lo que pasa— no se

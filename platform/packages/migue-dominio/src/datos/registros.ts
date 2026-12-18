@@ -86,10 +86,10 @@ export async function crearTicket(
     longitude: datos.punto?.lon ?? null,
     pickup_date: datos.diaCarga ?? null,
   };
-  // Las de la 046: el barrio y el distrito, con las capas de CIMBA. Mismo
-  // cuidado, un escalón más: sin la 046 se guarda como en la 045, y sin
+  // Las de la 047: el barrio y el distrito, con las capas de CIMBA. Mismo
+  // cuidado, un escalón más: sin la 047 se guarda como en la 045, y sin
   // ninguna de las dos, como antes.
-  const de046 = {
+  const de047 = {
     neighborhood: datos.barrio ?? null,
     district: datos.distrito ?? null,
   };
@@ -97,7 +97,7 @@ export async function crearTicket(
   const insertar = (valores: Record<string, unknown>) =>
     obtenerCliente().from("tickets").insert(valores).select("id").single();
 
-  let { data, error } = await insertar({ ...fila, ...de045, ...de046 });
+  let { data, error } = await insertar({ ...fila, ...de045, ...de047 });
   if (error?.code === "PGRST204") {
     ({ data, error } = await insertar({ ...fila, ...de045 }));
   }

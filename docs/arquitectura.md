@@ -7,9 +7,10 @@ en el código. No reemplaza a los README de cada carpeta: les dice dónde entrar
 > Verificado contra el código el 16/12/2026 (commit `e2a655d`). Lo que trajo la
 > migración 045 —zonas con forma, el pedido en curso, el seguimiento del plazo,
 > el reclamo por alguien que tira basura y el mapa del panel— se verificó el
-> 17/12/2026, y lo de la 046 —los barrios y distritos de CIMBA y el
-> geocodificador con sus reglas— el 18/12/2026. Si cambiás algo de lo que se cuenta acá —un proceso, un canal, una
-> tabla, el orden de resolución—, actualizá esta página en el mismo PR.
+> 17/12/2026, y lo de la 047 —los barrios y distritos de CIMBA y el
+> geocodificador con sus reglas— el 18/12/2026. Si cambiás algo de lo que se
+> cuenta acá —un proceso, un canal, una tabla, el orden de resolución—,
+> actualizá esta página en el mismo PR.
 
 ---
 
@@ -114,7 +115,11 @@ OpenStreetMap
 Sale sólo la calle y la altura, nunca el nombre, el teléfono ni el departamento;
 se acepta sólo la casa con la altura pedida, se respeta el límite de una
 consulta por segundo del servicio público y lo ya buscado se recuerda en
-memoria. Si no contesta, el trámite sigue sin zona. `NOMINATIM_URL` apunta a
+memoria. Si no contesta, el trámite sigue sin zona. Qué dirección se busca lo
+decide cada trámite (`lugarParaElMapa`): la misma que va a guardar como lugar,
+y nada más. En «Alguien tira basura», mientras se pide la foto de la patente,
+se busca sólo lo que el vecino presenta como lugar («fue en Lamadrid 550»),
+para no mandar afuera la descripción de un vehículo. `NOMINATIM_URL` apunta a
 otra instancia si algún día hace falta; vacía, usa la pública. Se apaga desde
 Reglas con `geocodificar_direcciones`.
 
@@ -237,7 +242,7 @@ Los reclamos guardan la zona y el punto, para el mapa del panel. Un pin
 impreciso (más de 150 m) no decide la zona, y sin zona todo sigue como antes de
 la 045: el plazo corre desde el pedido.
 
-**El barrio y el distrito.** Desde la 046 cada pedido guarda también su barrio
+**El barrio y el distrito.** Desde la 047 cada pedido guarda también su barrio
 y su distrito, con las capas del GIS municipal que usa CIMBA
 ([`territorio/`](../platform/packages/migue-dominio/src/territorio),
 [`reglas/territorio.ts`](../platform/packages/migue-dominio/src/reglas/territorio.ts)):
@@ -251,6 +256,22 @@ barrio cruza el borde, no se decide. Se apaga desde Reglas con
 Las esquinas todavía no se ubican en el mapa. CIMBA lo hace cruzando el trazado
 de las calles de OpenStreetMap, que baja una vez de Overpass; el 18/12/2026 no
 se pudo bajar desde el entorno de trabajo, y queda pendiente.
+
+**Lo que el vecino ya dijo no se le vuelve a preguntar.** Los trámites que piden
+un lugar leen el mensaje con que el vecino los pidió (`iniciar`) y lo que manda
+mientras se le pide otra cosa: «no pasa el camión por Lamadrid 550 hace 3
+días» ya dice dónde y desde cuándo, y el epígrafe de la foto de un retiro puede
+traer la dirección y la cantidad. Cuando lo anotan, se lo confirman («Anoté el
+lugar: …») y siguen con lo que falta. Hay dos cuidados:
+
+- **El reclamo por falta de recolección no se registra sin darle un turno al
+  vecino.** Si ya dijo dónde, el bot le pide sólo lo que falta (`reclamo_completar`, de
+  la 046) y le deja el aviso para cancelar si sólo quería saber su turno.
+- **Antes de la pregunta del lugar, se toma sólo lo inequívoco.** El retiro no
+  toma una esquina suelta, porque «ropero y cama» tiene esa forma. «Alguien tira
+  basura» no toma calle y altura sueltas mientras se pide la foto de la
+  patente, porque «un Corsa 2008» también tiene esa forma. Ver
+  [el README del dominio](../platform/packages/migue-dominio/README.md#la-dirección-escrita-se-busca-afuera-con-lo-mínimo).
 
 Las reglas que usan los flujos —cantidades, volumen, plazos, direcciones,
 ubicación de Google Maps, zonas, horario de los asesores— están en
@@ -450,7 +471,7 @@ que crea cada tabla. Cómo se aplican y se prueban está en
 | | `mensajes` | Cada mensaje, entrante o saliente, con su traza | bot | 004 |
 | | `sin_respuesta` | Preguntas que no se pudieron contestar, agrupadas | bot (el panel las resuelve) | 004 |
 | | `valoraciones` | Votos y comentarios del vecino | bot | 022 |
-| **Pedidos** | `tickets` | Retiros y reclamos. Desde la 045, también la zona, el punto, el día de la orden y lo que contestó el vecino al vencer el plazo; desde la 046, el barrio y el distrito | bot (el panel cambia el estado) | 000 |
+| **Pedidos** | `tickets` | Retiros y reclamos. Desde la 045, también la zona, el punto, el día de la orden y lo que contestó el vecino al vencer el plazo; desde la 047, el barrio y el distrito | bot (el panel cambia el estado) | 000 |
 | | `program_requests` | Solicitudes de programas (Educa, Transforma, Separa) | bot | 000 |
 | | `alertas_asesor` | Pedidos de hablar con una persona | bot (el panel los atiende) | 037 |
 | **Operación** | `trabajos` | La cola del worker | panel y bot | 006 |

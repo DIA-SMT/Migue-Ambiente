@@ -135,7 +135,32 @@ const NO_ES_CALLE = new Set([
   // cubre lo que la gente escribe de verdad.
   "hola", "buenas", "buenos", "buen", "che", "chau", "gracias", "ok", "dale",
   "listo", "bueno", "perdon", "disculpa", "consulta",
+  // Lo que se cuenta en el reclamo por alguien que tira basura: el vehículo, su
+  // marca, la patente y cuándo pasó. Sin esto «un Fiat 147», «Peugeot 208»,
+  // «una Hilux patente AE 456» o «ayer a las 20» se leían como calle y altura,
+  // y el reclamo quedaba registrado en un lugar que no existe (lo vimos al
+  // probarlo, en diciembre de 2026). Los colores no van: «Blanco Encalada» es
+  // una calle.
+  "un", "una", "unos", "unas",
+  "auto", "autos", "camioneta", "camionetas", "camiones", "moto", "motos",
+  "carro", "carros", "carreta", "carretas", "vehiculo", "vehiculos",
+  "patente", "flete", "fletes", "utilitario", "modelo",
+  "fiat", "ford", "chevrolet", "peugeot", "renault", "toyota", "volkswagen",
+  "vw", "citroen", "nissan", "hilux", "amarok", "kangoo", "berlingo",
+  "ayer", "anoche", "anteayer", "hoy", "recien",
+  "tiro", "tiraron", "tirando", "arroja", "arrojan", "arrojo", "arrojando",
+  "escombros", "escombro",
+  // «la camioneta de la casa 5» no es la calle «la casa». Manzana y casa se
+  // siguen leyendo: eso lo resuelve `esReferenciaDeBarrio`, no esta lista.
+  "casa",
 ]);
+
+/**
+ * Frases enteras que quedan delante de un número sin ser una calle: «a las 20»
+ * es una hora. Ni «a» ni «las» se pueden prohibir solas: «Las Heras» es una
+ * calle.
+ */
+const NO_ES_CALLE_ENTERA = new Set(["a las", "a la", "las", "la"]);
 
 /**
  * Corta el texto donde la dirección deja de ser dirección.
@@ -176,8 +201,19 @@ function separarReferencia(texto: string): { principal: string; referencia: stri
 
   return {
     principal: texto.slice(0, corte).trim().replace(/[,;]$/, ""),
-    referencia: conservar && !colaEsClausula && cola !== "" ? cola : null,
+    referencia: conservar && !colaEsClausula && !esUnaCantidad(cola) && cola !== "" ? cola : null,
   };
+}
+
+/**
+ * ¿La cola es lo que hay que retirar, y no una seña del lugar? En el epígrafe
+ * de una foto, «Lamadrid 550, son 4 bolsas de escombros», la cantidad
+ * terminaba en el campo dirección del ticket, y en «Anoté el lugar: …».
+ */
+function esUnaCantidad(cola: string): boolean {
+  const palabras = normalizar(cola).split(/\s+/);
+  if (palabras[0] === "son") return true;
+  return palabras.some((p, i) => /^\d+$/.test(p) && SUSTANTIVOS_CONTADOS.has(palabras[i + 1] ?? ""));
 }
 
 /**
@@ -347,7 +383,8 @@ export function interpretarDireccion(texto: string): DireccionInterpretada {
     calle !== null &&
     palabrasCalle.length <= 5 &&
     palabrasCalle.some((p) => !PREFIJOS_VIA.has(p) && p.length >= 3) &&
-    !palabrasCalle.some((p) => NO_ES_CALLE.has(p));
+    !palabrasCalle.some((p) => NO_ES_CALLE.has(p)) &&
+    !NO_ES_CALLE_ENTERA.has(palabrasCalle.join(" "));
 
   const referencias = [esquinaDeLaAltura, referenciaDeCorte].filter(
     (r): r is string => r !== null && r !== "",
@@ -394,6 +431,13 @@ const NO_ES_CALLE_EN_ESQUINA = new Set([
   // Verbos y nexos de una frase, no de un nombre: «ivo en 9 de Julio» no es
   // una calle aunque el preámbulo no se haya podido quitar.
   "en", "vivo", "vive", "estoy", "queda", "hay", "hace", "desde", "que", "es",
+  // Lo que se pide retirar: «ropero y cama» o «heladera y lavarropas» no son
+  // un cruce de calles.
+  "heladera", "heladeras", "lavarropas", "ropero", "roperos", "cama", "camas",
+  "sillon", "sillones", "mesa", "mesas", "silla", "sillas", "placard",
+  "televisor", "tele", "computadora", "computadoras", "monitor", "escritorio",
+  "puerta", "puertas", "ventana", "ventanas", "inodoro", "termotanque",
+  "calefon", "cocina", "microondas", "retiro", "retirar",
 ]);
 
 /** El conector entre las dos calles de un cruce. */
@@ -495,7 +539,12 @@ export function formatearDireccion(d: DireccionInterpretada): string {
  *
  * Estrategia: primero se prueba el texto entero, y si no da, se prueba
  * segmento por segmento. El primer segmento que resuelve en una dirección
- * completa gana.
+ * completa gana. Si tampoco, se prueba lo que sigue a cada palabra que
+ * presenta un lugar —«en», «por», «sobre», y al final «de»—: en «una camioneta
+ * tira escombros en Lamadrid 550» o «no pasa el camión por Lamadrid 550 hace 3
+ * días» la frase entera tiene demasiadas palabras para ser una calle, y no hay
+ * coma que la corte. «de» va última porque es parte de muchos nombres
+ * («9 de Julio»); sirve para «4 bolsas de escombros de Lamadrid 550».
  *
  * Sin esto, el bot le pedía la dirección que el vecino ya había escrito, que
  * es exactamente la queja del documento de QA.
@@ -512,6 +561,15 @@ export function buscarDireccion(texto: string): DireccionInterpretada {
   for (const segmento of segmentos) {
     const d = interpretarDireccion(segmento);
     if (d.completa) return d;
+  }
+
+  for (const marca of [/\b(?:en|por|sobre)\s+/gi, /\bde\s+/gi]) {
+    for (const m of texto.matchAll(marca)) {
+      const resto = texto.slice(m.index! + m[0].length);
+      if (resto.length < 3) continue;
+      const d = interpretarDireccion(resto);
+      if (d.completa) return d;
+    }
   }
 
   // Ninguno resolvió: se devuelve el intento sobre el texto completo, que es

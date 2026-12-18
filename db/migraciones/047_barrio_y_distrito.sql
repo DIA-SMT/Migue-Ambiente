@@ -1,5 +1,5 @@
 -- ===========================================================================
--- 046 · El barrio y el distrito de cada pedido, con el mapa de CIMBA
+-- 047 · El barrio y el distrito de cada pedido, con el mapa de CIMBA
 -- ===========================================================================
 -- Migue sabía la zona de recolección de un pedido y nada más. El área ve los
 -- pedidos por barrio —es como los vecinos dicen dónde viven— y la Municipalidad

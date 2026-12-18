@@ -43,6 +43,7 @@ const GRUPOS: { rotulo: string; explicacion: string; claves: string[] }[] = [
     explicacion: "Cuando el camión no pasó o no llevó la bolsa.",
     claves: [
       "reclamo_diagnostico",
+      "reclamo_completar",
       "reclamo_confirmacion",
       "reclamo_info_turnos",
       "reclamo_foto_parece_basural",

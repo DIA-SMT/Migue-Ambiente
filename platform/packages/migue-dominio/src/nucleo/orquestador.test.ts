@@ -978,3 +978,49 @@ describe("la dirección escrita, en el mapa", () => {
     assert.deepEqual(puertos.registro.direccionesUbicadas, []);
   });
 });
+
+describe("alguien tira basura: la patente no sale a buscarse", () => {
+  const geocodificar = new Map([
+    ["una Hilux patente AE 456", { lat: -26.81, lon: -65.21 }],
+    ["Lamadrid 550", { lat: -26.84, lon: -65.22 }],
+  ]);
+  const opciones = { intencion: "reclamo_arrojo" as const, confianza: 0.95, geocodificar };
+
+  it("lo que describe al vehículo, mientras pide la foto, no va al geocodificador", async () => {
+    // El lector de direcciones lee «una Hilux patente AE 456» como calle y
+    // altura. Fuera del paso que pregunta el lugar, en este trámite no se busca.
+    const { puertos } = await conversar(
+      [{ texto: "están tirando basura" }, { seleccion: "vehiculo" }, { texto: "una Hilux patente AE 456 KL" }],
+      opciones,
+    );
+    assert.deepEqual(puertos.registro.direccionesUbicadas, []);
+  });
+
+  it("«fue en Lamadrid 550» mientras pide la foto se busca, y el reclamo lleva el punto", async () => {
+    const { puertos } = await conversar(
+      [
+        { texto: "están tirando basura" },
+        { seleccion: "vehiculo" },
+        { texto: "sin foto, fue en Lamadrid 550" },
+        { texto: "anoche" },
+      ],
+      opciones,
+    );
+    assert.deepEqual(puertos.registro.direccionesUbicadas, ["Lamadrid 550"]);
+    const ticket = puertos.registro.efectos.find((e) => e.tipo === "crear_ticket");
+    assert.deepEqual(ticket?.tipo === "crear_ticket" ? ticket.datos.punto : null, { lat: -26.84, lon: -65.22 });
+  });
+
+  it("la dirección del mensaje con que lo pide se busca antes de arrancar", async () => {
+    const { puertos } = await conversar([{ texto: "una camioneta tira escombros en Lamadrid 550" }], opciones);
+    assert.deepEqual(puertos.registro.direccionesUbicadas, ["Lamadrid 550"]);
+  });
+
+  it("en el paso que pregunta dónde, la dirección sí se busca", async () => {
+    const { puertos } = await conversar(
+      [{ texto: "están tirando basura" }, { seleccion: "vehiculo" }, { texto: "sin foto" }, { texto: "Lamadrid 550" }],
+      opciones,
+    );
+    assert.deepEqual(puertos.registro.direccionesUbicadas, ["Lamadrid 550"]);
+  });
+});

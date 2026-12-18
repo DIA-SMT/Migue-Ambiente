@@ -2460,13 +2460,13 @@ begin
 end $$;
 \echo '   OK: las zonas tienen forma, otro residuo tiene limite, tira basura es reclamo y el panel no reescribe el seguimiento'
 
-\echo '== T · el barrio y el distrito del pedido (046) =='
+\echo '== T · el barrio y el distrito del pedido (047) =='
 -- ===========================================================================
 -- El barrio y el distrito son lo que el bot supo del lugar, como la zona: el
 -- panel los ve y no los reescribe. Se asume el rol, como en R y S.
 do $$
 declare
-  v_oper uuid := '77777777-7777-7777-7777-777777777746';
+  v_oper uuid := '77777777-7777-7777-7777-777777777747';
   n int;
 begin
   -- 1 - La regla de la zona por el barrio esta sembrada, encendida.

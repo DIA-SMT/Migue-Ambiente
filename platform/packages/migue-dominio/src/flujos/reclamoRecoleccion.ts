@@ -28,6 +28,7 @@ import { decir, preguntar, textoEfectivo } from "../mensajeria.ts";
 import {
   alertaSinUbicacion,
   INTENTOS_DE_UBICACION,
+  lugarParaElMapa,
   mensajeSinSalida,
   notaDeUbicacion,
   resolverUbicacion,
@@ -35,6 +36,7 @@ import {
   territorioParaElTicket,
 } from "./ubicacionEnFlujo.ts";
 import type {
+  Arranque,
   ContextoFlujo,
   DatosFlujo,
   DefinicionFlujo,
@@ -47,6 +49,7 @@ import type {
   EstadoVeredicto,
   MensajeEntrante,
   MensajeSaliente,
+  VeredictoFoto,
 } from "../mensajeria.ts";
 
 /** El lugar del reclamo, con su punto si se sabe. */
@@ -142,7 +145,15 @@ export function interpretarDias(texto: string): { dias: number | null; dicho: st
  */
 function avisoDeLoQueFalta(ctx: ContextoFlujo, datos: DatosReclamo): string | null {
   if (!tieneTexto(ctx.catalogo, "pedido_pendientes")) return null;
+  const faltantes = loQueFalta(ctx, datos);
+  if (faltantes.length === 0) return null;
+  return interpolar(leerTexto(ctx.catalogo, "pedido_pendientes"), {
+    faltante: enumerar(faltantes),
+  });
+}
 
+/** Lo opcional que todavía no dio: la foto y desde cuándo, con los textos del área. */
+function loQueFalta(ctx: ContextoFlujo, datos: DatosReclamo): string[] {
   const faltantes: string[] = [];
   if ((datos.fotoReferencia ?? null) === null) {
     faltantes.push(leerTexto(ctx.catalogo, "dato_foto_reclamo"));
@@ -153,12 +164,12 @@ function avisoDeLoQueFalta(ctx: ContextoFlujo, datos: DatosReclamo): string | nu
   if ((datos.diasSinServicio ?? null) === null && (datos.tiempoDicho ?? null) === null) {
     faltantes.push(leerTexto(ctx.catalogo, "dato_dias"));
   }
-  if (faltantes.length === 0) return null;
-
-  return interpolar(leerTexto(ctx.catalogo, "pedido_pendientes"), {
-    faltante: enumerar(faltantes),
-  });
+  return faltantes;
 }
+
+/** Respaldo de `reclamo_completar`, por si el deploy llega antes que la 046. */
+const COMPLETAR =
+  "Anoté el lugar: {direccion}. Para completar el reclamo, ¿me pasás {faltante}? Si no tenés, contestame igual y lo registro con lo que hay.";
 
 /** Las dos respuestas a «¿es un basural o no pasó el camión?». */
 /**
@@ -196,8 +207,55 @@ function diceQueEsBasural(entrante: MensajeEntrante): boolean {
  * días y dónde es, en cualquier orden y en cualquier turno.
  */
 function procesarReclamo(ctx: ContextoFlujo, datos: DatosFlujo, entrante: MensajeEntrante): Transicion {
-  const texto = textoEfectivo(entrante);
   const previo = datos as DatosReclamo;
+  const { aprendido, lugar, paso, foto, v } = aprender(ctx, previo, entrante);
+
+  if (esFotoDeVolcadero(ctx, previo, foto, v)) {
+    return { tipo: "avanzar", a: "aclarar_foto", datos: { ...aprendido, fotoAclarada: true } };
+  }
+
+  if (lugar === null) {
+    if (paso?.tipo === "sin_salida") {
+      return cerrarReclamo(ctx, { ...previo, ...aprendido }, null, entrante);
+    }
+    return {
+      tipo: "repetir",
+      // Se conserva TODO lo aprendido, no sólo la foto: si el vecino la
+      // mandó primero y la dirección después, no hay que volver a pedirle
+      // nada de lo que ya dijo.
+      datos: aprendido,
+      mensaje: paso?.tipo === "falta" ? paso.mensaje : decir("Necesito saber dónde es.", "texto"),
+    };
+  }
+
+  return cerrarReclamo(ctx, { ...previo, ...aprendido }, lugar, entrante);
+}
+
+/**
+ * ¿La foto muestra un volcadero? Escombros o material tirado en un espacio
+ * abierto no es «el camión no pasó»: es otro trámite, y lo atiende otro
+ * equipo. Se pregunta UNA vez —la visión puede equivocarse y el vecino sabe
+ * qué fotografió— y sólo con «volcadero»: un «basural» de bolsas puede ser
+ * justamente lo que dejó un camión que no pasó.
+ */
+function esFotoDeVolcadero(
+  ctx: ContextoFlujo,
+  previo: DatosReclamo,
+  foto: string | null,
+  v: VeredictoFoto | null,
+): boolean {
+  return (
+    foto !== null &&
+    previo.fotoAclarada !== true &&
+    v?.veredicto === "valida" &&
+    v.categoria === "volcadero" &&
+    preguntaPorLaFoto(ctx) !== null
+  );
+}
+
+/** Lo que el reclamo aprende de un turno: la foto, los días y dónde es. */
+function aprender(ctx: ContextoFlujo, previo: DatosReclamo, entrante: MensajeEntrante) {
+  const texto = textoEfectivo(entrante);
 
   // La foto llega cuando llega: se guarda sin bloquear el avance.
   const foto = entrante.media?.tipo === "imagen" ? entrante.media.referencia : null;
@@ -255,36 +313,7 @@ function procesarReclamo(ctx: ContextoFlujo, datos: DatosFlujo, entrante: Mensaj
       : {}),
   };
 
-  // ¿La foto muestra un volcadero? Escombros o material tirado en un espacio
-  // abierto no es «el camión no pasó»: es otro trámite, y lo atiende otro
-  // equipo. Se pregunta UNA vez —la visión puede equivocarse y el vecino sabe
-  // qué fotografió— y sólo con «volcadero»: un «basural» de bolsas puede ser
-  // justamente lo que dejó un camión que no pasó.
-  if (
-    foto !== null &&
-    previo.fotoAclarada !== true &&
-    v?.veredicto === "valida" &&
-    v.categoria === "volcadero" &&
-    preguntaPorLaFoto(ctx) !== null
-  ) {
-    return { tipo: "avanzar", a: "aclarar_foto", datos: { ...aprendido, fotoAclarada: true } };
-  }
-
-  if (lugar === null) {
-    if (paso?.tipo === "sin_salida") {
-      return cerrarReclamo(ctx, { ...previo, ...aprendido }, null, entrante);
-    }
-    return {
-      tipo: "repetir",
-      // Se conserva TODO lo aprendido, no sólo la foto: si el vecino la
-      // mandó primero y la dirección después, no hay que volver a pedirle
-      // nada de lo que ya dijo.
-      datos: aprendido,
-      mensaje: paso?.tipo === "falta" ? paso.mensaje : decir("Necesito saber dónde es.", "texto"),
-    };
-  }
-
-  return cerrarReclamo(ctx, { ...previo, ...aprendido }, lugar, entrante);
+  return { aprendido, lugar, paso, foto, v };
 }
 
 /** El ticket, la confirmación y el aviso de lo que faltó. */
@@ -293,7 +322,7 @@ function cerrarReclamo(
   d: DatosReclamo,
   lugar: Lugar | null,
   entrante: MensajeEntrante,
-): Transicion {
+): Transicion & { tipo: "terminar" } {
   const sla = configSla(ctx.catalogo);
   const vencimiento = calcularVencimiento(ctx.ahora, sla);
   const fotoReferencia = d.fotoReferencia ?? null;
@@ -364,6 +393,16 @@ function cerrarReclamo(
   };
 }
 
+/**
+ * El enlace al mapa de recorridos y la salida para quien sólo quería saber su
+ * turno. Es opcional: si el área lo vacía desde el panel, no se manda.
+ */
+function infoTurnos(ctx: ContextoFlujo): MensajeSaliente[] {
+  return tieneTexto(ctx.catalogo, "reclamo_info_turnos")
+    ? [decir(leerTexto(ctx.catalogo, "reclamo_info_turnos"), "texto")]
+    : [];
+}
+
 /** Los dos pasos que esperan datos comparten procesador y techo. */
 const pasoDeDatos = (abrir?: DefinicionPaso["abrir"]): DefinicionPaso => ({
   ...(abrir ? { abrir } : {}),
@@ -374,18 +413,63 @@ const pasoDeDatos = (abrir?: DefinicionPaso["abrir"]): DefinicionPaso => ({
 export const flujoReclamoRecoleccion: DefinicionFlujo = {
   nombre: "reclamo_recoleccion",
   pasoInicial: "diagnostico",
+  lugarParaElMapa,
+
+  /**
+   * Lo que ya dijo al pedirlo —dónde, desde cuándo, la foto— no se vuelve a
+   * preguntar. Al probarlo (diciembre de 2026), «no pasa el camión por Lamadrid
+   * 550 hace 3 días» recibía igual la lista de las tres cosas que hacen falta.
+   *
+   * Con el lugar y todo lo demás, se registra. Con el lugar y algo que falte,
+   * se le pide sólo eso y se registra con lo que conteste: no se registra sin
+   * darle un turno, porque el aviso de `reclamo_info_turnos` le ofrece
+   * cancelar si sólo quería saber su turno. Sin el lugar, se le pide el lugar;
+   * y si el mensaje no traía nada, se le muestra la lista de siempre.
+   */
+  iniciar: (ctx, datos, entrante): Arranque => {
+    if (entrante === null || entrante.seleccion != null) return { tipo: "en", paso: "diagnostico" };
+    const previo = datos as DatosReclamo;
+    const { aprendido, lugar, paso, foto, v } = aprender(ctx, previo, entrante);
+    const d: DatosReclamo = { ...previo, ...aprendido };
+
+    if (esFotoDeVolcadero(ctx, previo, foto, v)) {
+      return { tipo: "en", paso: "aclarar_foto", datos: { ...aprendido, fotoAclarada: true } };
+    }
+
+    if (lugar === null) {
+      const memoria = paso?.memoria ?? {};
+      const supoAlgo =
+        foto !== null ||
+        d.diasSinServicio != null ||
+        d.tiempoDicho != null ||
+        memoria.calle != null ||
+        memoria.numero != null;
+      if (!supoAlgo || paso?.tipo !== "falta") return { tipo: "en", paso: "diagnostico", datos: aprendido };
+      return { tipo: "en", paso: "ubicacion", datos: aprendido, mensajes: [paso.mensaje, ...infoTurnos(ctx)] };
+    }
+
+    const faltantes = loQueFalta(ctx, d);
+    if (faltantes.length === 0) return cerrarReclamo(ctx, d, lugar, entrante);
+
+    const completar = tieneTexto(ctx.catalogo, "reclamo_completar")
+      ? leerTexto(ctx.catalogo, "reclamo_completar")
+      : COMPLETAR;
+    return {
+      tipo: "en",
+      // El paso de ubicación no tiene apertura y, con el lugar ya anotado,
+      // registra el reclamo con lo que conteste.
+      paso: "ubicacion",
+      datos: aprendido,
+      mensajes: [
+        decir(interpolar(completar, { direccion: lugar.legible, faltante: enumerar(faltantes) }), "texto"),
+        ...infoTurnos(ctx),
+      ],
+    };
+  },
 
   pasos: {
     diagnostico: pasoDeDatos((ctx) => {
-      const mensajes: MensajeSaliente[] = [
-        decir(leerTexto(ctx.catalogo, "reclamo_diagnostico"), "texto"),
-      ];
-      // El enlace al mapa de recorridos es opcional: Ambiente todavía no nos
-      // pasó la URL. Si algún día la cargan en el panel, aparece sola.
-      if (tieneTexto(ctx.catalogo, "reclamo_info_turnos")) {
-        mensajes.push(decir(leerTexto(ctx.catalogo, "reclamo_info_turnos"), "texto"));
-      }
-      return mensajes;
+      return [decir(leerTexto(ctx.catalogo, "reclamo_diagnostico"), "texto"), ...infoTurnos(ctx)];
     }),
 
     // Mismo procesador que el diagnóstico, sin apertura: se llega acá desde la

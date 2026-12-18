@@ -217,7 +217,7 @@ Oeste II, manzana C casa 14»): si ese barrio cae entero en una zona, es esa
 zona. Es para quien vive donde las calles no tienen nombre ni altura, que era
 justo quien se quedaba sin día de carga. Si el barrio cruza el borde entre dos
 zonas, o hay dos barrios con ese nombre en zonas distintas, no se decide. Se
-apaga desde Reglas con `ubicar_por_barrio` (046).
+apaga desde Reglas con `ubicar_por_barrio` (047).
 
 Sin zona —un pin impreciso, una dirección que no se encontró, una zona sin
 forma, un barrio que cruza el borde— el plazo corre desde el pedido, como antes.
@@ -262,6 +262,33 @@ una regla sobre direcciones y no sobre la red: la calle y la altura sin el
 departamento ni lo que va después de una coma, «Av.» como Avenida, y los nombres
 que ningún buscador reconoce («Cris Alvarez» es Crisóstomo Álvarez), sacados de
 los reportes de calidad de CIMBA.
+
+Qué dirección se busca lo decide cada trámite con `lugarParaElMapa`, porque
+tiene que ser exactamente la que el paso va a guardar: si no, el punto no se usa,
+y además se mandó afuera algo que no era un lugar.
+
+**Sin padrón de calles, el lector se cuida con lo que sabe que no es una calle.**
+`reglas/direccion.ts` descarta las palabras que nunca forman el nombre de una
+calle: las del reclamo («no pasa el camión»), las de contacto («tel 381…»), y
+desde diciembre de 2026 las de un vehículo y su marca, los artículos
+indefinidos, la hora («ayer a las 20») y lo que se pide retirar («ropero y
+cama» no es una esquina). Al probar «alguien tira basura», «un Fiat 147» y
+«una Hilux patente AE 456» se leían como calle y altura. También busca la
+dirección después de «en», «por», «sobre» y, al final, «de»: en «una camioneta
+tira escombros en Lamadrid 550» la frase entera tiene demasiadas palabras para
+ser una calle.
+
+**Antes de preguntar dónde, cada trámite lee según lo que le pidió al vecino**
+(`reglas/ubicacion.ts`):
+
+| Función | Toma | La usa |
+|---|---|---|
+| `ubicacionDelPrimerMensaje` | todo lo que lee el lector | el mensaje con que se pide un reclamo |
+| `ubicacionEnUnRelato` | calle y altura, pin, enlace; una esquina sólo si viene presentada («en 9 de Julio y Matheu») | el retiro, que enumera cosas |
+| `ubicacionNombrada` | pin, enlace, o lo que sigue a «en», «por», «sobre», «frente a» o «esquina» | «alguien tira basura» mientras pide la foto de la patente, donde se describe el vehículo |
+
+Ninguna lista alcanza para todo lo que alguien puede escribir: por eso los
+pasos que piden otra cosa leen menos, y el paso que pregunta dónde lee todo.
 
 ## Secretos
 

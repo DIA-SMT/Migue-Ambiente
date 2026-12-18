@@ -371,3 +371,69 @@ describe("la zona del reclamo (045)", () => {
     assert.equal(efectoDe(s.efectos, "crear_ticket")!.datos.zona, "Zona Sur");
   });
 });
+
+describe("lo que dijo al pedirlo no se vuelve a preguntar", () => {
+  // Al probarlo (diciembre de 2026), «no pasa el camión por Lamadrid 550 hace
+  // 3 días» recibía igual la lista de las tres cosas, empezando por la
+  // dirección: el reclamo no leía el mensaje con que lo pedía.
+
+  it("REGRESIÓN · con el lugar y los días, pide sólo la foto", () => {
+    const s = simular(flujo, [], contextoPrueba(), { texto: "no pasa el camión por Lamadrid 550 hace 3 días" });
+    assert.ok(!dijo(s.dichos, "necesito tres cosas"));
+    assert.ok(dijo(s.dichos, "Anoté el lugar: Lamadrid 550"));
+    assert.ok(dijo(s.dichos, "una foto de la basura sin recolectar"));
+    assert.ok(!dijo(s.dichos, "desde cuándo no pasa"), "los días ya los dijo");
+    assert.ok(dijo(s.dichos, "«cancelar»"), "sigue pudiendo cancelar");
+    assert.equal(efectoDe(s.efectos, "crear_ticket"), undefined, "no registra sin darle un turno");
+  });
+
+  it("y con lo que conteste, registra el reclamo con todo", () => {
+    const s = simular(flujo, [{ texto: "no tengo foto" }], contextoPrueba(), {
+      texto: "no pasa el camión por Lamadrid 550 hace 3 días",
+    });
+    const t = efectoDe(s.efectos, "crear_ticket")!.datos;
+    assert.equal(t.direccion, "Lamadrid 550");
+    assert.equal(t.diasSinServicio, 3);
+    assert.equal(s.estado, null);
+  });
+
+  it("con una esquina y nada más, pide la foto y desde cuándo", () => {
+    const s = simular(flujo, [], contextoPrueba(), { texto: "no pasó el camión en 9 de Julio y Matheu" });
+    assert.ok(dijo(s.dichos, "Anoté el lugar: 9 de Julio y Matheu"));
+    assert.ok(dijo(s.dichos, "una foto de la basura sin recolectar y desde cuándo no pasa el camión"));
+  });
+
+  it("con el lugar, los días y la foto, registra directamente", () => {
+    const s = simular(flujo, [], contextoPrueba(), {
+      texto: "no pasa el camión por Lamadrid 550 hace 3 días",
+      imagen: "foto-1",
+    });
+    const t = efectoDe(s.efectos, "crear_ticket")!.datos;
+    assert.equal(t.direccion, "Lamadrid 550");
+    assert.equal(t.fotoReferencia, "foto-1");
+    assert.equal(s.estado, null);
+  });
+
+  it("con los días y sin el lugar, pide sólo el lugar", () => {
+    const s = simular(flujo, [], contextoPrueba(), { texto: "hace 4 días que no pasa el camión" });
+    assert.equal(s.estado?.paso, "ubicacion");
+    assert.ok(!dijo(s.dichos, "necesito tres cosas"));
+    const s2 = simular(flujo, [{ texto: "Lamadrid 550" }], contextoPrueba(), { texto: "hace 4 días que no pasa el camión" });
+    assert.equal(efectoDe(s2.efectos, "crear_ticket")!.datos.diasSinServicio, 4);
+  });
+
+  it("si el mensaje no traía nada, la lista de siempre", () => {
+    const s = simular(flujo, [], contextoPrueba(), { texto: "no pasó el camión" });
+    assert.equal(s.estado?.paso, "diagnostico");
+    assert.ok(dijo(s.dichos, "necesito tres cosas"));
+  });
+
+  it("sin el texto de la 046, usa el de respaldo y no «[falta texto]»", () => {
+    const textos = new Map([...catalogoPrueba().textos].filter(([clave]) => clave !== "reclamo_completar"));
+    const s = simular(flujo, [], contextoPrueba(catalogoPrueba({ textos })), {
+      texto: "no pasa el camión por Lamadrid 550 hace 3 días",
+    });
+    assert.ok(dijo(s.dichos, "Anoté el lugar: Lamadrid 550"));
+    assert.ok(!dijo(s.dichos, "[falta texto"));
+  });
+});
