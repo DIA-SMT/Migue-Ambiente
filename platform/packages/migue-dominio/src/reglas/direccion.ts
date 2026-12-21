@@ -201,8 +201,42 @@ function separarReferencia(texto: string): { principal: string; referencia: stri
 
   return {
     principal: texto.slice(0, corte).trim().replace(/[,;]$/, ""),
-    referencia: conservar && !colaEsClausula && !esUnaCantidad(cola) && cola !== "" ? cola : null,
+    referencia:
+      conservar && !colaEsClausula && !esUnaCantidad(cola) && !esLaQueja(cola) && cola !== "" ? cola : null,
   };
+}
+
+/**
+ * Palabras de la queja que no aparecen en una seña del lugar. Lo que sigue a la
+ * coma se conserva porque suele ayudar a la cuadrilla («Lavalle 523, frente a
+ * la plaza»), pero hasta el 21/12/2026 «Lavalle 523, el recolector no pasó»
+ * también se guardaba entero como dirección.
+ *
+ * Sólo se descarta lo que es seguro: ante la duda la seña se queda, porque
+ * perder «casa de rejas verdes» le cuesta más a la cuadrilla que leer una queja
+ * de más. Por eso no están «pasado» ni «pasando» («pasando el puente» es una
+ * seña), ni «no» suelto («no tiene número» también lo es).
+ */
+const PALABRAS_DE_LA_QUEJA = new Set([
+  "recolector", "recolectores", "recoleccion", "basurero", "basureros",
+  "pasan", "pasaron", "pasaba", "pasaban", "vino", "vinieron",
+  "levantan", "levantaron", "retiran", "retiraron", "recogen", "recogieron",
+  "tiran", "tiraron", "arrojan", "arrojaron",
+  "reclamo", "reclame", "reclamamos", "queja",
+]);
+
+/**
+ * Las que sólo son de la queja con el «no» delante: «paso» solo puede ser
+ * «paso a nivel», y «viene» puede ser «la casa que viene después del kiosco».
+ */
+const FRASES_DE_LA_QUEJA = ["no pasa", "no paso", "no viene", "no vienen"];
+
+/** ¿Lo que sigue a la coma es la queja del vecino y no una seña del lugar? */
+function esLaQueja(cola: string): boolean {
+  const norm = normalizar(cola);
+  if (norm.split(/\s+/).some((p) => PALABRAS_DE_LA_QUEJA.has(p))) return true;
+  if (FRASES_DE_LA_QUEJA.some((f) => contieneFrase(norm, f))) return true;
+  return DIA_CON_ARTICULO.test(norm);
 }
 
 /**
@@ -350,9 +384,16 @@ export function interpretarDireccion(texto: string): DireccionInterpretada {
     }
     // «9 de Julio 1400 y Matheu»: la esquina después de la altura se perdía, y
     // es justo lo que ayuda a la cuadrilla a encontrar la casa.
+    //
+    // Pero después de la «y» también sigue la queja: «vivo en Lavalle 523 y el
+    // recolector no pasó» se guardaba como «Lavalle 523, esquina el recolector
+    // no pasó», y eso llegaba al ticket. Lo que sigue tiene que pasar la misma
+    // prueba que la segunda calle de una esquina suelta; si no la pasa, es
+    // parte del relato y no de la dirección.
     const conector = resto[0] ? normalizar(resto[0]).replace(/\.$/, "") : "";
     if (resto.length >= 2 && (conector === "y" || conector === "esq" || conector === "esquina")) {
-      esquinaDeLaAltura = `esquina ${resto.slice(1).join(" ").replace(/[,;.]$/, "")}`;
+      const segunda = segundaCalleDeLaEsquina(resto.slice(1).join(" "));
+      if (segunda !== null) esquinaDeLaAltura = `esquina ${segunda}`;
     }
     tokensCalle = tokens.slice(0, indiceNumero);
   } else if (sinNumeroExplicito) {
@@ -438,14 +479,39 @@ const NO_ES_CALLE_EN_ESQUINA = new Set([
   "televisor", "tele", "computadora", "computadoras", "monitor", "escritorio",
   "puerta", "puertas", "ventana", "ventanas", "inodoro", "termotanque",
   "calefon", "cocina", "microondas", "retiro", "retirar",
+  // Lo que sigue a «y» cuando el vecino ya dio la altura y sigue contando:
+  // «Lavalle 523 y todavía no pasó», «… y la municipalidad no viene».
+  "todavia", "nunca", "siempre", "tampoco", "recolectores", "basurero",
+  "basureros", "municipalidad", "municipio", "muni",
 ]);
+
+/**
+ * «el domingo», «los sábados»: un día, no una calle. Se mira con el artículo
+ * porque hay nombres propios que empiezan con un día («Domingo …»).
+ */
+const DIA_CON_ARTICULO =
+  /(?:^|\s)(?:el|los|este|cada)\s+(?:lunes|martes|miercoles|jueves|viernes|sabados?|domingos?)(?:\s|$)/;
 
 /** El conector entre las dos calles de un cruce. */
 const CONECTOR_ESQUINA = /\s+(?:y|e|esq\.?|esquina(?:\s+con)?|casi(?:\s+esquina)?)\s+/i;
 
-/** Donde termina el nombre de la segunda calle y sigue la queja. */
+/**
+ * Donde termina el nombre de la segunda calle y sigue la queja, o una seña:
+ * en «Matheu frente a la plaza» la calle es «Matheu».
+ */
 const FIN_DE_LA_SEGUNDA_CALLE =
-  /[,;.!?(]|\s(?=(?:hace|desde|porque|que|donde|hay|tiran|tira|dejan|para|con|cuando|y|e|no|ya|estan|esta)\s)/i;
+  /[,;.!?(]|\s(?=(?:hace|desde|porque|que|donde|hay|tiran|tira|dejan|para|con|cuando|y|e|no|ya|estan|esta|frente|enfrente)\s)/i;
+
+/**
+ * La segunda calle de un cruce, sacada de lo que sigue al conector, o null si
+ * lo que sigue no es una calle. La usan las esquinas sueltas («9 de Julio y
+ * Matheu») y la esquina que se agrega después de una altura («Lavalle 523 y
+ * Salta»), para que las dos acepten y rechacen lo mismo.
+ */
+function segundaCalleDeLaEsquina(cola: string): string | null {
+  const b = cola.split(FIN_DE_LA_SEGUNDA_CALLE)[0]!.trim().replace(/[,;.]$/, "");
+  return esNombreDeCalle(b) ? b : null;
+}
 
 function esNombreDeCalle(texto: string): boolean {
   const palabras = texto.split(/\s+/).filter(Boolean);
@@ -461,6 +527,7 @@ function esNombreDeCalle(texto: string): boolean {
   }
   if (!norm.some((p) => p.length >= 3 && !PREFIJOS_VIA.has(p) && !/\d/.test(p))) return false;
   if (norm.some((p) => NO_ES_CALLE.has(p) || NO_ES_CALLE_EN_ESQUINA.has(p))) return false;
+  if (DIA_CON_ARTICULO.test(norm.join(" "))) return false;
   return !NO_SABE.some((f) => contieneFrase(norm.join(" "), f));
 }
 
@@ -491,9 +558,8 @@ export function interpretarEsquina(texto: string): EsquinaInterpretada | null {
   if (conector === null || conector.index === 0) return null;
 
   const a = resto.slice(0, conector.index).trim().replace(/[,;.]$/, "");
-  const cola = resto.slice(conector.index + conector[0].length);
-  const b = cola.split(FIN_DE_LA_SEGUNDA_CALLE)[0]!.trim().replace(/[,;.]$/, "");
-  if (!esNombreDeCalle(a) || !esNombreDeCalle(b)) return null;
+  const b = segundaCalleDeLaEsquina(resto.slice(conector.index + conector[0].length));
+  if (b === null || !esNombreDeCalle(a)) return null;
   if (normalizar(a) === normalizar(b)) return null;
 
   // Se respeta el conector del vecino: «Viamonte e Italia», «Lavalle casi Salta».
