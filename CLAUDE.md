@@ -112,6 +112,12 @@ glosario de las palabras del código.
 
 - `infra/deploy.sh` sube el código, reconstruye panel y chat en la VPS y recarga
   sólo nuestros procesos. Lo corre el usuario, o vos si te lo pide.
+- **El deploy se corre desde la computadora del usuario**, no desde una sesión
+  en la nube, que no tiene la clave. Desde el 21/12/2026 la clave autorizada en
+  la VPS está en `~/.ssh/id_ed25519` y no en `~/.ssh/multibot_vps`, que es la
+  que el script busca por defecto. El comando es:
+  `SSH_KEY=$HOME/.ssh/id_ed25519 bash infra/deploy.sh` (con `--install` si
+  cambiaron dependencias). La clave nunca se pega en el chat ni entra al repo.
 
 ## Antes de dar algo por terminado
 
