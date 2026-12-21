@@ -83,6 +83,49 @@ describe("la foto es bloqueante", () => {
     assert.equal(t.fotoDetalle, "bolsas frente a una casa");
   });
 
+  // El caso que trajo el área: «unas bolsitas» que en la foto son cincuenta.
+  // Se registra igual —ante la duda se marca, no se rechaza— y el ticket sale
+  // marcado para el panel.
+  it("si la foto muestra más de lo declarado, el ticket sale marcado y la charla no cambia", () => {
+    const s = simular(flujo, [
+      {
+        imagen: "foto-montana",
+        veredicto: {
+          veredicto: "valida",
+          categoria: "rnh",
+          detalle: "una pila grande de bolsas de escombro",
+          cantidad: { valor: 50, unidad: "bolsas" },
+          embolsado: "embolsado",
+        },
+      },
+      { texto: "4 bolsitas de escombros" },
+      { texto: "Lavalle 500" },
+    ]);
+    const t = efectoDe(s.efectos, "crear_ticket")!.datos;
+    assert.deepEqual(t.fotoCantidad, { valor: 50, unidad: "bolsas" });
+    assert.equal(t.fotoEmbolsado, "embolsado");
+    assert.match(t.fotoNoCoincide ?? "", /unas 50 bolsas, más que el límite de 5 bolsas/);
+    assert.ok(!s.dichos.some((d) => /50|no coincide/.test(d)), "al vecino no se le dice nada distinto");
+  });
+
+  it("si la foto coincide, el ticket no lleva marca", () => {
+    const s = simular(flujo, [
+      {
+        imagen: "foto-ok",
+        veredicto: {
+          veredicto: "valida",
+          categoria: "rnh",
+          detalle: "tres bolsas",
+          cantidad: { valor: 3, unidad: "bolsas" },
+          embolsado: "embolsado",
+        },
+      },
+      { texto: "3 bolsas de escombros" },
+      { texto: "Lavalle 500" },
+    ]);
+    assert.equal(efectoDe(s.efectos, "crear_ticket")!.datos.fotoNoCoincide, null);
+  });
+
   it("sin veredicto (visión apagada o caída) el ticket queda no_evaluada", () => {
     const s = simular(flujo, [
       { imagen: "foto-v2" },

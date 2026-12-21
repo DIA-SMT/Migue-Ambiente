@@ -64,7 +64,69 @@ describe("parsearVeredicto", () => {
   });
 });
 
+describe("parsearVeredicto: cuánto y cómo, en el retiro", () => {
+  it("lee la cantidad estimada y si está embolsado o suelto", () => {
+    const v = parsearVeredicto(
+      '{"veredicto":"valida","categoria":"rnh","detalle":"bolsas","cantidad":{"valor":12,"unidad":"bolsas"},"embolsado":"embolsado"}',
+    );
+    assert.deepEqual(v.cantidad, { valor: 12, unidad: "bolsas" });
+    assert.equal(v.embolsado, "embolsado");
+  });
+
+  it("acepta el número escrito como texto, con coma decimal", () => {
+    const v = parsearVeredicto(
+      '{"veredicto":"valida","categoria":"rnh","detalle":"x","cantidad":{"valor":"1,5","unidad":"m3"},"embolsado":"suelto"}',
+    );
+    assert.deepEqual(v.cantidad, { valor: 1.5, unidad: "m3" });
+  });
+
+  // Un dato que llega mal se pierde solo: el veredicto, que es lo que decide
+  // la repregunta, no se toca.
+  it("una cantidad que no cumple el contrato queda en null sin tirar el veredicto", () => {
+    for (const cantidad of [
+      '{"valor":0,"unidad":"bolsas"}',
+      '{"valor":-3,"unidad":"bolsas"}',
+      '{"valor":5000,"unidad":"bolsas"}',
+      '{"valor":3,"unidad":"camiones"}',
+      '"muchas"',
+    ]) {
+      const v = parsearVeredicto(
+        `{"veredicto":"valida","categoria":"rnh","detalle":"x","cantidad":${cantidad},"embolsado":"a granel"}`,
+      );
+      assert.equal(v.veredicto, "valida", cantidad);
+      assert.equal(v.cantidad, null, cantidad);
+      assert.equal(v.embolsado, null);
+    }
+  });
+
+  it("si la foto no muestra residuos, no hay cantidad que estimar", () => {
+    const v = parsearVeredicto(
+      '{"veredicto":"no_corresponde","categoria":null,"detalle":"una selfie","cantidad":{"valor":2,"unidad":"bolsas"},"embolsado":"embolsado"}',
+    );
+    assert.equal(v.cantidad, null);
+    assert.equal(v.embolsado, null);
+  });
+
+  it("un veredicto sin esos campos queda como siempre, sin claves de más", () => {
+    const v = parsearVeredicto('{"veredicto":"valida","categoria":"rnh","detalle":"x"}');
+    assert.ok(!("cantidad" in v));
+    assert.ok(!("embolsado" in v));
+  });
+});
+
 describe("instruccionesDeVision", () => {
+  // Es la misma llamada: el retiro pide dos datos más, los otros trámites no
+  // gastan tokens en algo que no usan.
+  it("sólo el retiro pide la cantidad y si está embolsado o suelto", () => {
+    const retiro = instruccionesDeVision(CTX);
+    assert.match(retiro, /"cantidad"/);
+    assert.match(retiro, /"embolsado"/);
+    for (const flujo of ["reclamo_recoleccion", "reclamo_basural", "reclamo_arrojo"] as const) {
+      const otro = instruccionesDeVision({ flujo });
+      assert.doesNotMatch(otro, /"embolsado"/, flujo);
+    }
+  });
+
   it("tiene las seis categorías y el contrato JSON", () => {
     const p = instruccionesDeVision(CTX);
     for (const c of ["basural", "volcadero", "rnh", "barrido", "limpieza_cestos", "otros"]) {

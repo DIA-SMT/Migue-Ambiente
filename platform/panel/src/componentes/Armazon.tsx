@@ -11,6 +11,7 @@ import {
   IconoMapa,
   IconoMensajes,
   IconoMetricas,
+  IconoOrden,
   IconoPersonal,
   IconoReglas,
   IconoRespuestas,
@@ -74,6 +75,10 @@ const GRUPOS = [
       // pantalla sin entrar a mirar.
       { href: "/alertas", texto: "Pedidos de asesor", Icono: IconoAsesor, listo: true },
       { href: "/casos", texto: "Pedidos y reclamos", Icono: IconoCasos, listo: true },
+      // Los retiros de un día, por zona, para bajar o imprimir y dárselos a la
+      // cuadrilla. Al lado de los pedidos porque son los mismos, ordenados para
+      // salir a buscarlos (diciembre de 2026).
+      { href: "/orden", texto: "Orden del día", Icono: IconoOrden, listo: true },
       // Al lado de los pedidos: es dónde están. Lo pidió el área con su mapa
       // de zonas de recolección (diciembre de 2026).
       { href: "/zonas", texto: "Mapa de zonas", Icono: IconoMapa, listo: true },

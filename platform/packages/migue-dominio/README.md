@@ -48,6 +48,7 @@ falló.
 | `reglas/exclusiones.ts` | Derivaciones: gas, SAT, alumbrado, arbolado, neumáticos |
 | `reglas/cantidad.ts` | Interpreta la cantidad declarada en texto libre |
 | `reglas/volumen.ts` | Decide si el pedido entra en el servicio gratuito |
+| `reglas/fotoYDeclarado.ts` | Si lo que la visión estima que se ve en la foto del retiro —cuánto, y si está embolsado o suelto— coincide con lo que declaró el vecino. Devuelve el motivo para marcar el pedido en el panel; no rechaza ni cambia la conversación |
 | `reglas/sla.ts` | Calcula el plazo que el bot le promete al vecino |
 | `reglas/zonas.ts` | En qué zona cae un punto, qué día entra un retiro en la orden de su zona y desde cuándo corre el plazo |
 | `reglas/territorio.ts` | En qué barrio o distrito cae un punto (con 50 m de tolerancia en el borde, la regla de CIMBA), qué barrio nombra el vecino y en qué zona cae entero un barrio |
@@ -57,7 +58,7 @@ falló.
 | `reglas/cumplimiento.ts` | Si un mensaje dice que el servicio se hizo («ya pasaron», «listo») o contesta sí o no |
 | `reglas/direccion.ts`, `reglas/ubicacion.ts` | Direcciones como las escribe la gente, y todo lo que alcanza para ubicar un caso: pin de Google Maps, coordenadas, esquinas, manzana y casa |
 | `ia/router.ts` | Clasifica la intención: primero atajos sin modelo, después el modelo |
-| `ia/vision.ts` | Evalúa la foto del vecino; si falla, `no_evaluada`, nunca bloquea |
+| `ia/vision.ts` | Evalúa la foto del vecino; si falla, `no_evaluada`, nunca bloquea. En el retiro, en la misma llamada, estima además cuánto se ve y si está embolsado o suelto |
 | `ia/cliente.ts` | Cliente de OpenRouter, con reintentos y tiempos de espera explícitos |
 | `conocimiento/` | Busca en respuestas fijas, FAQs y fragmentos, y redacta o admite que no sabe |
 | `ingesta/` | De un archivo subido al panel a fragmentos buscables. Sólo lo usa el worker |

@@ -20,6 +20,7 @@ export {
   validarVolumen,
   preguntaParaPrecisar,
   limiteDe,
+  enUnidadDelLimite,
   type Categoria,
   type AccionExceso,
   type LimiteVolumen,
@@ -75,3 +76,10 @@ export {
 } from "./horario.ts";
 
 export { diceQueSeCumplio, respuestaSiNo } from "./cumplimiento.ts";
+
+export {
+  diferenciaConLaFoto,
+  cantidadLegible,
+  VECES_DE_MAS,
+  type ComparacionFoto,
+} from "./fotoYDeclarado.ts";

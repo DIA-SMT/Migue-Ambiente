@@ -12,10 +12,12 @@
  */
 import type { Catalogo } from "../datos/catalogo.ts";
 import type {
+  CantidadVista,
   CategoriaFoto,
   EstadoVeredicto,
   MensajeEntrante,
   MensajeSaliente,
+  Embolsado,
 } from "../mensajeria.ts";
 
 /**
@@ -102,6 +104,15 @@ export interface DatosTicket {
   readonly fotoVeredicto?: EstadoVeredicto | null;
   readonly fotoCategoria?: CategoriaFoto | null;
   readonly fotoDetalle?: string | null;
+  /**
+   * Sólo el retiro: lo que la visión estimó que se ve —cuánto y si está
+   * embolsado o suelto— y, si no coincide con lo declarado, por qué (ver
+   * `reglas/fotoYDeclarado.ts`). Es para marcar el pedido en el panel, no
+   * para decidir nada.
+   */
+  readonly fotoCantidad?: CantidadVista | null;
+  readonly fotoEmbolsado?: Embolsado | null;
+  readonly fotoNoCoincide?: string | null;
   /**
    * Lo que la cuadrilla tiene que saber y no entra en otra columna: que la
    * ubicación es aproximada, lo que contó el vecino de un basural, desde

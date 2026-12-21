@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState, useTransition } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   datosFaltantes,
@@ -16,6 +17,7 @@ import {
   type SolicitudPrograma,
   type Ticket,
 } from "@/lib/tipos";
+import { diaCorto, SIN_ZONA, TIPO_RETIRO } from "@/lib/orden";
 import { cambiarEstado, type Resultado } from "./acciones";
 import { FichaCaso } from "./FichaCaso";
 import { Direccion } from "@/componentes/Direccion";
@@ -34,6 +36,9 @@ export function Casos({
   const [pestana, setPestana] = useState<"tickets" | "programas">("tickets");
   const [filtro, setFiltro] = useState<Filtro>("abiertos");
   const [busqueda, setBusqueda] = useState("");
+  // "" es todas. Las zonas salen de los casos mismos y no de Reglas: así un
+  // caso con una zona que después se renombró también se puede filtrar.
+  const [zona, setZona] = useState("");
   const [aviso, setAviso] = useState<Resultado | null>(null);
   const [abierto, setAbierto] = useState<Ticket | SolicitudPrograma | null>(null);
 
@@ -69,9 +74,22 @@ export function Casos({
             )
           : ordenados.filter((t) => !estaCerrado(t));
 
-    if (q === "") return porEstado;
-    return porEstado.filter((t) => textoDelCaso(t).includes(q));
-  }, [ordenados, filtro, ahora, busqueda]);
+    // La zona recorta igual que la búsqueda: sobre lo que ya filtró el estado.
+    const porZona =
+      zona === ""
+        ? porEstado
+        : zona === SIN_ZONA
+          ? porEstado.filter((t) => !t.zone)
+          : porEstado.filter((t) => t.zone === zona);
+
+    if (q === "") return porZona;
+    return porZona.filter((t) => textoDelCaso(t).includes(q));
+  }, [ordenados, filtro, ahora, busqueda, zona]);
+
+  const zonas = useMemo(
+    () => [...new Set(tickets.map((t) => t.zone).filter((z): z is string => !!z))].sort(),
+    [tickets],
+  );
 
   const abiertos = tickets.filter((t) => !estaCerrado(t)).length;
   const vencidos =
@@ -152,6 +170,27 @@ export function Casos({
               </button>
             ))}
 
+            <select
+              value={zona}
+              onChange={(e) => setZona(e.target.value)}
+              aria-label="Filtrar por zona"
+              style={{ width: "auto", padding: "4px 8px", fontSize: "0.82rem" }}
+            >
+              <option value="">Todas las zonas</option>
+              {zonas.map((z) => (
+                <option key={z} value={z}>
+                  Zona {z}
+                </option>
+              ))}
+              <option value={SIN_ZONA}>Sin zona</option>
+            </select>
+
+            {/* Para armar la orden de un día con todos sus retiros, no sólo los
+                200 últimos que trae esta pantalla. */}
+            <Link href="/orden" className="boton chico" style={{ padding: "4px 10px", fontSize: "0.82rem" }}>
+              Orden del día →
+            </Link>
+
             {/* El buscador va JUNTO a los filtros de estado y no arriba: los dos
                 recortan la misma lista, y separarlos hacía pensar que uno
                 reemplazaba al otro. */}
@@ -173,6 +212,8 @@ export function Casos({
                   situaciones distintas y se arreglan de manera distinta. */}
               {busqueda.trim() !== ""
                 ? `Ningún caso coincide con «${busqueda.trim()}».`
+                : zona !== ""
+                  ? "Ningún caso de esa zona con este filtro."
                 : filtro === "vencidos"
                   ? "Nada vencido. Buena señal."
                   : filtro === "abiertos"
@@ -229,12 +270,33 @@ export function Casos({
                               {veredictoDeFoto(t)!.etiqueta}
                             </span>
                           )}
+                          {/* La foto no coincide con lo declarado (049): se
+                              marca, no se rechaza. El motivo va en el título y
+                              completo en la ficha. */}
+                          {t.photo_mismatch && (
+                            <span className="chip alerta" style={{ marginTop: 4 }} title={t.photo_mismatch}>
+                              la foto no coincide
+                            </span>
+                          )}
                           {faltan.length > 0 && (
                             <div className="detalle-problema">Falta: {faltan.join(", ")}</div>
                           )}
                         </td>
                         <td style={{ maxWidth: 220 }}>
                           <Direccion texto={t.address} />
+                          {/* La zona y el día de la orden, que antes se veían
+                              sólo abriendo la ficha. «sin zona» sólo en los
+                              retiros: son los que necesitan una zona para
+                              entrar en una orden; un reclamo sin zona es
+                              normal. */}
+                          {t.zone ? (
+                            <div className="sub-fila">
+                              Zona {t.zone}
+                              {t.pickup_date ? ` · orden del ${diaCorto(t.pickup_date)}` : ""}
+                            </div>
+                          ) : t.ticket_type === TIPO_RETIRO && !estaCerrado(t) ? (
+                            <div className="sub-fila">sin zona</div>
+                          ) : null}
                         </td>
                         <td>
                           <span className={esEstadoConocido(t.status) ? "chip ok" : "chip pend"}>

@@ -78,6 +78,7 @@ PR.
 | `046_lo_que_ya_dijo_no_se_pregunta.sql` | El texto `reclamo_completar`: cuando el vecino ya dijo dónde al pedir el reclamo por falta de recolección, se le confirma el lugar y se le pide sólo lo que falta |
 | `047_barrio_y_distrito.sql` | El barrio y el distrito de cada pedido, con las capas del GIS municipal que usa CIMBA, y `ubicar_por_barrio`: si el barrio que nombra el vecino puede decidir la zona |
 | `048_mensajes_largos_en_renglones.sql` | Los textos largos del bot, de las derivaciones y del aviso de límite, en renglones y con íconos, con las mismas palabras. Sólo cambia los que siguen como los dejó la semilla: lo que el área editó queda como está |
+| `049_la_foto_contra_lo_declarado.sql` | Lo que la visión estima de la foto del retiro —cuánto se ve y si está embolsado o suelto— y, si no coincide con lo que declaró el vecino, por qué. Marca el pedido para el área; no cambia la conversación. El panel lo ve y no lo edita |
 
 ## Decisiones que conviene conocer
 
@@ -150,6 +151,16 @@ base sino en el código (`platform/packages/migue-dominio/src/territorio/`): son
 la geografía de la ciudad, la misma capa del GIS municipal que usa CIMBA, y no
 una decisión del área. Lo prueba la sección T.
 
+**Lo que la visión estimó de la foto, también.** La 049 suma a `tickets`
+cuánto se ve en la foto del retiro (`photo_estimate_value`,
+`photo_estimate_unit`), si está embolsado o suelto (`photo_packaging`) y, si no
+coincide con lo declarado, por qué (`photo_mismatch`). Es la opinión del modelo
+sobre la evidencia, como el veredicto de la 037: el panel la ve y no la edita,
+porque no está en el GRANT por columna de la 044. Un `check` exige que la
+cantidad vaya con su unidad; con la unidad en null, `in (...)` da null y el
+`check` pasaba, y lo encontró la sección U de las pruebas antes del primer
+deploy.
+
 **Las zonas tienen forma, y la forma es un dato.** `zonas_recoleccion.poligono`
 guarda cada zona en GeoJSON. La 045 sembró Norte y Sur desde el mapa del área,
 sólo si la zona no tenía forma. Una zona sin forma sigue existiendo, pero el bot
@@ -175,7 +186,9 @@ constraints de `005`. Verificado en tres pasadas consecutivas.
   el trigger contador de mensajes y, por sección, lo que trajo cada migración
   que toca permisos o reglas (la S es la de la 045: zonas con forma, «otro
   residuo», la regla de infracciones y que el panel no reescriba el seguimiento;
-  la T, la de la 047: el barrio y el distrito se ven y no se reescriben)
+  la T, la de la 047: el barrio y el distrito se ven y no se reescriben; la U,
+  la de la 049: la cantidad y la presentación de la foto tienen su lista y el
+  panel ve la marca sin reescribirla)
 
 `validar.sh` aplica las migraciones tres veces seguidas, para probar que son
 idempotentes, y después corre las pruebas funcionales. Por último hace una
@@ -192,7 +205,8 @@ bash db/pruebas/validar.sh
 
 ## Pendientes de definición de Ambiente
 
-Cargados con un valor por defecto y marcados en la columna `descripcion`:
+Cargados con un valor por defecto. Los que viven en la base están marcados en
+su columna `descripcion`; los que viven en el código dicen en qué archivo:
 
 | Punto | Valor actual | Por qué está abierto |
 |---|---|---|
@@ -203,3 +217,6 @@ Cargados con un valor por defecto y marcados en la columna `descripcion`:
 | Puntos Verdes | 3 de la spec | Falta el listado oficial con horarios y materiales por punto |
 | Residuos fuera de alcance | Lista conservadora | Falta la lista oficial |
 | Días de carga de cada zona | Norte lunes, miércoles y viernes; Sur martes, jueves y sábado | El mapa de zonas del área dice Norte «Mar, Mie y Sáb» y Sur «Lun, Mie y Vie». Puede ser la frecuencia de la recolección domiciliaria y no la de la orden de no habituales. El bot usa los de Reglas hasta que el área lo confirme |
+| Columnas de la orden del día | Las que el pedido ya guarda: dirección, barrio, distrito, qué y cuánto, vecino, canal, la foto y si coincide, vencimiento y notas | El área no mandó todavía un modelo de su orden de servicio. Las columnas están en `platform/panel/src/lib/orden.ts` |
+| Canales de la orden del día | Todos, con un filtro por canal | Falta saber si la orden lleva los pedidos de todos los canales o sólo los del chat web |
+| Cuando la foto no coincide con lo declarado | Sólo se marca en el panel y en la orden; al vecino no se le dice nada distinto | Falta saber si el bot le avisa al vecino, lo deriva a un asesor o sólo lo marca. También qué categorías de foto quiere el área. Ver `reglas/fotoYDeclarado.ts` |

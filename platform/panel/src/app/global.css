@@ -828,6 +828,7 @@ input[type="text"],
 input[type="email"],
 input[type="password"],
 input[type="file"],
+input[type="date"],
 textarea,
 select {
   width: 100%;
@@ -2861,4 +2862,147 @@ button.pildora.activa:hover {
 .mapa-zonas .leaflet-popup-content strong {
   display: block;
   margin-bottom: 3px;
+}
+
+/* ======================================================== orden del día === */
+
+/* El filtro de la orden: día, zona y canal en una fila, con los botones al
+   final. Se parte en renglones en pantallas angostas. */
+.filtro-orden {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 14px 18px;
+  padding: 16px 20px;
+  margin-bottom: 16px;
+}
+.filtro-orden > div:not(.acciones) {
+  min-width: 170px;
+}
+.filtro-orden .casilla {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-weight: 400;
+  margin: 0 0 9px;
+}
+.filtro-orden .acciones {
+  margin-left: auto;
+}
+
+.dias-orden {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 18px;
+}
+.dias-orden a.chip:hover {
+  text-decoration: none;
+  filter: brightness(0.96);
+}
+
+.grupo-orden {
+  margin-bottom: 26px;
+}
+.grupo-orden h2 {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 2px;
+}
+.grupo-orden h2 .cuenta {
+  font-variant-numeric: tabular-nums;
+  background: var(--riel);
+  color: var(--tinta-fuerte);
+  border-radius: 999px;
+  padding: 1px 9px;
+  font-size: 0.8rem;
+}
+.grupo-orden > .sub-fila {
+  margin: 0 0 10px;
+}
+
+/* Muchas columnas: más apretada que las otras tablas, para que entre sin
+   correrse en una pantalla común y en una hoja apaisada. */
+table.tabla-orden {
+  font-size: 0.82rem;
+}
+table.tabla-orden th,
+table.tabla-orden td {
+  padding: 7px 9px;
+}
+
+.solo-imprimir {
+  display: none;
+}
+
+/* La hoja impresa. Es la misma pantalla sin la barra ni los filtros, en A4
+   apaisada (una página con nombre, para no cambiar cómo se imprime el resto
+   del panel), en negro sobre blanco aunque el panel esté en tema oscuro —sin
+   esto, la tinta clara del tema oscuro salía casi invisible en el papel— y
+   con cada zona en su hoja, para darle a cada cuadrilla la suya. */
+@page orden {
+  size: A4 landscape;
+  margin: 10mm;
+}
+@media print {
+  .barra,
+  .no-imprimir {
+    display: none !important;
+  }
+  .solo-imprimir {
+    display: block;
+  }
+  .armazon {
+    display: block;
+  }
+  main.hoja-orden {
+    page: orden;
+    padding: 0;
+    max-width: none;
+  }
+  .hoja-orden,
+  .hoja-orden * {
+    color: #000 !important;
+    background: transparent !important;
+    box-shadow: none !important;
+  }
+  .hoja-orden h1 {
+    font-size: 15pt;
+    margin: 0;
+  }
+  .hoja-orden h2 {
+    font-size: 12pt;
+  }
+  .grupo-orden + .grupo-orden {
+    break-before: page;
+  }
+  .hoja-orden .envoltorio-tabla {
+    overflow: visible;
+    border: none;
+  }
+  table.tabla-orden {
+    font-size: 8.5pt;
+  }
+  table.tabla-orden th,
+  table.tabla-orden td {
+    padding: 3px 5px;
+    border: 0.5pt solid #999;
+  }
+  table.tabla-orden tr {
+    break-inside: avoid;
+  }
+  /* El renglón de abajo de cada celda (barrio, canal, lo que se ve en la
+     foto): en pantalla va en la letra monoespaciada del panel, que en papel
+     salía más grande que el dato principal. */
+  table.tabla-orden .sub-fila {
+    font-family: inherit;
+    font-size: 7.5pt;
+  }
+  /* El encabezado de la tabla se repite en cada hoja si una zona ocupa más
+     de una. */
+  table.tabla-orden thead {
+    display: table-header-group;
+  }
 }
