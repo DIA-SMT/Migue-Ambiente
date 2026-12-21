@@ -211,12 +211,55 @@ su columna `descripcion`; los que viven en el código dicen en qué archivo:
 | Punto | Valor actual | Por qué está abierto |
 |---|---|---|
 | SLA | 72 hs hábiles | La spec dice 72; un borrador dice 48-72 |
-| Al exceder el límite | `parcial_con_ticket` | La spec dice rechazo parcial con ticket; un borrador dice derivar sin ticket |
-| Límite de poda | 10 bolsas | La spec dice 10 bolsas; un borrador agrega "o 1 m³" |
-| Foto obligatoria | `true` | Los borradores preguntan si hay excepciones |
+| Al exceder el límite | `parcial_con_ticket` | El 21/12/2026 el área lo definió: una cantidad grande pasa a un asesor y no se carga. Falta el código, una migración para esa acción nueva y saber qué es «mucha cantidad» suelta. Ver [las correcciones del 21/12/2026](#correcciones-del-21122026) |
+| Límite de escombros | 7 bolsas de hasta 15 kg | El área pidió 7 bolsas el 21/12/2026 y ese día se cambió desde Reglas, según quien lo cargó (la semilla dice 5). No dijo si sigue el máximo de 15 kg por bolsa |
+| Límite de poda | 10 bolsas | El 21/12/2026 el área dijo que la poda embolsada no tiene límite y que la suelta en mucha cantidad pasa a un asesor. Falta el código y saber qué es «mucha» |
+| Foto obligatoria | `true` | El 21/12/2026 el área pidió la foto en todos los tipos de retiro y que la de muebles se analice sí o sí; en las multas, sin foto no hay reclamo. Falta saber qué hacer cuando el modelo no puede analizar la foto |
 | Puntos Verdes | 3 de la spec | Falta el listado oficial con horarios y materiales por punto |
 | Residuos fuera de alcance | Lista conservadora | Falta la lista oficial |
 | Días de carga de cada zona | Norte lunes, miércoles y viernes; Sur martes, jueves y sábado | El mapa de zonas del área dice Norte «Mar, Mie y Sáb» y Sur «Lun, Mie y Vie». Puede ser la frecuencia de la recolección domiciliaria y no la de la orden de no habituales. El bot usa los de Reglas hasta que el área lo confirme |
-| Columnas de la orden del día | Las que el pedido ya guarda: dirección, barrio, distrito, qué y cuánto, vecino, canal, la foto y si coincide, vencimiento y notas | El área no mandó todavía un modelo de su orden de servicio. Las columnas están en `platform/panel/src/lib/orden.ts` |
+| Columnas de la orden del día | Las que el pedido ya guarda: dirección, barrio, distrito, qué y cuánto, vecino, canal, la foto y si coincide, vencimiento y notas | El 21/12/2026 el área mandó dos capturas de su orden de servicio: número, tipo de tarea, ubicación y dos o tres columnas en blanco. No figura el vecino, y lleva tareas que no son retiros: basurales, volcaderos, cestos y barrido. Falta el encabezado completo, el título de las columnas en blanco, qué es «zona 12» y si entran los basurales y volcaderos que llegan por el bot. Las columnas están en `platform/panel/src/lib/orden.ts` |
 | Canales de la orden del día | Todos, con un filtro por canal | Falta saber si la orden lleva los pedidos de todos los canales o sólo los del chat web |
-| Cuando la foto no coincide con lo declarado | Sólo se marca en el panel y en la orden; al vecino no se le dice nada distinto | Falta saber si el bot le avisa al vecino, lo deriva a un asesor o sólo lo marca. También qué categorías de foto quiere el área. Ver `reglas/fotoYDeclarado.ts` |
+| Cuando la foto no coincide con lo declarado | Sólo se marca en el panel y en la orden; al vecino no se le dice nada distinto | El 21/12/2026 el área pidió preguntarle al vecino si está embolsado o suelto, pero no dijo qué hacer si la foto lo contradice: avisarle, derivarlo a un asesor o sólo marcarlo. Tampoco mandó las categorías de foto. Ver `reglas/fotoYDeclarado.ts` |
+| Árbol caído y poda para máquina | Una regla de Reglas contesta «lo derivamos» a Arbolado | La regla no registra nada: ni pedido ni aviso a nadie. El área dijo en un audio que el árbol grande de la vereda es suyo, y su orden de servicio tiene «levante para máquina», pero falta saber dónde está el corte entre poda a mano y poda para máquina, y qué sigue siendo de Arbolado |
+
+### Correcciones del 21/12/2026
+
+El 21/12/2026 el área mandó «Correcciones al bot de WhatsApp»: 21 puntos que
+salieron de probar el bot ese día, con el texto propuesto para cada mensaje. El
+documento no está en el repo; esta tabla es dónde quedó cada punto y por qué.
+Lo que dice «hoy» se verificó contra el código ese mismo día.
+
+Desde el panel, sin código, se cargó ese día, según quien lo cargó (no se
+verificó desde el repo):
+
+- una respuesta textual para el ecocanje y otra para el Campus Ambiental, con
+  los textos del área;
+- el texto `sin_respuesta` ya no termina pidiendo que le escriban a la
+  Secretaría (el bot es de la Secretaría): ofrece escribir «asesor»;
+- el límite de escombros, de 5 a 7 bolsas, sin «servicio gratuito» en el texto
+  de cuando se pasa.
+
+| N° | Corrección | Estado | Qué falta y por qué |
+|---|---|---|---|
+| 1 | Menú de tipos con ejemplos | Falta código | Las etiquetas del menú están en el código. WhatsApp corta el título de una opción en 24 caracteres: el ejemplo tiene que ir como descripción |
+| 2 | Escombros: embolsados o sueltos, y más de 7 bolsas a un asesor | Falta definir y código | Qué es «mucha cantidad» suelta. Cambia el orden del retiro: hoy la foto se pide antes que el tipo |
+| 3 | Poda: embolsada o suelta | Falta definir y código | Qué es «mucha poda suelta». La embolsada va sin límite y hoy tiene 10 bolsas |
+| 4 | Muebles: analizar la foto o pedir la lista | Falta definir y código | Desde cuántos muebles pasa a un asesor. Qué hacer si el modelo no puede analizar la foto |
+| 5 | Cantidades grandes a un asesor, sin cargar el pedido | Falta definir y código | Una acción nueva al exceder el límite, con su migración. Qué tiene que ver el asesor en el panel: foto, tipo, dirección. En Telegram y en el chat web no hay teléfono del vecino, y el panel no puede escribirle |
+| 6 | Texto de «otro tipo de residuo» | Falta código | El texto propuesto promete «hasta 7 bolsas, y si no, un asesor», y el bot todavía no hace eso. El límite de «otro» está en m³ y el panel no deja cambiar la unidad |
+| 7 | Nada en metros cúbicos | Falta definir y código | Muebles y «otro» tienen el límite en m³. Para muebles falta el límite en unidades |
+| 8 | Resumen y confirmación antes de cargar | Falta definir y código | Si va en todos los trámites o sólo en el retiro |
+| 9 | Avisar siempre del pedido en curso, y mostrarlos todos | Falta definir y código | Hoy se avisa sólo al saludar, y sólo del más reciente de los retiros y las faltas de recolección. Falta saber si va con cada mensaje o una vez por conversación, y si cuentan los basurales y las multas |
+| 10 | Patentes con formato argentino y legibles en la foto | Falta código | — |
+| 11 | Rechazar alturas terminadas en 00 | Falta código | Una casa real con número terminado en 00 queda bloqueada si el vecino no usa la salida que propone el área («entre qué calles está») |
+| 12 | Sólo direcciones válidas, verificadas en el mapa | Falta definir y código | Si el mapa no encuentra una dirección que parece válida, ¿se pide la ubicación de Google Maps o se rechaza? El buscador no encuentra muchas direcciones reales, y las esquinas todavía no se ubican |
+| 13 | Sólo direcciones de San Miguel de Tucumán | Falta código | Con un punto alcanzan los distritos de CIMBA: el 21/12/2026, con puntos aproximados, Yerba Buena, Banda del Río Salí, Alderetes, Las Talitas y Tafí Viejo quedaron fuera de todos. Sin punto depende de lo que se decida en el 12 |
+| 14 | Los domingos no hay recolección | Falta código | Hay que distinguir «no pasa los domingos» de «desde el domingo no pasa» |
+| 15 | Ecocanje: a Instagram, no al bot de Telegram | Hecho en parte, desde el panel | La pregunta por el ecocanje ya tiene su respuesta textual. «¿Cómo les escribo?» se sigue derivando a Telegram: el clasificador lo toma como algo fuera de Ambiente antes de que se miren las respuestas textuales. Es código, en el router |
+| 16 | Campus Ambiental: datos básicos y teléfono | Hecho en parte, desde el panel | Falta el documento «Campus Ambiental Yolanda Ortiz – base de conocimiento del bot», que el área menciona y no mandó |
+| 17 | Corregir la dirección de un pedido cargado | Falta definir y código | Si cambian la zona, el día de la orden y el plazo, y hasta cuándo se puede corregir |
+| 18 | Multas sin «sin foto», con fecha y hora | Falta definir y código | Si «ayer» alcanza como fecha o hace falta la hora |
+| 19 | Validar la foto de la persona | Falta definir y código | Hoy se acepta la foto que el modelo llama «dudosa», por ejemplo un basural sin nadie. Falta saber qué hacer cuando el modelo no puede analizarla |
+| 20 | SEPARÁ: contestar, no suponer, pedir todos los datos | Falta definir y código | Hoy cualquier respuesta que no sea «dentro» o «fuera» se toma como «no sé», y el pedido se cierra con la dirección sola. Falta saber si reciben vidrio y telgopor, y si la foto es obligatoria |
+| 21 | Una sola pregunta de cierre | Quedó como estaba | Se decidió el 21/12/2026 mantener las tres preguntas («¿Te sirvió esta respuesta?», «¿Te resultó fácil hacer el pedido?» y «¿Pudiste resolver lo que necesitabas?»). El área pidió una sola: hay que conversarlo. Se cambia desde el panel, vaciando el texto de la que sobre |
