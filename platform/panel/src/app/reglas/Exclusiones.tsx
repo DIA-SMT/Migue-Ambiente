@@ -120,7 +120,7 @@ export function Exclusiones({
               if (e.key === "Enter") void probar();
             }}
           />
-          <button className="primario chico" disabled={probando} onClick={() => void probar()}>
+          <button className="primario" disabled={probando} onClick={() => void probar()}>
             {probando ? "Probando…" : "Probar"}
           </button>
         </div>

@@ -263,6 +263,10 @@
     --tinta-suave: #7f978a;
     --tinta-fuerte: #edf6f0;
 
+    /* Faltaba acá y estaba en el bloque de arriba: con la computadora en
+       oscuro y sin tocar el interruptor, los enlaces salían con el azul del
+       tema claro. Lo vigila `herramientas/verificar-contraste.mjs`. */
+    --azul-enlace: #6ba5ff;
     --azul-piso: #10233c;
     --azul-tinta: #b9d4ff;
 
@@ -787,7 +791,8 @@ button.primario:hover:not(:disabled),
   border-color: var(--azul-hover);
 }
 
-button.peligro {
+button.peligro,
+.boton.peligro {
   color: var(--alerta);
   border-color: var(--alerta-borde);
 }
@@ -796,13 +801,28 @@ button.peligro:hover:not(:disabled) {
   border-color: var(--alerta);
 }
 
-button.chico {
+/* Un enlace con forma de botón (`<a class="boton">`) se acomoda igual que un
+   botón: sin esto era un texto en línea con otra altura, y «Ver conversación»
+   en Pedidos de asesor salía más grande que los botones de al lado y se les
+   montaba encima. */
+.boton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  line-height: normal;
+  text-decoration: none;
+}
+
+button.chico,
+.boton.chico {
   padding: 4px 10px;
   font-size: 0.82rem;
 }
 
 .acciones {
   display: flex;
+  align-items: center;
   gap: 6px;
   flex-wrap: wrap;
 }
@@ -824,11 +844,19 @@ label {
   margin-top: 5px;
 }
 
+/* Todos los campos de escribir, con el mismo estilo. `search` faltaba en esta
+   lista, y el buscador de Pedidos y reclamos y el de Interacciones se veían
+   grises, con el estilo del navegador (diciembre de 2026). */
 input[type="text"],
 input[type="email"],
 input[type="password"],
 input[type="file"],
 input[type="date"],
+input[type="search"],
+input[type="number"],
+input[type="tel"],
+input[type="url"],
+input[type="time"],
 textarea,
 select {
   width: 100%;
@@ -851,6 +879,75 @@ select:focus {
 textarea {
   min-height: 76px;
   resize: vertical;
+}
+
+/* La flecha del desplegable, dibujada. La del navegador cambia de forma y de
+   lugar según el sistema, y en tema oscuro algunos la pintan negra sobre el
+   fondo oscuro. El gris es el `--tinta-suave` del tema oscuro: se lee sobre los
+   dos papeles, y para un ícono alcanza 3:1. */
+select {
+  appearance: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12' fill='none' stroke='%237f978a' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 4.5 6 7.5 9 4.5'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 11px center;
+  padding-right: 34px;
+  cursor: pointer;
+}
+
+/* El buscador: el mismo campo, con una lupa adelante para que se reconozca sin
+   leer el texto de ayuda. Vale en cualquier pantalla: antes sólo tenía estilo
+   dentro de Preguntas frecuentes. */
+input.buscador {
+  padding-left: 36px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 16 16' fill='none' stroke='%237f978a' stroke-width='1.7' stroke-linecap='round'%3E%3Ccircle cx='7' cy='7' r='4.6'/%3E%3Cpath d='m10.5 10.5 3 3'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: 12px center;
+}
+input.buscador::-webkit-search-cancel-button {
+  cursor: pointer;
+}
+
+input[type="checkbox"],
+input[type="radio"] {
+  accent-color: var(--azul);
+  cursor: pointer;
+}
+
+/* Un desplegable chico, del tamaño de un botón chico: el «Mover a…» de una
+   fila de la tabla. Antes cada pantalla lo achicaba con su propio estilo en
+   línea, y con la flecha dibujada el texto le pasaba por encima. */
+select.chico {
+  width: auto;
+  padding: 4px 28px 4px 9px;
+  font-size: 0.82rem;
+  background-position: right 8px center;
+}
+
+/* La barra de filtros de una lista: buscador, desplegables y botones a la
+   misma altura. Cada pantalla mezclaba campos de 42 px con botones de 30, y
+   la fila se veía despareja. Lo de adentro mide 36 px, sea lo que sea. */
+.filtros {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 16px 0 12px;
+}
+.filtros :is(input:not([type="checkbox"]):not([type="radio"]), select, button, .boton) {
+  height: 36px;
+  font-size: 0.86rem;
+}
+.filtros :is(input:not([type="checkbox"]):not([type="radio"]), select) {
+  width: auto;
+  padding-top: 0;
+  padding-bottom: 0;
+}
+.filtros :is(button, .boton) {
+  padding: 0 13px;
+}
+.filtros .buscador {
+  flex: 1 1 240px;
+  max-width: 380px;
 }
 
 .campo {
@@ -1472,6 +1569,12 @@ tbody tr.fila-desplegada > td {
 .regla-control input,
 .regla-control select {
   width: auto;
+}
+
+/* El botón de la fila («Probar», «Guardar») mide lo mismo que el campo de al
+   lado: chico, quedaba como un botón flotando al costado de un campo alto. */
+.regla-control > button {
+  align-self: stretch;
 }
 
 /* Los encabezados de sección dentro de una pestaña. `h3` porque el h1 es el
@@ -2557,13 +2660,6 @@ tbody tr.fila-desplegada > td {
   flex: 1 1 280px;
   max-width: 460px;
   width: auto;
-  font-family: var(--texto);
-  font-size: 0.95rem;
-  padding: 9px 12px;
-  border: 1px solid var(--linea);
-  border-radius: 9px;
-  background: var(--papel);
-  color: var(--tinta);
 }
 
 .faqs-borradores {
@@ -2777,27 +2873,14 @@ button.pildora.activa:hover {
 /* ---------------------------------------------------------------------------
    Interacciones · la barra de filtros
 
-   Reusa `.buscador` de Preguntas frecuentes. Los `select` y los `date` toman el
-   estilo general de formulario, que fuerza `width: 100%`: acá tienen que medir
-   lo que miden, así que se les devuelve el ancho automático.
+   La altura pareja, el ancho de los campos y el buscador los pone `.filtros`.
+   Acá queda lo propio: el margen de arriba, que en esta pantalla va pegado al
+   resumen, y el rótulo de las fechas.
    --------------------------------------------------------------------------- */
 
 .interacciones-filtros {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
+  margin-top: 0;
   margin-bottom: 14px;
-}
-
-.interacciones-filtros .buscador {
-  flex: 1 1 240px;
-  max-width: 380px;
-}
-
-.interacciones-filtros select,
-.interacciones-fecha input {
-  width: auto;
 }
 
 .interacciones-fecha {
@@ -2878,6 +2961,11 @@ button.pildora.activa:hover {
 }
 .filtro-orden > div:not(.acciones) {
   min-width: 170px;
+}
+/* El campo de la fecha y los desplegables a la misma altura: el navegador le
+   da a la fecha su propio alto y quedaba dos píxeles más bajo. */
+.filtro-orden :is(input[type="date"], select) {
+  height: 42px;
 }
 .filtro-orden .casilla {
   display: flex;

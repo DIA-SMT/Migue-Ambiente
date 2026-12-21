@@ -211,7 +211,10 @@ export function Respuestas({
             />
           )}
         </>
-      ) : (
+      ) : pestana === "fijas" ? (
+        // Con nombre y no como el «si no» de la cadena: así caía acá también la
+        // pestaña de los textos, y «Cómo habla Migue» mostraba arriba la tabla
+        // de las respuestas textuales.
         <>
           <p className="bajada" style={{ marginTop: 16 }}>
             Se envían <strong>textuales</strong>, sin que el modelo las reescriba. Son para lo que
@@ -299,7 +302,7 @@ export function Respuestas({
             </div>
           )}
         </>
-      )}
+      ) : null}
 
       {pestana === "textos" && (
         <>

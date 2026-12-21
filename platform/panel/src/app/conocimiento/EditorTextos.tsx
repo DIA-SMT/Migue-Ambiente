@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { useRouter } from "next/navigation";
 import { interpolar, marcadoresDe } from "@migue/dominio/compartido";
 import { fechaLegible, type TextoBot } from "@/lib/tipos";
@@ -207,7 +207,16 @@ export function EditorTextos({
           {g.faltantes.length > 0 && (
             <div className="aviso atencion">
               {g.faltantes.length === 1 ? "Falta el texto" : "Faltan los textos"}{" "}
-              <code>{g.faltantes.join("</code>, <code>")}</code> en la base. El bot
+              {/* Cada clave en su propio `<code>`. Un `join` con las etiquetas
+                  adentro no arma etiquetas en JSX: mostraba «</code>, <code>»
+                  escrito entre los nombres. */}
+              {g.faltantes.map((clave, i) => (
+                <Fragment key={clave}>
+                  {i > 0 && ", "}
+                  <code>{clave}</code>
+                </Fragment>
+              ))}{" "}
+              en la base. El bot
               {g.faltantes.length === 1 ? " lo busca" : " los busca"} y no{" "}
               {g.faltantes.length === 1 ? "lo encuentra" : "los encuentra"}.
             </div>

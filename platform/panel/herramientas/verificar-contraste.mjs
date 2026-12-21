@@ -20,6 +20,13 @@
  *
  * Más el cuerpo de texto sobre papel y la tinta de la barra sobre el verde.
  *
+ * Y una cuarta, que no es de contraste pero lo rompe igual: que el tema oscuro
+ * elegido con el interruptor y el que toma el sistema cuando nadie eligió
+ * nada digan lo mismo. Son dos bloques copiados, y en diciembre de 2026 al del
+ * sistema le faltaba `--azul-enlace`: quien tenía la computadora en oscuro veía
+ * los enlaces con el azul del tema claro. Las cuentas de arriba miden sólo el
+ * bloque elegido, así que no lo veían.
+ *
  * El umbral es el de WCAG AA para texto normal (4,5:1). Para lo que es
  * decorativo o de trazo grueso se usa 3:1 y se dice cuál es cuál.
  */
@@ -208,6 +215,21 @@ if (burbuja === null) {
       bien(`${que}: --${fondo} contra --${burbuja}, distintos en los dos temas`);
     }
   }
+}
+
+// 4 · el oscuro elegido y el oscuro del sistema son el mismo tema
+console.log("\n--- el oscuro elegido con el interruptor y el que toma del sistema ---");
+{
+  const elegido = bloque(':root[data-tema="oscuro"] {');
+  const delSistema = bloque(':root:not([data-tema="claro"]) {');
+  let distintas = 0;
+  for (const v of new Set([...Object.keys(elegido), ...Object.keys(delSistema)])) {
+    if (elegido[v] !== delSistema[v]) {
+      mal(`--${v}: elegido ${elegido[v] ?? "(falta)"}, del sistema ${delSistema[v] ?? "(falta)"}`);
+      distintas++;
+    }
+  }
+  if (distintas === 0) bien("las mismas variables, con los mismos valores");
 }
 
 console.log(fallas === 0 ? "\nTodo legible." : `\n${fallas} par(es) por debajo del mínimo.`);
