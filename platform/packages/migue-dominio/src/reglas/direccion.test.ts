@@ -119,6 +119,34 @@ describe("REGRESIÓN · las cláusulas del reclamo no entran en la dirección", 
   it("y también lo que va entre paréntesis", () => {
     assert.equal(interpretarDireccion("Lamadrid 50 (primera cuadra)").referencia, "(primera cuadra)");
   });
+
+  // Hasta el 21/12/2026, «Lavalle 523, el recolector no pasó» se guardaba
+  // entero como la dirección del ticket.
+  it("la queja después de la coma se descarta", () => {
+    for (const texto of [
+      "Lavalle 523, el recolector no pasó",
+      "Lavalle 523, el domingo no pasó",
+      "Lavalle 523, todavía no vinieron",
+      "Lavalle 523, el camión no viene",
+      "Lavalle 523, ya hice el reclamo",
+      "Lavalle 523, tiran escombros todas las noches",
+    ]) {
+      assert.equal(formatearDireccion(interpretarDireccion(texto)), "Lavalle 523", texto);
+    }
+  });
+
+  // Ante la duda se queda: perder una seña le cuesta más a la cuadrilla.
+  it("la seña después de la coma se conserva aunque se parezca a una queja", () => {
+    for (const sena of [
+      "pasando el puente",
+      "cerca del paso a nivel",
+      "no tiene número en la puerta",
+      "la casa que viene después del kiosco",
+      "casa de rejas verdes",
+    ]) {
+      assert.equal(interpretarDireccion(`Lavalle 523, ${sena}`).referencia, sena);
+    }
+  });
 });
 
 describe("REGRESIÓN · una frase de reclamo no es una dirección", () => {

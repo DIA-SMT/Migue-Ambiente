@@ -201,8 +201,42 @@ function separarReferencia(texto: string): { principal: string; referencia: stri
 
   return {
     principal: texto.slice(0, corte).trim().replace(/[,;]$/, ""),
-    referencia: conservar && !colaEsClausula && !esUnaCantidad(cola) && cola !== "" ? cola : null,
+    referencia:
+      conservar && !colaEsClausula && !esUnaCantidad(cola) && !esLaQueja(cola) && cola !== "" ? cola : null,
   };
+}
+
+/**
+ * Palabras de la queja que no aparecen en una seña del lugar. Lo que sigue a la
+ * coma se conserva porque suele ayudar a la cuadrilla («Lavalle 523, frente a
+ * la plaza»), pero hasta el 21/12/2026 «Lavalle 523, el recolector no pasó»
+ * también se guardaba entero como dirección.
+ *
+ * Sólo se descarta lo que es seguro: ante la duda la seña se queda, porque
+ * perder «casa de rejas verdes» le cuesta más a la cuadrilla que leer una queja
+ * de más. Por eso no están «pasado» ni «pasando» («pasando el puente» es una
+ * seña), ni «no» suelto («no tiene número» también lo es).
+ */
+const PALABRAS_DE_LA_QUEJA = new Set([
+  "recolector", "recolectores", "recoleccion", "basurero", "basureros",
+  "pasan", "pasaron", "pasaba", "pasaban", "vino", "vinieron",
+  "levantan", "levantaron", "retiran", "retiraron", "recogen", "recogieron",
+  "tiran", "tiraron", "arrojan", "arrojaron",
+  "reclamo", "reclame", "reclamamos", "queja",
+]);
+
+/**
+ * Las que sólo son de la queja con el «no» delante: «paso» solo puede ser
+ * «paso a nivel», y «viene» puede ser «la casa que viene después del kiosco».
+ */
+const FRASES_DE_LA_QUEJA = ["no pasa", "no paso", "no viene", "no vienen"];
+
+/** ¿Lo que sigue a la coma es la queja del vecino y no una seña del lugar? */
+function esLaQueja(cola: string): boolean {
+  const norm = normalizar(cola);
+  if (norm.split(/\s+/).some((p) => PALABRAS_DE_LA_QUEJA.has(p))) return true;
+  if (FRASES_DE_LA_QUEJA.some((f) => contieneFrase(norm, f))) return true;
+  return DIA_CON_ARTICULO.test(norm);
 }
 
 /**
