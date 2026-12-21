@@ -15,6 +15,38 @@ describe("renderizar: texto", () => {
   });
 });
 
+describe("renderizar: opciones con ejemplos", () => {
+  // El menú de residuos del retiro (correcciones del área del 21/12/2026): el
+  // título corto y los ejemplos debajo. Un botón de respuesta no tiene dónde
+  // mostrarlos, así que va como lista aunque sean tres.
+  const menu = [
+    { id: "escombros", etiqueta: "Escombros", descripcion: "Restos de obra, ladrillos, cerámicos, tierra" },
+    { id: "poda", etiqueta: "Poda o residuos verdes", descripcion: "Ramas, hojas, pasto" },
+    { id: "voluminosos", etiqueta: "Muebles y artefactos", descripcion: "Muebles, electrodomésticos o colchones" },
+  ];
+
+  it("tres opciones con ejemplos van como lista, con los ejemplos en la descripción", () => {
+    const [e] = renderizar({ texto: "¿Qué tipo de residuo?", opciones: menu });
+    if (e!.tipo !== "lista") throw new Error("esperaba lista");
+    assert.deepEqual(
+      e!.filas.map((f) => [f.titulo, f.descripcion]),
+      menu.map((o) => [o.etiqueta, o.descripcion]),
+    );
+  });
+
+  it("los títulos y los ejemplos del menú entran sin recorte", () => {
+    for (const o of menu) {
+      assert.ok([...o.etiqueta].length <= 24, o.etiqueta);
+      assert.ok([...o.descripcion].length <= 72, o.descripcion);
+    }
+  });
+
+  it("sin ejemplos, tres opciones siguen siendo botones", () => {
+    const [e] = renderizar(saliente("¿?", [{ id: "a", etiqueta: "Sí" }, { id: "b", etiqueta: "No" }]));
+    assert.equal(e!.tipo, "botones");
+  });
+});
+
 describe("renderizar: botones (hasta 3 opciones)", () => {
   it("dos opciones son botones reply con los ids intactos", () => {
     const envios = renderizar(

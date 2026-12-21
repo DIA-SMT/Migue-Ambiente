@@ -79,6 +79,7 @@ PR.
 | `047_barrio_y_distrito.sql` | El barrio y el distrito de cada pedido, con las capas del GIS municipal que usa CIMBA, y `ubicar_por_barrio`: si el barrio que nombra el vecino puede decidir la zona |
 | `048_mensajes_largos_en_renglones.sql` | Los textos largos del bot, de las derivaciones y del aviso de límite, en renglones y con íconos, con las mismas palabras. Sólo cambia los que siguen como los dejó la semilla: lo que el área editó queda como está |
 | `049_la_foto_contra_lo_declarado.sql` | Lo que la visión estima de la foto del retiro —cuánto se ve y si está embolsado o suelto— y, si no coincide con lo que declaró el vecino, por qué. Marca el pedido para el área; no cambia la conversación. El panel lo ve y no lo edita |
+| `050_direccion_exacta_domingos_y_patentes.sql` | Los textos de cuatro correcciones del área del 21/12/2026 que ya están en el código: la dirección exacta cuando la altura es redonda, el lugar fuera de San Miguel de Tucumán, el reclamo por un domingo y la patente escrita del vehículo |
 
 ## Decisiones que conviene conocer
 
@@ -242,7 +243,7 @@ verificó desde el repo):
 
 | N° | Corrección | Estado | Qué falta y por qué |
 |---|---|---|---|
-| 1 | Menú de tipos con ejemplos | Falta código | Las etiquetas del menú están en el código. WhatsApp corta el título de una opción en 24 caracteres: el ejemplo tiene que ir como descripción |
+| 1 | Menú de tipos con ejemplos | Hecho en código | Cada tipo con los ejemplos del área. La etiqueta va corta, porque WhatsApp corta el título en 24 caracteres; los ejemplos van debajo en WhatsApp y en el chat web, y en el texto de la pregunta en Telegram. La pregunta («¿Qué tipo de residuo necesitás retirar?») se cambia desde el panel |
 | 2 | Escombros: embolsados o sueltos, y más de 7 bolsas a un asesor | Falta definir y código | Qué es «mucha cantidad» suelta. Cambia el orden del retiro: hoy la foto se pide antes que el tipo |
 | 3 | Poda: embolsada o suelta | Falta definir y código | Qué es «mucha poda suelta». La embolsada va sin límite y hoy tiene 10 bolsas |
 | 4 | Muebles: analizar la foto o pedir la lista | Falta definir y código | Desde cuántos muebles pasa a un asesor. Qué hacer si el modelo no puede analizar la foto |
@@ -251,11 +252,11 @@ verificó desde el repo):
 | 7 | Nada en metros cúbicos | Falta definir y código | Muebles y «otro» tienen el límite en m³. Para muebles falta el límite en unidades |
 | 8 | Resumen y confirmación antes de cargar | Falta definir y código | Si va en todos los trámites o sólo en el retiro |
 | 9 | Avisar siempre del pedido en curso, y mostrarlos todos | Falta definir y código | Hoy se avisa sólo al saludar, y sólo del más reciente de los retiros y las faltas de recolección. Falta saber si va con cada mensaje o una vez por conversación, y si cuentan los basurales y las multas |
-| 10 | Patentes con formato argentino y legibles en la foto | Falta código | — |
-| 11 | Rechazar alturas terminadas en 00 | Falta código | Una casa real con número terminado en 00 queda bloqueada si el vecino no usa la salida que propone el área («entre qué calles está») |
+| 10 | Patentes con formato argentino y legibles en la foto | Hecho en código (050) | A un vehículo se le pide la patente escrita después de la foto; si no tiene formato argentino, se le pide de nuevo, hasta tres veces. Sigue existiendo «sin foto»: sacarlo es el punto 18 |
+| 11 | Rechazar alturas terminadas en 00 | Hecho en código (050) | En todos los trámites que piden dónde. Una casa real con número terminado en 00 queda frenada hasta que el vecino use la salida que propone el área («entre qué calles está») |
 | 12 | Sólo direcciones válidas, verificadas en el mapa | Falta definir y código | Si el mapa no encuentra una dirección que parece válida, ¿se pide la ubicación de Google Maps o se rechaza? El buscador no encuentra muchas direcciones reales, y las esquinas todavía no se ubican |
-| 13 | Sólo direcciones de San Miguel de Tucumán | Falta código | Con un punto alcanzan los distritos de CIMBA: el 21/12/2026, con puntos aproximados, Yerba Buena, Banda del Río Salí, Alderetes, Las Talitas y Tafí Viejo quedaron fuera de todos. Sin punto depende de lo que se decida en el 12 |
-| 14 | Los domingos no hay recolección | Falta código | Hay que distinguir «no pasa los domingos» de «desde el domingo no pasa» |
+| 13 | Sólo direcciones de San Miguel de Tucumán | Hecho en código (050) | Se rechaza cuando el vecino nombra uno de los cinco municipios que nombró el área como la localidad, o cuando la ubicación que mandó él cae fuera de los distritos de CIMBA. El punto que pone el geocodificador no alcanza para rechazar, porque puede confundir una calle de la ciudad con una homónima de otro municipio: a confirmar con el área. Sin punto ni municipio nombrado, depende de lo que se decida en el 12 |
+| 14 | Los domingos no hay recolección | Hecho en código (050) | Un reclamo por un domingo se aclara y no se carga; si el vecino nombra otro día, se registra con lo que ya dijo. «Desde el domingo no pasa» y «el domingo y el lunes» se registran como siempre |
 | 15 | Ecocanje: a Instagram, no al bot de Telegram | Hecho en parte, desde el panel | La pregunta por el ecocanje ya tiene su respuesta textual. «¿Cómo les escribo?» se sigue derivando a Telegram: el clasificador lo toma como algo fuera de Ambiente antes de que se miren las respuestas textuales. Es código, en el router |
 | 16 | Campus Ambiental: datos básicos y teléfono | Hecho en parte, desde el panel | Falta el documento «Campus Ambiental Yolanda Ortiz – base de conocimiento del bot», que el área menciona y no mandó |
 | 17 | Corregir la dirección de un pedido cargado | Falta definir y código | Si cambian la zona, el día de la orden y el plazo, y hasta cuándo se puede corregir |

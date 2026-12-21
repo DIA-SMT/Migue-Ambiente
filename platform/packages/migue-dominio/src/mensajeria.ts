@@ -125,6 +125,16 @@ export interface OpcionRespuesta {
   /** Vuelve como `seleccion` en el próximo mensaje entrante. */
   readonly id: string;
   readonly etiqueta: string;
+  /**
+   * Ejemplos de qué entra en la opción: «Restos de obra, ladrillos, cerámicos,
+   * tierra». La etiqueta queda corta porque WhatsApp corta el título de una
+   * fila en 24 caracteres; los ejemplos los muestra cada canal como puede —en
+   * WhatsApp debajo del título, en el chat web debajo del botón, en Telegram
+   * en el texto de la pregunta—. Lo pidió el área el 21/12/2026 para el menú
+   * de residuos: con «Escombros / material de construcción» el vecino no
+   * sabía si la tierra entraba.
+   */
+  readonly descripcion?: string;
 }
 
 /** Qué está esperando el bot. El adaptador lo usa para ajustar la interfaz. */

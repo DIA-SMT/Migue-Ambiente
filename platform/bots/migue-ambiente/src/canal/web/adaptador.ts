@@ -57,7 +57,14 @@ export function renderizar(salientes: readonly MensajeSaliente[]): MensajeWeb[] 
     id: randomUUID(),
     texto: s.texto,
     ...(s.opciones !== undefined && s.opciones.length > 0
-      ? { opciones: s.opciones.map((o) => ({ id: o.id, etiqueta: o.etiqueta })) }
+      ? {
+          opciones: s.opciones.map((o) => ({
+            id: o.id,
+            etiqueta: o.etiqueta,
+            // Los ejemplos de la opción: la página los muestra debajo del botón.
+            ...(o.descripcion ? { descripcion: o.descripcion } : {}),
+          })),
+        }
       : {}),
   }));
 }

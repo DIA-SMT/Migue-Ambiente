@@ -67,3 +67,24 @@ export const DISCULPA_ERROR =
 
 export const AVISO_FRECUENCIA =
   "Estás enviando mensajes muy seguido. Esperá un momento y volvé a escribirme.";
+
+/**
+ * El texto de la pregunta con los ejemplos de cada opción debajo, para un
+ * canal cuyos botones no tienen dónde mostrarlos (Telegram: un botón es un
+ * renglón, y uno largo se corta con «…»).
+ *
+ * Sólo las opciones que traen `descripcion`; sin ninguna, el texto queda igual.
+ * Va en renglones con viñeta, como los textos largos del bot desde la 048.
+ */
+export function conEjemplosDeOpciones(
+  texto: string,
+  opciones: readonly { readonly etiqueta: string; readonly descripcion?: string }[] | undefined,
+): string {
+  const conEjemplos = (opciones ?? []).filter((o) => o.descripcion);
+  if (conEjemplos.length === 0) return texto;
+  const renglones = conEjemplos.map((o) => {
+    const ejemplos = o.descripcion!;
+    return `• ${o.etiqueta}: ${ejemplos.charAt(0).toLowerCase()}${ejemplos.slice(1)}`;
+  });
+  return `${texto}\n\n${renglones.join("\n")}`;
+}

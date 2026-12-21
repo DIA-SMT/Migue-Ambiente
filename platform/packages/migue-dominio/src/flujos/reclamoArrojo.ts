@@ -16,6 +16,9 @@
  *   quien            ¿un vehículo o una persona? (se saltea si lo dijo)
  *   foto_vehiculo    una foto con la patente legible
  *   foto_persona     una foto donde se vea a la persona o de dónde salió
+ *   patente          sólo el vehículo: la patente escrita, con formato
+ *                    argentino (se saltea si ya la escribió junto a la palabra
+ *                    «patente»)
  *   ubicacion        dónde pasó (se saltea si ya lo dijo)
  *   cuando           qué día y a qué hora, y lo que sepa (la patente, quién)
  *
@@ -43,11 +46,19 @@
  * anterior dejaba afuera a ese vecino (el documento del área lo marca como un
  * punto a revisar: «sin foto no hay pedido»).
  *
+ * LA PATENTE, ESCRITA Y VÁLIDA (correcciones del área del 21/12/2026, punto
+ * 10). En la prueba se aceptó «sin foto, patente 21312321423»: once dígitos
+ * no son una patente, y sin patente no hay multa. Ahora, para un vehículo, se
+ * le explica que la foto tiene que mostrar la patente legible y se le pide
+ * escrita; si no tiene un formato argentino (`reglas/patente.ts`), se le pide
+ * de nuevo. Va a las notas del ticket.
+ *
  * No promete fecha. Una denuncia no tiene el plazo de un retiro: el ticket
  * lleva el vencimiento de siempre para que el panel lo ordene, pero el texto
  * al vecino no lo nombra.
  */
 import { calcularVencimiento } from "../reglas/sla.ts";
+import { patenteEn, patenteNombrada } from "../reglas/patente.ts";
 import {
   leerUbicacion,
   ubicacionDelPrimerMensaje,
@@ -61,7 +72,7 @@ import { decir, preguntar, textoEfectivo } from "../mensajeria.ts";
 import type { CategoriaFoto, EstadoVeredicto, MensajeEntrante, MensajeSaliente } from "../mensajeria.ts";
 import {
   alertaSinUbicacion,
-  conPunto,
+  conPuntoSiSirve,
   cuentaAlgoMas,
   direccionParaUbicar,
   INTENTOS_DE_UBICACION,
@@ -94,6 +105,8 @@ interface DatosArrojo extends DatosFlujo {
   readonly fotoRepreguntada?: boolean;
   /** Lo que contó, turno a turno. Va a las notas del ticket. */
   readonly relato?: string;
+  /** La patente del vehículo, con formato argentino: «AB 123 CD». */
+  readonly patente?: string;
 }
 
 // ---------------------------------------------------------------------------
@@ -109,6 +122,9 @@ const PEDIR_UBICACION =
   "¿Dónde pasó? Una dirección con altura, una esquina o la ubicación de Google Maps.";
 const PEDIR_CUANDO =
   "¿Qué día y a qué hora pasó? Si sabés algo más —la patente, quién fue, de qué casa salió—, contámelo también.";
+/** Respaldo de `arrojo_pedir_patente`, con el texto del área. */
+const PEDIR_PATENTE =
+  "Para poder labrar la multa necesitamos que en la foto se vea la patente del vehículo y que el número se lea con claridad.\n\nEscribinos también la patente. Por ejemplo: AB 123 CD o ABC 123.";
 const CONFIRMACION =
   "✅ Registré tu reclamo en {direccion}. El equipo de Ambiente lo va a revisar. Gracias por avisar.";
 const FOTO_NO_SIRVE_VEHICULO =
@@ -175,9 +191,12 @@ function pinOEnlace(entrante: MensajeEntrante): Ubicacion | null {
  * que contó, que va al relato. Una dirección sola o un enlace no son relato.
  */
 function conLugarYRelato(d: DatosArrojo, entrante: MensajeEntrante): { datos: DatosArrojo; lugar: Lugar | null } {
-  const leida = ubicacionNombrada(turnoDe(entrante));
-  if (leida === null) return { datos: conRelato(d, entrante), lugar: null };
-  const lugar = conPunto(leida, entrante);
+  const nombrada = ubicacionNombrada(turnoDe(entrante));
+  // Una altura redonda o un lugar de otro municipio no se anotan: el paso de
+  // la dirección lo va a pedir y, si lo repite, le explica por qué.
+  const lugar = nombrada === null ? null : conPuntoSiSirve(nombrada, entrante);
+  if (nombrada === null || lugar === null) return { datos: conRelato(d, entrante), lugar: null };
+  const leida = nombrada;
   const conLugar = { ...d, ubicacion: lugar };
   return { datos: cuentaAlgoMas(entrante, leida) ? conRelato(conLugar, entrante) : conLugar, lugar };
 }
@@ -232,6 +251,7 @@ function cerrar(
   const notas = [
     notaDeUbicacion(lugar),
     fotoReferencia === null ? "Sin foto." : null,
+    d.patente ? `Patente: ${d.patente}.` : null,
     d.relato ? `Lo que contó el vecino: «${recortar(d.relato, 800)}»` : null,
   ].filter((n): n is string => n !== null);
 
@@ -277,9 +297,20 @@ function cerrar(
   };
 }
 
-/** Qué falta después de la foto: el lugar, o directamente cuándo pasó. */
-function despuesDeLaFoto(d: DatosArrojo): Transicion {
+/** Qué falta después de la patente: el lugar, o directamente cuándo pasó. */
+function despuesDeLaPatente(d: DatosArrojo): Transicion {
   return { tipo: "avanzar", a: d.ubicacion ? "cuando" : "ubicacion", datos: d };
+}
+
+/**
+ * Qué falta después de la foto. Un vehículo pasa por la patente, salvo que ya
+ * la haya escrito diciendo que es la patente («patente AB 123 CD»).
+ */
+function despuesDeLaFoto(d: DatosArrojo): Transicion {
+  if (d.quien !== "vehiculo" || d.patente) return despuesDeLaPatente(d);
+  const yaDicha = patenteNombrada(d.relato ?? "");
+  if (yaDicha !== null) return despuesDeLaPatente({ ...d, patente: yaDicha });
+  return { tipo: "avanzar", a: "patente", datos: d };
 }
 
 /** El paso de la foto, igual para los dos casos salvo el texto y el criterio. */
@@ -349,8 +380,8 @@ export const flujoReclamoArrojo: DefinicionFlujo = {
       const quien = quienDe(escrito);
       if (quien !== null) d = { ...d, quien };
       const leida = ubicacionDelPrimerMensaje(turnoDe(entrante));
-      if (leida !== null) {
-        const lugar = conPunto(leida, entrante);
+      const lugar = leida === null ? null : conPuntoSiSirve(leida, entrante);
+      if (lugar !== null) {
         d = { ...d, ubicacion: lugar, lugarAnunciado: lugar.texto };
         mensajes.push(decir(`Anoté el lugar: ${lugar.legible}.`, "nada"));
       }
@@ -382,6 +413,20 @@ export const flujoReclamoArrojo: DefinicionFlujo = {
     foto_vehiculo: pasoFoto("vehiculo"),
     foto_persona: pasoFoto("persona"),
 
+    // Sólo el vehículo. Lo que conteste tiene que ser una patente argentina;
+    // si no, se le pide de nuevo con el mismo texto, que trae los ejemplos.
+    patente: {
+      abrir: (ctx) => [decir(texto(ctx, "arrojo_pedir_patente", PEDIR_PATENTE), "texto")],
+      maxIntentos: 3,
+      procesar: (ctx, datos, entrante): Transicion => {
+        const previo = conFoto(datos as DatosArrojo, entrante);
+        const { datos: d } = conLugarYRelato(previo, entrante);
+        const patente = patenteEn(textoEfectivo(entrante));
+        if (patente !== null) return despuesDeLaPatente({ ...d, patente });
+        return { tipo: "repetir", datos: d, mensaje: decir(texto(ctx, "arrojo_pedir_patente", PEDIR_PATENTE), "texto") };
+      },
+    },
+
     ubicacion: {
       abrir: (ctx) => [decir(texto(ctx, "arrojo_pedir_ubicacion", PEDIR_UBICACION), "texto")],
       maxIntentos: INTENTOS_DE_UBICACION,
@@ -390,6 +435,10 @@ export const flujoReclamoArrojo: DefinicionFlujo = {
         const paso = resolverUbicacion(ctx, d.memoriaUbicacion, entrante);
         if (paso.tipo === "ubicada") {
           return { tipo: "avanzar", a: "cuando", datos: { ...d, ubicacion: paso.ubicacion, memoriaUbicacion: paso.memoria } };
+        }
+        // Otro municipio: no se carga (punto 13 de las correcciones del área).
+        if (paso.tipo === "fuera_de_la_ciudad") {
+          return { tipo: "abandonar", motivo: "fuera_de_la_ciudad", mensajes: [paso.mensaje] };
         }
         const conTodo = { ...conRelato(d, entrante), memoriaUbicacion: paso.memoria };
         if (paso.tipo === "sin_salida") return cerrar(ctx, conTodo, null, entrante);
@@ -411,8 +460,8 @@ export const flujoReclamoArrojo: DefinicionFlujo = {
         // Un pin o un enlace acá corrige el lugar; lo que se pregunta sigue
         // siendo cuándo pasó.
         const leida = pinOEnlace(entrante);
-        if (leida !== null) {
-          const lugar = conPunto(leida, entrante);
+        const lugar = leida === null ? null : conPuntoSiSirve(leida, entrante);
+        if (lugar !== null) {
           return {
             tipo: "repetir",
             datos: { ...d, ubicacion: lugar },

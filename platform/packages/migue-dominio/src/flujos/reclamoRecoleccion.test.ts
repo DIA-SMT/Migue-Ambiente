@@ -1,7 +1,17 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { flujoReclamoRecoleccion as flujo } from "./reclamoRecoleccion.ts";
-import { AHORA, catalogoPrueba, contextoPrueba, dijo, efectoDe, PUNTO_NORTE, PUNTO_SUR, simular } from "./_fixtures.ts";
+import { flujoReclamoRecoleccion as flujo, reclamaPorElDomingo } from "./reclamoRecoleccion.ts";
+import {
+  AHORA,
+  catalogoPrueba,
+  contextoPrueba,
+  dijo,
+  efectoDe,
+  PUNTO_FUERA,
+  PUNTO_NORTE,
+  PUNTO_SUR,
+  simular,
+} from "./_fixtures.ts";
 import { configSla } from "../datos/catalogo.ts";
 import { esDiaHabil } from "../reglas/sla.ts";
 
@@ -37,9 +47,9 @@ describe("apertura", () => {
 
 describe("la dirección es lo único bloqueante", () => {
   it("con sólo la dirección ya genera el reclamo", () => {
-    const s = simular(flujo, [{ texto: "Lavalle al 500" }]);
+    const s = simular(flujo, [{ texto: "Lavalle al 523" }]);
     assert.equal(s.estado, null, "el flujo terminó");
-    assert.equal(efectoDe(s.efectos, "crear_ticket")?.datos.direccion, "Lavalle 500");
+    assert.equal(efectoDe(s.efectos, "crear_ticket")?.datos.direccion, "Lavalle 523");
   });
 
   it("sin dirección no genera nada", () => {
@@ -58,7 +68,7 @@ describe("el veredicto de la visión", () => {
   it("una foto que no corresponde NO repregunta acá: la foto es opcional; sólo marca", () => {
     const s = simular(flujo, [
       {
-        texto: "Lavalle 500",
+        texto: "Lavalle 523",
         imagen: "selfie-r",
         veredicto: { veredicto: "no_corresponde", categoria: null, detalle: "es un documento" },
       },
@@ -75,7 +85,7 @@ describe("el veredicto de la visión", () => {
         imagen: "foto-r1",
         veredicto: { veredicto: "valida", categoria: "basural", detalle: "bolsas acumuladas" },
       },
-      { texto: "Lavalle 500" },
+      { texto: "Lavalle 523" },
     ]);
     const t = efectoDe(s.efectos, "crear_ticket")!.datos;
     assert.equal(t.fotoVeredicto, "valida");
@@ -83,7 +93,7 @@ describe("el veredicto de la visión", () => {
   });
 
   it("sin foto no hay veredicto que guardar", () => {
-    const s = simular(flujo, [{ texto: "Lavalle 500" }]);
+    const s = simular(flujo, [{ texto: "Lavalle 523" }]);
     const t = efectoDe(s.efectos, "crear_ticket")!.datos;
     assert.equal(t.fotoVeredicto, null);
   });
@@ -93,7 +103,7 @@ describe("la foto es opcional, a diferencia del flujo A", () => {
   it("sin foto el reclamo se registra igual", () => {
     // La spec dice «opcional pero deseable». Exigirla dejaría afuera al vecino
     // que ya guardó la bolsa; la falla se verifica con el GPS del interno.
-    const s = simular(flujo, [{ texto: "Lavalle 500" }]);
+    const s = simular(flujo, [{ texto: "Lavalle 523" }]);
     const t = efectoDe(s.efectos, "crear_ticket")!.datos;
     assert.equal(t.fotoReferencia, null);
     assert.equal(efectoDe(s.efectos, "guardar_media"), undefined);
@@ -121,18 +131,18 @@ describe("la foto es opcional, a diferencia del flujo A", () => {
 
 describe("cuántos días hace que no pasan", () => {
   it("lee un número explícito", () => {
-    const s = simular(flujo, [{ texto: "Lavalle 500, hace 3 dias que no pasan" }]);
+    const s = simular(flujo, [{ texto: "Lavalle 523, hace 3 dias que no pasan" }]);
     assert.equal(efectoDe(s.efectos, "crear_ticket")?.datos.diasSinServicio, 3);
   });
 
   it("lee números escritos con palabras", () => {
-    const s = simular(flujo, [{ texto: "Lavalle 500, hace cuatro dias" }]);
+    const s = simular(flujo, [{ texto: "Lavalle 523, hace cuatro dias" }]);
     assert.equal(efectoDe(s.efectos, "crear_ticket")?.datos.diasSinServicio, 4);
   });
 
   it("convierte semanas a días", () => {
     assert.equal(
-      efectoDe(simular(flujo, [{ texto: "Muñecas 200, hace una semana" }]).efectos, "crear_ticket")
+      efectoDe(simular(flujo, [{ texto: "Muñecas 215, hace una semana" }]).efectos, "crear_ticket")
         ?.datos.diasSinServicio,
       7,
     );
@@ -144,30 +154,30 @@ describe("cuántos días hace que no pasan", () => {
   });
 
   it("REGRESIÓN · no confunde la altura con la cantidad de días", () => {
-    // «Muñecas 200, hace una semana» tiene dos números y sólo uno es la
+    // «Muñecas 215, hace una semana» tiene dos números y sólo uno es la
     // respuesta. Antes se leía el 200 de la dirección como días.
-    const s = simular(flujo, [{ texto: "Muñecas 200, hace una semana" }]);
+    const s = simular(flujo, [{ texto: "Muñecas 215, hace una semana" }]);
     const t = efectoDe(s.efectos, "crear_ticket")!.datos;
     assert.equal(t.diasSinServicio, 7);
-    assert.equal(t.direccion, "Muñecas 200");
+    assert.equal(t.direccion, "Muñecas 215");
   });
 
   it("descarta plazos que no son del servicio diario", () => {
     // Seis meses sin recolección no es una falla del recorrido diario: es otro
     // problema, y registrarlo como éste falsearía las métricas.
-    const s = simular(flujo, [{ texto: "Lavalle 500, hace 6 meses" }]);
+    const s = simular(flujo, [{ texto: "Lavalle 523, hace 6 meses" }]);
     assert.equal(efectoDe(s.efectos, "crear_ticket")?.datos.diasSinServicio, null);
   });
 
   it("es opcional: sin el dato el reclamo se registra igual", () => {
-    const s = simular(flujo, [{ texto: "Lavalle 500" }]);
+    const s = simular(flujo, [{ texto: "Lavalle 523" }]);
     assert.equal(efectoDe(s.efectos, "crear_ticket")?.datos.diasSinServicio, null);
   });
 });
 
 describe("el ticket que queda", () => {
   it("es de tipo Falta de Recolección y no arrastra datos del flujo A", () => {
-    const s = simular(flujo, [{ texto: "Lavalle 500, hace 2 dias" }]);
+    const s = simular(flujo, [{ texto: "Lavalle 523, hace 2 dias" }]);
     const t = efectoDe(s.efectos, "crear_ticket")!.datos;
     assert.equal(t.tipo, "Falta de Recolección");
     assert.equal(t.tipoResiduo, null);
@@ -177,14 +187,14 @@ describe("el ticket que queda", () => {
   });
 
   it("el vencimiento cae en día hábil", () => {
-    const s = simular(flujo, [{ texto: "Lavalle 500" }]);
+    const s = simular(flujo, [{ texto: "Lavalle 523" }]);
     const t = efectoDe(s.efectos, "crear_ticket")!.datos;
     assert.equal(esDiaHabil(t.vencimiento, configSla(catalogoPrueba())), true);
     assert.ok(t.vencimiento > AHORA);
   });
 
   it("la confirmación interpola el plazo real y nombra a la empresa", () => {
-    const s = simular(flujo, [{ texto: "Lavalle 500" }]);
+    const s = simular(flujo, [{ texto: "Lavalle 523" }]);
     // La confirmación es el PENÚLTIMO: el último es el aviso de lo que quedó
     // sin cargar, que va aparte para que la confirmación se pueda reenviar sola.
     const ultimo = s.dichos.at(-2)!;
@@ -200,9 +210,9 @@ describe("avisa qué quedó sin cargar", () => {
     // EL CASO QUE REPORTÓ EL USUARIO. Antes el vecino mandaba la dirección y
     // recibía «Reclamo generado» a secas, idéntico a si hubiera mandado las tres
     // cosas: se iba creyendo que su reclamo tenía la foto.
-    const s = simular(flujo, [{ texto: "Lavalle al 500" }]);
+    const s = simular(flujo, [{ texto: "Lavalle al 523" }]);
 
-    assert.equal(efectoDe(s.efectos, "crear_ticket")?.datos.direccion, "Lavalle 500");
+    assert.equal(efectoDe(s.efectos, "crear_ticket")?.datos.direccion, "Lavalle 523");
     const ultimo = s.dichos.at(-1)!;
     assert.ok(dijo([ultimo], "Quedó registrado sin"));
     assert.ok(dijo([ultimo], "una foto de la basura sin recolectar"));
@@ -213,7 +223,7 @@ describe("avisa qué quedó sin cargar", () => {
     // Una vez creado el ticket el flujo se cierra. Si el mensaje dijera
     // «mandámelo ahora», el vecino le mandaría la foto a un paso que ya no
     // existe. Prometer un turno inexistente es la misma falla, del otro lado.
-    const s = simular(flujo, [{ texto: "Lavalle 500" }]);
+    const s = simular(flujo, [{ texto: "Lavalle 523" }]);
     assert.equal(s.estado, null, "el flujo cerró");
     const ultimo = s.dichos.at(-1)!;
     assert.ok(!/ahora|mandame|manda me|escribime/i.test(ultimo), `invita: "${ultimo}"`);
@@ -221,12 +231,12 @@ describe("avisa qué quedó sin cargar", () => {
   });
 
   it("si no faltó nada, no dice nada de más", () => {
-    const s = simular(flujo, [{ texto: "Lavalle 500, hace 3 dias", imagen: "f1" }]);
+    const s = simular(flujo, [{ texto: "Lavalle 523, hace 3 dias", imagen: "f1" }]);
     assert.equal(s.dichos.filter((d) => d.includes("Quedó registrado sin")).length, 0);
   });
 
   it("nombra sólo lo que falta, no lo que llegó", () => {
-    const s = simular(flujo, [{ texto: "Lavalle 500", imagen: "f1" }]);
+    const s = simular(flujo, [{ texto: "Lavalle 523", imagen: "f1" }]);
     const ultimo = s.dichos.at(-1)!;
     assert.ok(dijo([ultimo], "desde cuándo no pasa el camión"));
     assert.ok(!dijo([ultimo], "foto"), "la foto llegó, no puede figurar como faltante");
@@ -235,8 +245,8 @@ describe("avisa qué quedó sin cargar", () => {
   it("el cierre nombra la dirección como la entendió", () => {
     // El eco es el único control de calidad del vecino: si el bot leyó mal, es
     // la única forma de darse cuenta antes de que salga una cuadrilla.
-    const s = simular(flujo, [{ texto: "lavaye 500" }]);
-    assert.ok(dijo(s.dichos, "lavaye 500"));
+    const s = simular(flujo, [{ texto: "lavaye 523" }]);
+    assert.ok(dijo(s.dichos, "lavaye 523"));
   });
 });
 
@@ -245,12 +255,12 @@ describe("lo que el vecino ya dijo no se pierde", () => {
     // `diasSinServicio` estaba declarado en los datos del flujo y se usaba al
     // armar el ticket, pero sólo se leía en la rama del cierre: decirlos en un
     // turno y la dirección en el siguiente los perdía en silencio.
-    const s = simular(flujo, [{ texto: "hace 3 dias que no pasan" }, { texto: "Lavalle 500" }]);
+    const s = simular(flujo, [{ texto: "hace 3 dias que no pasan" }, { texto: "Lavalle 523" }]);
     assert.equal(efectoDe(s.efectos, "crear_ticket")?.datos.diasSinServicio, 3);
   });
 
   it("y con los días ya guardados, el aviso no los vuelve a nombrar", () => {
-    const s = simular(flujo, [{ texto: "hace 3 dias que no pasan" }, { texto: "Lavalle 500" }]);
+    const s = simular(flujo, [{ texto: "hace 3 dias que no pasan" }, { texto: "Lavalle 523" }]);
     const ultimo = s.dichos.at(-1)!;
     assert.ok(!dijo([ultimo], "desde cuándo"), "los días ya los tiene");
     assert.ok(dijo([ultimo], "foto"), "pero la foto sigue faltando");
@@ -300,7 +310,7 @@ describe("si la foto muestra un volcadero", () => {
   it("una foto de bolsas («basural») no pregunta: puede ser lo que dejó el camión", () => {
     const s = simular(flujo, [
       {
-        texto: "Lavalle 500",
+        texto: "Lavalle 523",
         imagen: "foto-b",
         veredicto: { veredicto: "valida", categoria: "basural", detalle: "bolsas acumuladas" },
       },
@@ -329,7 +339,7 @@ describe("la esquina, la ubicación y el tiempo que el vecino ya dijo", () => {
     // Pasa del límite de días que se cargan como número, pero el vecino SÍ lo
     // dijo: decirle «quedó registrado sin desde cuándo» era decirle que no se
     // lo leyó.
-    const s = simular(flujo, [{ texto: "Lavalle 500, hace 5 meses que no pasa" }]);
+    const s = simular(flujo, [{ texto: "Lavalle 523, hace 5 meses que no pasa" }]);
     const aviso = s.dichos.at(-1)!;
     assert.match(aviso, /^Quedó registrado sin/, "el aviso de lo que faltó");
     assert.doesNotMatch(aviso, /desde cuándo/i, "no lista el tiempo como faltante");
@@ -367,7 +377,7 @@ describe("la zona del reclamo (045)", () => {
   });
 
   it("una dirección escrita que el geocodificador ubicó también", () => {
-    const s = simular(flujo, [{ texto: "Lavalle 500, hace 3 días que no pasa", geo: { ...PUNTO_SUR, consulta: "Lavalle 500" } }]);
+    const s = simular(flujo, [{ texto: "Lavalle 523, hace 3 días que no pasa", geo: { ...PUNTO_SUR, consulta: "Lavalle 523" } }]);
     assert.equal(efectoDe(s.efectos, "crear_ticket")!.datos.zona, "Zona Sur");
   });
 });
@@ -435,5 +445,64 @@ describe("lo que dijo al pedirlo no se vuelve a preguntar", () => {
     });
     assert.ok(dijo(s.dichos, "Anoté el lugar: Lamadrid 550"));
     assert.ok(!dijo(s.dichos, "[falta texto"));
+  });
+});
+
+describe("la dirección que no sirve (correcciones del área, 21/12/2026)", () => {
+  it("la ubicación de otro municipio no genera el reclamo", () => {
+    const s = simular(flujo, [{ texto: "no pasa el camión hace 3 días" }, { ubicacion: `${PUNTO_FUERA.lat},${PUNTO_FUERA.lon}` }]);
+    assert.equal(s.estado, null);
+    assert.equal(efectoDe(s.efectos, "crear_ticket"), undefined);
+    assert.ok(dijo(s.dichos, "no pertenece a San Miguel de Tucumán"));
+  });
+
+  it("dicho en el primer mensaje, tampoco", () => {
+    const s = simular(flujo, [{ texto: "no pasa el camión por Aconquija 1525, Yerba Buena hace 3 días" }]);
+    assert.equal(s.estado, null);
+    assert.equal(efectoDe(s.efectos, "crear_ticket"), undefined);
+  });
+});
+
+describe("los domingos no hay recolección (correcciones del área, 21/12/2026)", () => {
+  it("un reclamo por un domingo se aclara y no se carga", () => {
+    const s = simular(flujo, [{ texto: "el recolector no pasa los domingos" }, { texto: "Lavalle 523" }]);
+    assert.ok(dijo(s.dichos, "los domingos no hay servicio de recolección"));
+    assert.ok(dijo(s.dichos, "smtendatos.gob.ar"), "con el enlace a los horarios de la zona");
+    assert.equal(efectoDe(s.efectos, "crear_ticket"), undefined);
+    assert.notEqual(s.estado, null, "espera que diga otro día");
+  });
+
+  // Lo que ya dijo no se pierde: el lugar quedó anotado.
+  it("si después cuenta que no pasó otro día, se registra sin volver a pedir el lugar", () => {
+    const s = simular(flujo, [
+      { texto: "el recolector no pasa los domingos" },
+      { texto: "Lavalle 523" },
+      { texto: "el lunes tampoco pasó" },
+    ]);
+    const t = efectoDe(s.efectos, "crear_ticket")!.datos;
+    assert.equal(t.direccion, "Lavalle 523");
+  });
+
+  it("si insiste con el domingo, no se carga", () => {
+    const s = simular(flujo, [
+      { texto: "el recolector no pasa los domingos" },
+      { texto: "Lavalle 523, el domingo no pasó" },
+    ]);
+    assert.equal(efectoDe(s.efectos, "crear_ticket"), undefined);
+  });
+
+  it("distingue el domingo de los reclamos que lo nombran de pasada", () => {
+    for (const texto of ["no pasa los domingos", "el domingo no vino el camión", "hoy domingo no pasaron"]) {
+      assert.equal(reclamaPorElDomingo(texto), true, texto);
+    }
+    for (const texto of [
+      "desde el domingo no pasa",
+      "el domingo y el lunes no pasó",
+      "no pasa hace 3 días, el domingo tampoco",
+      "no pasa hace dos semanas",
+      "no pasaron el sábado",
+    ]) {
+      assert.equal(reclamaPorElDomingo(texto), false, texto);
+    }
   });
 });

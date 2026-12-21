@@ -36,12 +36,12 @@ describe("desde el menú", () => {
   });
 
   it("sin foto también se registra, y a la segunda no insiste", () => {
-    const sinFoto = simular(flujo, [{ texto: "Lavalle 500" }, { texto: "no tengo foto" }]);
+    const sinFoto = simular(flujo, [{ texto: "Lavalle 523" }, { texto: "no tengo foto" }]);
     assert.equal(sinFoto.estado, null);
     assert.equal(efectoDe(sinFoto.efectos, "crear_ticket")?.datos.fotoReferencia, null);
 
     const otraCosa = simular(flujo, [
-      { texto: "Lavalle 500" },
+      { texto: "Lavalle 523" },
       { texto: "hace meses que tiran cosas" },
       { texto: "es un desastre" },
     ]);
@@ -53,7 +53,7 @@ describe("desde el menú", () => {
   it("con la foto vacía desde el panel, no la pide", () => {
     const textos = new Map(catalogoPrueba().textos);
     textos.set("basural_pedir_foto", "");
-    const s = simular(flujo, [{ texto: "Lavalle 500" }], contextoPrueba(catalogoPrueba({ textos })));
+    const s = simular(flujo, [{ texto: "Lavalle 523" }], contextoPrueba(catalogoPrueba({ textos })));
     assert.equal(s.estado, null);
     assert.ok(!dijo(s.dichos, "¿Tenés una foto"));
   });
@@ -162,8 +162,8 @@ describe("la zona del aviso (045)", () => {
 
   it("el lugar escrito al pedirlo, si el geocodificador lo ubicó, también", () => {
     const s = simular(flujo, [{ texto: "sin foto" }], contextoPrueba(), {
-      texto: "hay un basural en Lavalle 500",
-      geo: { ...PUNTO_SUR, consulta: "Lavalle 500" },
+      texto: "hay un basural en Lavalle 523",
+      geo: { ...PUNTO_SUR, consulta: "Lavalle 523" },
     });
     assert.equal(efectoDe(s.efectos, "crear_ticket")!.datos.zona, "Zona Sur");
   });

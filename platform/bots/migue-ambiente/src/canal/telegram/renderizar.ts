@@ -31,7 +31,7 @@ export interface EnvioTelegram {
 // `partirTexto` vive en ../comun.ts desde que hay más de un canal; se
 // re-exporta para que las pruebas de este archivo conserven sus imports.
 export { partirTexto } from "../comun.ts";
-import { partirTexto } from "../comun.ts";
+import { conEjemplosDeOpciones, partirTexto } from "../comun.ts";
 
 /**
  * Arma el teclado en línea a partir de las opciones.
@@ -69,7 +69,9 @@ export function armarTeclado(saliente: MensajeSaliente): InlineKeyboard | undefi
  * pregunta y no perdidos en el medio.
  */
 export function renderizar(saliente: MensajeSaliente): EnvioTelegram[] {
-  const partes = partirTexto(saliente.texto);
+  // Los ejemplos de cada opción («Escombros: restos de obra, …») van en el
+  // texto: el botón es un renglón y uno largo se corta.
+  const partes = partirTexto(conEjemplosDeOpciones(saliente.texto, saliente.opciones));
   const teclado = armarTeclado(saliente);
 
   return partes.map((texto, indice) => ({

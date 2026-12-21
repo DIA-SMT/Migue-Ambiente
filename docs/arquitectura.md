@@ -11,7 +11,8 @@ en el código. No reemplaza a los README de cada carpeta: les dice dónde entrar
 > geocodificador con sus reglas— el 18/12/2026. La orden del día del panel y lo
 > de la 049 —la foto del retiro contra lo declarado— se verificaron el
 > 21/12/2026 con las pruebas y el panel contra datos inventados, no en
-> producción. Si cambiás algo de lo que se
+> producción; lo de la 050 —la dirección exacta, sólo la ciudad, los domingos
+> y las patentes—, el mismo día y sólo con las pruebas. Si cambiás algo de lo que se
 > cuenta acá —un proceso, un canal, una tabla, el orden de resolución—,
 > actualizá esta página en el mismo PR.
 
@@ -285,6 +286,31 @@ lugar: …») y siguen con lo que falta. Hay dos cuidados:
   basura» no toma calle y altura sueltas mientras se pide la foto de la
   patente, porque «un Corsa 2008» también tiene esa forma. Ver
   [el README del dominio](../platform/packages/migue-dominio/README.md#la-dirección-escrita-se-busca-afuera-con-lo-mínimo).
+
+**Lo que no se acepta, y por qué** (correcciones del área del 21/12/2026). El
+paso «¿dónde es?» que comparten todos los trámites
+([`ubicacionEnFlujo.ts`](../platform/packages/migue-dominio/src/flujos/ubicacionEnFlujo.ts))
+no acepta dos cosas:
+
+- **Una altura redonda** («Jujuy al 4000»), que es una cuadra y no una casa. Se
+  le pide el número exacto o entre qué calles está. Si contesta sólo la altura
+  o el «entre», se arma con la calle que ya dijo.
+- **Un lugar fuera de San Miguel de Tucumán.** Termina el trámite sin cargar
+  nada. Se decide cuando nombra otro municipio como la localidad de la
+  dirección, o cuando la ubicación que mandó él cae fuera de todos los
+  distritos de la ciudad. El punto que pone el geocodificador no alcanza para
+  rechazar: busca en un rectángulo que abarca municipios vecinos y puede
+  confundir una calle de acá con una homónima de allá.
+
+Un lugar dicho antes de que se le pregunte dónde, que no se acepta, no se anota:
+el paso de la dirección lo pide y, si lo repite, le explica por qué.
+
+En el reclamo por falta de recolección, un reclamo por un domingo no se carga:
+los domingos no hay recolección. Lo que el vecino ya dijo queda, y si nombra
+otro día se registra. En «alguien tira basura», a un vehículo se le pide la
+patente escrita después de la foto, con formato argentino
+([`reglas/patente.ts`](../platform/packages/migue-dominio/src/reglas/patente.ts));
+si no lo tiene, se le pide de nuevo.
 
 Las reglas que usan los flujos —cantidades, volumen, plazos, direcciones,
 ubicación de Google Maps, zonas, horario de los asesores— están en
@@ -576,6 +602,7 @@ Claves de `configuracion` que conviene conocer:
 | **Seguimiento del plazo** | La pregunta, al vencer el plazo, de si el servicio se hizo |
 | **Cumplimiento** | Lo que contestó el vecino a esa pregunta: `cumplido` o `incumplido` |
 | **Geocodificar** | Buscar el punto de una dirección escrita, para saber su zona |
+| **Altura redonda** | Una altura que termina en 00 («Jujuy al 4000»): una cuadra, no una casa. No se acepta sin decir entre qué calles está |
 | **Barrio / distrito** | Las divisiones de la ciudad del GIS municipal, las mismas que usa CIMBA. Se guardan en cada pedido; un barrio que cae entero en una zona dice la zona |
 | **CIMBA** | El sistema de bacheo de la Dirección de Obras Viales (repo DIA-SMT/CIMBA). Migue usa sus capas de barrios y distritos y sus reglas para buscar direcciones |
 | **Invitación** | Un canal que, en vez de conversar, manda un botón al chat web |

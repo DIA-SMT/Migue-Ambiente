@@ -41,7 +41,7 @@ import type {
 } from "../mensajeria.ts";
 import {
   alertaSinUbicacion,
-  conPunto,
+  conPuntoSiSirve,
   cuentaAlgoMas,
   INTENTOS_DE_UBICACION,
   lugarParaElMapa,
@@ -131,7 +131,7 @@ function conRelato(d: DatosBasural, entrante: MensajeEntrante): DatosBasural {
 function lugarNuevo(entrante: MensajeEntrante, actual: Lugar): Lugar | null {
   const leida = leerUbicacion({ texto: entrante.texto ?? "", media: entrante.media ?? null }).ubicacion;
   if (leida === null || leida.texto === actual.texto) return null;
-  return conPunto(leida, entrante);
+  return conPuntoSiSirve(leida, entrante);
 }
 
 /** «no», «no tengo», «sin foto», «después»: no hay foto, y está bien. */
@@ -243,7 +243,9 @@ export const flujoReclamoBasural: DefinicionFlujo = {
         texto: entrante.texto ?? "",
         media: entrante.media ?? null,
       });
-      lugar ??= leido === null ? null : conPunto(leido, entrante);
+      // Una altura redonda o un lugar de otro municipio no se anotan: el paso
+      // de la dirección lo va a pedir y, si lo repite, le explica por qué.
+      lugar ??= leido === null ? null : conPuntoSiSirve(leido, entrante);
     }
 
     if (lugar === null) return { tipo: "en", paso: "ubicacion", datos: d };
@@ -271,6 +273,10 @@ export const flujoReclamoBasural: DefinicionFlujo = {
           return despuesDelLugar(ctx, datosConLugar, paso.ubicacion, entrante);
         }
 
+        // Otro municipio: no se carga (punto 13 de las correcciones del área).
+        if (paso.tipo === "fuera_de_la_ciudad") {
+          return { tipo: "abandonar", motivo: "fuera_de_la_ciudad", mensajes: [paso.mensaje] };
+        }
         // Lo que escribió mientras tanto es relato —«hace meses que tiran
         // escombros»— y va al ticket aunque todavía no se sepa dónde.
         const conTodo = { ...conRelato(d, entrante), memoriaUbicacion: paso.memoria };

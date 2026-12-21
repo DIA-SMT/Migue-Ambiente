@@ -686,7 +686,7 @@ describe("elegir del menú escribiendo el número", () => {
 
   it("dentro de un flujo, el número elige la opción de ESE paso", async () => {
     // El menú ya no está: las opciones vigentes son las del paso. Un «2» acá es
-    // «Restos de poda / ramas», no la opción 2 del menú.
+    // «Poda o residuos verdes», no la opción 2 del menú.
     const { puertos } = await conversar(
       [
         { texto: "necesito un retiro" },
@@ -1002,6 +1002,8 @@ describe("alguien tira basura: la patente no sale a buscarse", () => {
         { texto: "están tirando basura" },
         { seleccion: "vehiculo" },
         { texto: "sin foto, fue en Lamadrid 550" },
+        // Desde el 21/12/2026 se pide la patente escrita (punto 10 del área).
+        { texto: "AB 123 CD" },
         { texto: "anoche" },
       ],
       opciones,
@@ -1018,7 +1020,13 @@ describe("alguien tira basura: la patente no sale a buscarse", () => {
 
   it("en el paso que pregunta dónde, la dirección sí se busca", async () => {
     const { puertos } = await conversar(
-      [{ texto: "están tirando basura" }, { seleccion: "vehiculo" }, { texto: "sin foto" }, { texto: "Lamadrid 550" }],
+      [
+        { texto: "están tirando basura" },
+        { seleccion: "vehiculo" },
+        { texto: "sin foto" },
+        { texto: "AB 123 CD" },
+        { texto: "Lamadrid 550" },
+      ],
       opciones,
     );
     assert.deepEqual(puertos.registro.direccionesUbicadas, ["Lamadrid 550"]);

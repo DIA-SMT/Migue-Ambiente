@@ -2,6 +2,12 @@
 export interface Opcion {
   readonly id: string;
   readonly etiqueta: string;
+  /**
+   * Ejemplos de qué entra en la opción («Restos de obra, ladrillos,
+   * cerámicos, tierra»). Van debajo de la etiqueta, en letra más chica: la
+   * etiqueta queda corta para que se lea de un vistazo.
+   */
+  readonly descripcion?: string;
 }
 
 /** Lo que da el GPS del teléfono. `precision` en metros, como la informa. */

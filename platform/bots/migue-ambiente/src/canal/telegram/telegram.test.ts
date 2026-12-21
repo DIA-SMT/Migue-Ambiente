@@ -218,6 +218,33 @@ describe("armarTeclado", () => {
   });
 });
 
+describe("renderizar: opciones con ejemplos", () => {
+  // Un botón de Telegram es un renglón y uno largo se corta con «…»: los
+  // ejemplos de cada opción van en el texto de la pregunta, en renglones.
+  it("los ejemplos van debajo de la pregunta y los botones quedan cortos", () => {
+    const [envio] = renderizar({
+      texto: "¿Qué tipo de residuo necesitás retirar?",
+      opciones: [
+        { id: "escombros", etiqueta: "Escombros", descripcion: "Restos de obra, ladrillos, cerámicos, tierra" },
+        { id: "otro", etiqueta: "Otro tipo de residuo" },
+      ],
+    });
+    assert.equal(
+      envio!.texto,
+      "¿Qué tipo de residuo necesitás retirar?\n\n• Escombros: restos de obra, ladrillos, cerámicos, tierra",
+    );
+    assert.deepEqual(
+      envio!.teclado!.inline_keyboard.map((fila) => fila[0]!.text),
+      ["Escombros", "Otro tipo de residuo"],
+    );
+  });
+
+  it("sin ejemplos el texto queda igual", () => {
+    const [envio] = renderizar({ texto: "¿Sí o no?", opciones: [{ id: "si", etiqueta: "Sí" }] });
+    assert.equal(envio!.texto, "¿Sí o no?");
+  });
+});
+
 describe("renderizar", () => {
   it("un saliente simple es un envío", () => {
     const envios = renderizar({ texto: "Listo." });
