@@ -30,6 +30,13 @@
  *    encontró en un barrio que cruza el borde— se confirma como antes, con los
  *    días de todas las zonas: mejor eso que adivinar la zona de alguien.
  *
+ * 5. La foto se compara con lo declarado (diciembre de 2026). La visión estima
+ *    cuánto se ve y si está embolsado o suelto; al cerrar, si no coincide con
+ *    lo que dijo el vecino, el ticket sale marcado para el área
+ *    (`reglas/fotoYDeclarado.ts`). Marca, no rechaza: la conversación no
+ *    cambia, porque la estimación es de un modelo y qué hacer con un pedido
+ *    que no coincide lo tiene que decidir el área.
+ *
  * LO QUE YA DIJO NO SE VUELVE A PREGUNTAR. Al probarlo (diciembre de 2026),
  * «quiero que retiren 4 bolsas de escombros de Lamadrid 550» recibía, después
  * de la foto, la pregunta del tipo y la cantidad y después la de la dirección.
@@ -41,6 +48,7 @@
  * cosas, y «ropero y cama» tiene la forma de una esquina.
  */
 import { interpretarCantidad } from "../reglas/cantidad.ts";
+import { diferenciaConLaFoto } from "../reglas/fotoYDeclarado.ts";
 import { ubicacionEnUnRelato, type MemoriaUbicacion } from "../reglas/ubicacion.ts";
 import {
   alertaSinUbicacion,
@@ -67,7 +75,14 @@ import type { Ubicacion } from "../reglas/ubicacion.ts";
 import { configSla, describirPuntosVerdes, leerConfig, leerTexto, tieneTexto } from "../datos/catalogo.ts";
 import { interpolar, sinPuntoFinal } from "../texto.ts";
 import { decir, preguntar, textoEfectivo, tieneImagen } from "../mensajeria.ts";
-import type { CategoriaFoto, EstadoVeredicto, MensajeEntrante, MensajeSaliente } from "../mensajeria.ts";
+import type {
+  CantidadVista,
+  CategoriaFoto,
+  EstadoVeredicto,
+  MensajeEntrante,
+  MensajeSaliente,
+  Embolsado,
+} from "../mensajeria.ts";
 import type { Arranque, ContextoFlujo, DatosFlujo, DefinicionFlujo, Transicion } from "./tipos.ts";
 
 /** Lo que el flujo va acumulando. Guardado en Redis entre mensajes. */
@@ -84,6 +99,9 @@ interface DatosRetiro extends DatosFlujo {
   readonly fotoVeredicto?: EstadoVeredicto;
   readonly fotoCategoria?: CategoriaFoto | null;
   readonly fotoDetalle?: string | null;
+  /** Cuánto se ve en la foto y cómo está, según la visión. Para comparar al cerrar. */
+  readonly fotoCantidad?: CantidadVista | null;
+  readonly fotoEmbolsado?: Embolsado | null;
   /** Ya se le pidió otra foto una vez: la próxima se acepta y se marca. */
   readonly fotoObjetada?: boolean;
   /** La mitad de una dirección, o que ya se le explicó cómo mandar el pin. */
@@ -204,6 +222,19 @@ function cerrarRetiro(
   const carga = zona === null ? null : cargaEnZona(ctx, zona);
   const vencimiento = carga?.vencimiento ?? calcularVencimiento(ctx.ahora, sla);
 
+  // Lo que se ve en la foto contra lo declarado. Con el límite de hoy, como
+  // el resto del pedido: si mañana cambia el límite, la marca de este pedido
+  // sigue diciendo lo que valía cuando se registró.
+  const noCoincide = diferenciaConLaFoto({
+    categoria: d.categoria ?? null,
+    declaradoValor: d.cantidadValor ?? null,
+    declaradoUnidad: d.cantidadUnidad ?? null,
+    excedeLimite: d.excedeLimite ?? false,
+    vista: d.fotoCantidad ?? null,
+    embolsado: d.fotoEmbolsado ?? null,
+    limite: d.categoria ? limiteDe(d.categoria, ctx.catalogo.limitesVolumen) : null,
+  });
+
   const confirmacion =
     zona !== null && carga !== null
       ? interpolar(
@@ -250,6 +281,9 @@ function cerrarRetiro(
           fotoVeredicto: d.fotoVeredicto ?? (d.fotoReferencia ? "no_evaluada" : null),
           fotoCategoria: d.fotoCategoria ?? null,
           fotoDetalle: d.fotoDetalle ?? null,
+          fotoCantidad: d.fotoCantidad ?? null,
+          fotoEmbolsado: d.fotoEmbolsado ?? null,
+          fotoNoCoincide: noCoincide,
           notas: nota,
           ...territorioParaElTicket(territorio),
           punto: lugar?.punto ?? null,
@@ -360,6 +394,8 @@ export const flujoRetiroNoHabitual: DefinicionFlujo = {
           fotoVeredicto: v?.veredicto ?? "no_evaluada",
           fotoCategoria: v?.categoria ?? null,
           fotoDetalle: v?.detalle ?? null,
+          fotoCantidad: v?.cantidad ?? null,
+          fotoEmbolsado: v?.embolsado ?? null,
           ...conLugar,
         };
         return despuesDeLaFoto(ctx, { ...leer(datos), ...nuevos }, nuevos, entrante, ecoDelLugar(lugar));

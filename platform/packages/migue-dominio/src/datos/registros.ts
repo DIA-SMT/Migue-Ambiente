@@ -93,16 +93,25 @@ export async function crearTicket(
     neighborhood: datos.barrio ?? null,
     district: datos.distrito ?? null,
   };
+  // Las de la 049: lo que la visión estimó de la foto del retiro y, si no
+  // coincide con lo declarado, por qué. Un escalón más del mismo cuidado: sin
+  // la 049 el pedido se guarda igual, sin la marca.
+  const de049 = {
+    photo_estimate_value: datos.fotoCantidad?.valor ?? null,
+    photo_estimate_unit: datos.fotoCantidad?.unidad ?? null,
+    photo_packaging: datos.fotoEmbolsado ?? null,
+    photo_mismatch: datos.fotoNoCoincide ? recortar(datos.fotoNoCoincide, 500) : null,
+  };
 
   const insertar = (valores: Record<string, unknown>) =>
     obtenerCliente().from("tickets").insert(valores).select("id").single();
 
-  let { data, error } = await insertar({ ...fila, ...de045, ...de047 });
-  if (error?.code === "PGRST204") {
-    ({ data, error } = await insertar({ ...fila, ...de045 }));
-  }
-  if (error?.code === "PGRST204") {
-    ({ data, error } = await insertar(fila));
+  // De la más nueva a la más vieja: se saca la capa de más arriba mientras la
+  // base diga que no conoce alguna columna (PGRST204).
+  const capas = [de045, de047, de049];
+  let { data, error } = await insertar(Object.assign({}, fila, ...capas));
+  for (let hasta = capas.length - 1; error?.code === "PGRST204" && hasta >= 0; hasta--) {
+    ({ data, error } = await insertar(Object.assign({}, fila, ...capas.slice(0, hasta))));
   }
 
   if (error || !data) throw new ErrorDeEscritura("tickets", error?.message ?? "sin datos");

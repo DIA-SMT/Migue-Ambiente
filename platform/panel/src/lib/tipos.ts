@@ -207,7 +207,13 @@ export function comparable(texto: string): string {
   return texto.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 }
 
-/** Todo lo que de un caso tiene sentido buscar, en una sola cadena. */
+/**
+ * Todo lo que de un caso tiene sentido buscar, en una sola cadena.
+ *
+ * El barrio, para «¿qué hay en Villa Luján?», y el código, que es lo que
+ * figura en la orden del día impresa: con él se vuelve al pedido desde el
+ * papel.
+ */
 export function textoDelCaso(t: Ticket): string {
   return comparable(
     [
@@ -218,6 +224,8 @@ export function textoDelCaso(t: Ticket): string {
       t.quantity,
       t.status,
       t.notes,
+      t.neighborhood,
+      t.id.slice(0, 8),
     ]
       .filter(Boolean)
       .join(" "),
@@ -381,6 +389,13 @@ export interface Ticket {
   // tampoco los edita el panel.
   neighborhood?: string | null;
   district?: number | null;
+  // Lo que la visión estimó de la foto del retiro y, si no coincide con lo
+  // declarado, por qué (049). Opcionales por lo mismo que los de la 045, y
+  // tampoco los edita el panel: son la opinión del modelo sobre la evidencia.
+  photo_estimate_value?: number | null;
+  photo_estimate_unit?: "bolsas" | "m3" | "unidades" | null;
+  photo_packaging?: "embolsado" | "suelto" | "mixto" | null;
+  photo_mismatch?: string | null;
 }
 
 /* ---------------------------------------------------- pedidos de asesor --- */
@@ -424,6 +439,30 @@ export function veredictoDeFoto(
     default:
       return null;
   }
+}
+
+/**
+ * Lo que la visión estimó que se ve en la foto: «unas 12 bolsas, embolsado».
+ * null si no estimó nada (otro trámite, foto anterior a la 049, o no se pudo).
+ * Dice «unas» porque es una estimación del modelo, no una cuenta.
+ */
+export function loQueSeVe(
+  t: Pick<Ticket, "photo_estimate_value" | "photo_estimate_unit" | "photo_packaging">,
+): string | null {
+  const partes: string[] = [];
+  const valor = t.photo_estimate_value;
+  if (valor != null && t.photo_estimate_unit) {
+    const n = String(Math.round(Number(valor) * 10) / 10).replace(".", ",");
+    const unidad =
+      t.photo_estimate_unit === "m3"
+        ? "m³"
+        : t.photo_estimate_unit === "bolsas"
+          ? Number(valor) === 1 ? "bolsa" : "bolsas"
+          : Number(valor) === 1 ? "unidad" : "unidades";
+    partes.push(`unas ${n} ${unidad}`);
+  }
+  if (t.photo_packaging) partes.push(t.photo_packaging);
+  return partes.length > 0 ? partes.join(", ") : null;
 }
 
 /** La categoría que vio el modelo, en palabras del área. */

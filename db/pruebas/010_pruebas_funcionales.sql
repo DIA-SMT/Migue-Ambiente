@@ -2523,6 +2523,81 @@ begin
 end $$;
 \echo '   OK: la regla esta sembrada, el distrito es un numero y el panel ve el barrio sin reescribirlo'
 
+\echo '== U · la foto del retiro contra lo declarado (049) =='
+-- ===========================================================================
+-- Lo que la vision estimo de la foto es la opinion del modelo sobre la
+-- evidencia, como el veredicto de la 037: el panel lo ve y no lo reescribe. Y
+-- las columnas no aceptan cualquier cosa. Se asume el rol, como en R, S y T.
+do $$
+declare
+  v_oper uuid := '77777777-7777-7777-7777-777777777749';
+  n int;
+begin
+  insert into public.tickets (ticket_type, status, address, chat_id, user_name, sla_deadline,
+                              photo_estimate_value, photo_estimate_unit, photo_packaging, photo_mismatch)
+  values ('Pedido No Habitual', 'En Proceso', 'Direccion de prueba U', '999', 'Vecino U',
+          now() + interval '3 days', 50, 'bolsas', 'embolsado',
+          'en la foto se ven unas 50 bolsas, mas que el limite de 5 bolsas');
+
+  -- 1 - Los valores fuera de la lista no entran.
+  begin
+    update public.tickets set photo_estimate_unit = 'camiones' where address = 'Direccion de prueba U';
+    raise exception 'photo_estimate_unit acepto una unidad fuera de la lista';
+  exception when check_violation then null;
+  end;
+  begin
+    update public.tickets set photo_estimate_value = 0 where address = 'Direccion de prueba U';
+    raise exception 'photo_estimate_value acepto cero';
+  exception when check_violation then null;
+  end;
+  begin
+    update public.tickets set photo_estimate_unit = null where address = 'Direccion de prueba U';
+    raise exception 'quedo una cantidad estimada sin unidad';
+  exception when check_violation then null;
+  end;
+  begin
+    update public.tickets set photo_packaging = 'a granel' where address = 'Direccion de prueba U';
+    raise exception 'photo_packaging acepto un valor fuera de la lista';
+  exception when check_violation then null;
+  end;
+
+  -- 2 - El panel ve la marca y no la reescribe.
+  insert into auth.users (id, email, email_confirmed_at) values (v_oper, 'operador.u@smt.gob.ar', now())
+  on conflict (id) do nothing;
+  insert into public.personal_panel (usuario_id, correo, nombre, rol)
+  values (v_oper, 'operador.u@smt.gob.ar', 'Operador U', 'operador')
+  on conflict (usuario_id) do update set activo = true;
+
+  perform set_config('request.jwt.claim.sub', v_oper::text, true);
+  set local role authenticated;
+  select count(*) into n from public.tickets
+   where address = 'Direccion de prueba U' and photo_mismatch is not null and photo_packaging = 'embolsado';
+  if n <> 1 then reset role; raise exception 'el panel no ve lo que la vision estimo de la foto (%)', n; end if;
+  begin
+    update public.tickets set photo_mismatch = null where address = 'Direccion de prueba U';
+    reset role;
+    raise exception 'el panel pudo borrar la marca de la foto';
+  exception when insufficient_privilege then null;
+  end;
+  begin
+    update public.tickets set photo_estimate_value = 3 where address = 'Direccion de prueba U';
+    reset role;
+    raise exception 'el panel pudo reescribir la cantidad que se ve en la foto';
+  exception when insufficient_privilege then null;
+  end;
+  -- Lo que el equipo si gestiona sigue andando.
+  update public.tickets set notes = 'se llamo al vecino' where address = 'Direccion de prueba U';
+  get diagnostics n = row_count;
+  reset role;
+  if n <> 1 then raise exception 'el panel ya no puede anotar en un pedido marcado'; end if;
+
+  perform set_config('request.jwt.claim.sub', '', true);
+  delete from public.tickets where address = 'Direccion de prueba U';
+  delete from public.personal_panel where usuario_id = v_oper;
+  delete from auth.users where id = v_oper;
+end $$;
+\echo '   OK: la cantidad y la presentacion tienen su lista, y el panel ve la marca de la foto sin reescribirla'
+
 \echo '=============================================='
 \echo ' TODAS LAS PRUEBAS FUNCIONALES PASARON'
 \echo '=============================================='

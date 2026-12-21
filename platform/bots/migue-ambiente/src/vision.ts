@@ -98,6 +98,10 @@ export function crearAnalizadorDeFotos(opciones: {
           flujo: contexto.flujo,
           veredicto: veredicto.veredicto,
           categoria: veredicto.categoria,
+          // En el retiro: lo que estimó que se ve. Sirve para ver en el log si
+          // el modelo está contestando los dos datos que se le piden.
+          ...(veredicto.cantidad !== undefined ? { cantidad: veredicto.cantidad } : {}),
+          ...(veredicto.embolsado !== undefined ? { embolsado: veredicto.embolsado } : {}),
         },
         "foto evaluada",
       );

@@ -14,6 +14,7 @@ import {
   situacionSla,
   tamanoLegible,
   textoDelCaso,
+  loQueSeVe,
   veredictoDeFoto,
   type Documento,
   type PreguntaSinResponder,
@@ -502,6 +503,23 @@ describe("veredictoDeFoto", () => {
   });
 });
 
+describe("loQueSeVe", () => {
+  it("dice la cantidad estimada y cómo está, como se lee", () => {
+    assert.equal(
+      loQueSeVe({ photo_estimate_value: 12, photo_estimate_unit: "bolsas", photo_packaging: "embolsado" }),
+      "unas 12 bolsas, embolsado",
+    );
+    assert.equal(loQueSeVe({ photo_estimate_value: 1.5, photo_estimate_unit: "m3", photo_packaging: "suelto" }), "unas 1,5 m³, suelto");
+    assert.equal(loQueSeVe({ photo_estimate_value: 1, photo_estimate_unit: "unidades", photo_packaging: null }), "unas 1 unidad");
+  });
+
+  // Los tickets de antes de la 049 no traen las columnas: no hay nada que decir.
+  it("sin estimación, null", () => {
+    assert.equal(loQueSeVe({}), null);
+    assert.equal(loQueSeVe({ photo_estimate_value: null, photo_estimate_unit: null, photo_packaging: null }), null);
+  });
+});
+
 describe("buscar un caso", () => {
   function tk(parcial: Partial<Ticket> = {}): Ticket {
     return {
@@ -535,6 +553,14 @@ describe("buscar un caso", () => {
 
   it("no encuentra lo que no está", () => {
     assert.ok(!textoDelCaso(tk()).includes(comparable("Lamadrid")));
+  });
+
+  // El código es lo que figura en la orden del día impresa: con él se vuelve
+  // al pedido desde el papel.
+  it("busca por barrio y por el código de la orden del día", () => {
+    const t = tk({ id: "3f2a9c1e-0000-4000-8000-000000000000", neighborhood: "Villa Luján" });
+    assert.ok(textoDelCaso(t).includes(comparable("villa lujan")));
+    assert.ok(textoDelCaso(t).includes(comparable("3f2a9c1e")));
   });
 
   // Los campos vacíos no tienen que romper ni generar coincidencias falsas:

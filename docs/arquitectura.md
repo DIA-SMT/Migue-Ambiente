@@ -8,7 +8,10 @@ en el código. No reemplaza a los README de cada carpeta: les dice dónde entrar
 > migración 045 —zonas con forma, el pedido en curso, el seguimiento del plazo,
 > el reclamo por alguien que tira basura y el mapa del panel— se verificó el
 > 17/12/2026, y lo de la 047 —los barrios y distritos de CIMBA y el
-> geocodificador con sus reglas— el 18/12/2026. Si cambiás algo de lo que se
+> geocodificador con sus reglas— el 18/12/2026. La orden del día del panel y lo
+> de la 049 —la foto del retiro contra lo declarado— se verificaron el
+> 21/12/2026 con las pruebas y el panel contra datos inventados, no en
+> producción. Si cambiás algo de lo que se
 > cuenta acá —un proceso, un canal, una tabla, el orden de resolución—,
 > actualizá esta página en el mismo PR.
 
@@ -298,6 +301,17 @@ Hay dos momentos distintos, y conviene no confundirlos:
    bytes del canal y se los pasa al modelo de `modelo_vision`. El veredicto queda
    en el ticket. Nunca bloquea: si algo falla, el veredicto es `no_evaluada` y el
    trámite sigue. Vaciar `modelo_vision` en el panel apaga la visión.
+   En el retiro, la misma llamada estima además cuánto se ve (bolsas, metros
+   cúbicos o unidades) y si está embolsado, suelto o mixto. Al cerrar el
+   trámite, [`reglas/fotoYDeclarado.ts`](../platform/packages/migue-dominio/src/reglas/fotoYDeclarado.ts)
+   lo compara con lo declarado y, si no coincide —la foto pasa el límite y lo
+   declarado no, muestra el triple o más de lo declarado, o el escombro se ve
+   suelto—, el ticket sale marcado con el motivo (`photo_mismatch`, de la
+   049). **Marca, no rechaza**: al vecino no se le dice nada distinto, porque
+   es la estimación de un modelo y qué hacer con un pedido que no coincide lo
+   tiene que decidir el área. La marca se ve en la bandeja, en la ficha y en la
+   orden del día. Se sumó el 21/12/2026, cuando el área mostró «bolsitas» que
+   en la foto eran cincuenta.
 2. **Después, el worker la archiva.** El efecto `guardar_media` encola un trabajo
    `descargar_media`, que va antes que los documentos porque hay un vecino del
    otro lado. El worker baja la foto, la guarda en el bucket `media`, en la
@@ -426,7 +440,8 @@ paquete.
 | El día a día | Clima | `/clima` | Los votos del vecino, con la respuesta que valoró al lado |
 | | Interacciones | `/interacciones` | Cada consulta, con la charla completa desplegable |
 | | Pedidos de asesor | `/alertas` | Vecinos que pidieron hablar con una persona |
-| | Pedidos y reclamos | `/casos` | Tickets y solicitudes, con la foto y su veredicto, la zona, el barrio, el distrito, el día de la orden y lo que contestó el vecino al vencer el plazo |
+| | Pedidos y reclamos | `/casos` | Tickets y solicitudes, con la foto y su veredicto, si la foto no coincide con lo declarado, la zona, el barrio, el distrito, el día de la orden y lo que contestó el vecino al vencer el plazo. Se filtra por zona |
+| | Orden del día | `/orden` | Los retiros de un día por zona, más los que quedaron sin zona, para bajar en planilla (CSV) o imprimir una hoja por zona |
 | | Mapa de zonas | `/zonas` | Las zonas Norte y Sur con sus días, los barrios y distritos de CIMBA y los pedidos en curso que tienen punto |
 | | Métricas | `/metricas` | A cuánta gente atendió, cómo resolvió, qué documentos usó, costo y velocidad |
 | Administración | Personal | `/personal` | Quién entra al panel |
@@ -444,6 +459,20 @@ el dominio en `/mapa/barrios.geojson` y `/mapa/distritos.geojson`
 ([`app/mapa/[capa]/route.ts`](../platform/panel/src/app/mapa/[capa]/route.ts)),
 armados en el build, y el clic en el mapa dice zona, barrio y distrito con las
 funciones del bot.
+
+La orden del día lee los retiros por `pickup_date`, no los últimos 200 como la
+bandeja, para que una orden grande no quede cortada. Los retiros sin zona no
+tienen día —el bot no supo dónde caían— y por eso salen en un grupo aparte en
+todas las órdenes, hasta que alguien los resuelva. La pantalla, la hoja impresa
+y la planilla leen los mismos datos con las mismas funciones
+([`lib/orden.ts`](../platform/panel/src/lib/orden.ts)): la planilla trae un dato
+por columna para filtrar en Excel, y la hoja los junta de a dos para que entren
+en una A4 apaisada. Las columnas son provisorias hasta que el área mande el
+modelo de su orden de servicio. La planilla
+([`orden/planilla/route.ts`](../platform/panel/src/app/orden/planilla/route.ts))
+exige estar en el padrón, no se guarda en ninguna caché y neutraliza las celdas
+que Excel tomaría como fórmula, porque la dirección y las notas las escribe el
+vecino.
 
 Un cambio en el panel llega al bot en menos de un minuto sin reiniciar nada: el
 bot cachea el catálogo 60 segundos.
@@ -481,7 +510,7 @@ que crea cada tabla. Cómo se aplican y se prueban está en
 | | `mensajes` | Cada mensaje, entrante o saliente, con su traza | bot | 004 |
 | | `sin_respuesta` | Preguntas que no se pudieron contestar, agrupadas | bot (el panel las resuelve) | 004 |
 | | `valoraciones` | Votos y comentarios del vecino | bot | 022 |
-| **Pedidos** | `tickets` | Retiros y reclamos. Desde la 045, también la zona, el punto, el día de la orden y lo que contestó el vecino al vencer el plazo; desde la 047, el barrio y el distrito | bot (el panel cambia el estado) | 000 |
+| **Pedidos** | `tickets` | Retiros y reclamos. Desde la 045, también la zona, el punto, el día de la orden y lo que contestó el vecino al vencer el plazo; desde la 047, el barrio y el distrito; desde la 049, lo que la visión estimó de la foto del retiro y si coincide con lo declarado | bot (el panel cambia el estado) | 000 |
 | | `program_requests` | Solicitudes de programas (Educa, Transforma, Separa) | bot | 000 |
 | | `alertas_asesor` | Pedidos de hablar con una persona | bot (el panel los atiende) | 037 |
 | **Operación** | `trabajos` | La cola del worker | panel y bot | 006 |
@@ -536,11 +565,13 @@ Claves de `configuracion` que conviene conocer:
 | **Sin respuesta** | Una pregunta que el bot no supo contestar. Es la lista de trabajo del área |
 | **Voto / valoración** | El pulgar del vecino sobre una respuesta o un trámite |
 | **Encuesta de cierre** | La pregunta única, al final de la charla, de si le sirvió |
-| **Veredicto de foto** | Lo que dijo el modelo de visión sobre la foto: si corresponde, de qué categoría es, o `no_evaluada` |
+| **Veredicto de foto** | Lo que dijo el modelo de visión sobre la foto: si corresponde, de qué categoría es, o `no_evaluada`. En el retiro, también cuánto se ve y si está embolsado |
+| **Embolsado** | En la foto de un retiro: si los residuos están `embolsado`, `suelto` o `mixto`. No confundir con la *presentación*, que es cómo saluda Migue |
+| **La foto no coincide** | La marca de un retiro cuya foto muestra otra cosa que lo declarado: más que el límite, el triple o más, o escombro suelto. Marca, no rechaza |
 | **Trabajo** | Una tarea en la cola del worker |
 | **Ticket** | Un retiro o reclamo registrado, con el plazo que se le prometió al vecino |
 | **Zona** | Norte o Sur: el recorrido de recolección que pasa por un lugar. Se sabe por el punto, contra la forma de la zona |
-| **Orden / día de carga** | El día en que un retiro entra en el recorrido de su zona. El plazo del retiro corre desde ese día |
+| **Orden / día de carga** | El día en que un retiro entra en el recorrido de su zona. El plazo del retiro corre desde ese día. La pantalla **Orden del día** del panel junta los retiros de un día para dárselos a la cuadrilla |
 | **Pedido en curso** | Un «Pedido No Habitual» o «Falta de Recolección» del vecino que sigue En Proceso |
 | **Seguimiento del plazo** | La pregunta, al vencer el plazo, de si el servicio se hizo |
 | **Cumplimiento** | Lo que contestó el vecino a esa pregunta: `cumplido` o `incumplido` |

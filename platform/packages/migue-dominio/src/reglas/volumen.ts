@@ -121,6 +121,16 @@ function convertir(
 }
 
 /**
+ * Lleva una cantidad a la unidad del límite con las mismas equivalencias que
+ * usa `validarVolumen`, o null si no hay una conversión honesta. La usa la
+ * comparación con la foto (`fotoYDeclarado.ts`): si cada una convirtiera a su
+ * manera, la foto y lo declarado podrían «no coincidir» sólo por la cuenta.
+ */
+export function enUnidadDelLimite(valor: number, unidad: Unidad, limite: LimiteVolumen): number | null {
+  return convertir(valor, unidad, limite.limiteUnidad, limite)?.valor ?? null;
+}
+
+/**
  * Decide si el pedido entra en el servicio gratuito.
  */
 export function validarVolumen(

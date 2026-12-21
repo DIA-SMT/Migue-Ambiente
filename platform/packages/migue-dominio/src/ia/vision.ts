@@ -16,11 +16,26 @@
  *
  * La taxonomía y los criterios de desambiguación vienen del relevamiento del
  * bot propio de Ambiente: los escribió gente que clasifica esto todos los días.
+ *
+ * EN EL RETIRO, ADEMÁS, CUÁNTO Y CÓMO (diciembre de 2026). El área vio pasar
+ * «bolsitas» que en la foto eran cincuenta, y escombro suelto declarado como
+ * embolsado. A la MISMA llamada se le piden dos datos más —la cantidad que se
+ * ve y si está embolsado o suelto—: son unos tokens de salida más, no otra
+ * llamada. Son una estimación, así que no cambian la conversación: el
+ * retiro los compara con lo declarado y, si no coinciden, el pedido sale
+ * marcado en el panel (`reglas/fotoYDeclarado.ts`). Un dato que llega mal se
+ * descarta solo; nunca tira el veredicto.
  */
 import { chat, parsearJson, type MensajeChat } from "./cliente.ts";
 import { leerConfig, type Catalogo } from "../datos/catalogo.ts";
 import { recortar } from "../texto.ts";
-import type { CategoriaFoto, EstadoVeredicto, VeredictoFoto } from "../mensajeria.ts";
+import type {
+  CantidadVista,
+  CategoriaFoto,
+  EstadoVeredicto,
+  Embolsado,
+  VeredictoFoto,
+} from "../mensajeria.ts";
 
 export const VEREDICTO_NO_EVALUADO: VeredictoFoto = {
   veredicto: "no_evaluada",
@@ -114,12 +129,16 @@ export function instruccionesDeVision(contexto: ContextoVision): string {
         ? "un aviso de basural o volcadero en la vía pública"
         : "un reclamo por falta de recolección";
 
+  const esRetiro = contexto.flujo === "retiro_no_habitual";
+
   return [
     "Sos el verificador de fotos del bot de la Secretaría de Ambiente de la",
     "Municipalidad de San Miguel de Tucumán. Un vecino mandó UNA foto dentro de",
     `${tramite}. Decís si la foto muestra residuos que el área pueda gestionar`,
     "y de qué categoría son. Devolvés SOLO JSON:",
-    '{"veredicto": "valida"|"dudosa"|"no_corresponde", "categoria": "basural"|"volcadero"|"rnh"|"barrido"|"limpieza_cestos"|"otros"|null, "detalle": "..."}',
+    esRetiro
+      ? '{"veredicto": "valida"|"dudosa"|"no_corresponde", "categoria": "basural"|"volcadero"|"rnh"|"barrido"|"limpieza_cestos"|"otros"|null, "detalle": "...", "cantidad": {"valor": número, "unidad": "bolsas"|"m3"|"unidades"}|null, "embolsado": "embolsado"|"suelto"|"mixto"|null}'
+      : '{"veredicto": "valida"|"dudosa"|"no_corresponde", "categoria": "basural"|"volcadero"|"rnh"|"barrido"|"limpieza_cestos"|"otros"|null, "detalle": "..."}',
     "",
     "Categorías (elegí la que MEJOR describe lo que se ve):",
     "",
@@ -156,6 +175,21 @@ export function instruccionesDeVision(contexto: ContextoVision): string {
     "  empezando en minúscula (va dentro de otra oración). Obligatoria siempre.",
     "- categoria va en null sólo si el veredicto es no_corresponde.",
     '- Ante la duda, "dudosa". No inventes lo que no se distingue.',
+    ...(esRetiro
+      ? [
+          "",
+          "Como es un retiro, estimá además lo que SE VE en la foto (no lo que",
+          "diga el vecino):",
+          '- cantidad: en "bolsas" si los residuos están embolsados (cuántas bolsas',
+          "  se ven; si están apiladas, estimá); en \"m3\" si están sueltos, a granel",
+          "  (el volumen aproximado del montón, en metros cúbicos); en \"unidades\"",
+          "  para muebles, colchones o electrodomésticos. null si la foto no alcanza",
+          "  para estimar.",
+          '- embolsado: "embolsado" si está todo en bolsas, "suelto" si está a',
+          '  granel, sin bolsas, "mixto" si hay de las dos; null si no aplica (un',
+          "  mueble) o no se distingue.",
+        ]
+      : []),
   ].join("\n");
 }
 
@@ -169,6 +203,8 @@ export function parsearVeredicto(texto: string): VeredictoFoto {
     veredicto?: string;
     categoria?: string | null;
     detalle?: string | null;
+    cantidad?: unknown;
+    embolsado?: unknown;
   }>(texto);
   if (crudo === null) return VEREDICTO_NO_EVALUADO;
 
@@ -187,7 +223,36 @@ export function parsearVeredicto(texto: string): VeredictoFoto {
       ? recortar(crudo.detalle.trim(), 300)
       : null;
 
-  return { veredicto: veredicto as EstadoVeredicto, categoria, detalle };
+  const base: VeredictoFoto = { veredicto: veredicto as EstadoVeredicto, categoria, detalle };
+  // Los dos datos del retiro van sólo si el modelo los mandó: un veredicto de
+  // otro trámite queda como siempre.
+  if (!("cantidad" in crudo) && !("embolsado" in crudo)) return base;
+  return {
+    ...base,
+    cantidad: veredicto === "no_corresponde" ? null : leerCantidadVista(crudo.cantidad),
+    embolsado: veredicto === "no_corresponde" ? null : leerEmbolsado(crudo.embolsado),
+  };
+}
+
+const UNIDADES_VISTAS: readonly CantidadVista["unidad"][] = ["bolsas", "m3", "unidades"];
+const EMBOLSADOS: readonly Embolsado[] = ["embolsado", "suelto", "mixto"];
+
+/**
+ * La cantidad que estimó el modelo, o null si no cumple el contrato. Un techo
+ * generoso: por encima de mil bolsas o mil metros cúbicos no es un retiro, es
+ * un error de lectura, y un número absurdo marcaría el pedido sin motivo.
+ */
+function leerCantidadVista(valor: unknown): CantidadVista | null {
+  if (typeof valor !== "object" || valor === null) return null;
+  const { valor: n, unidad } = valor as { valor?: unknown; unidad?: unknown };
+  const numero = typeof n === "string" ? Number(n.replace(",", ".")) : n;
+  if (typeof numero !== "number" || !Number.isFinite(numero) || numero <= 0 || numero > 1000) return null;
+  if (!UNIDADES_VISTAS.includes(unidad as CantidadVista["unidad"])) return null;
+  return { valor: Math.round(numero * 100) / 100, unidad: unidad as CantidadVista["unidad"] };
+}
+
+function leerEmbolsado(valor: unknown): Embolsado | null {
+  return EMBOLSADOS.includes(valor as Embolsado) ? (valor as Embolsado) : null;
 }
 
 /**
@@ -231,7 +296,9 @@ export async function evaluarFoto(
     const r = await llamar({
       modelo,
       mensajes,
-      maxTokens: 200,
+      // El retiro pide dos datos más; sin este margen, una respuesta cortada
+      // es un JSON roto y el veredicto entero queda `no_evaluada`.
+      maxTokens: contexto.flujo === "retiro_no_habitual" ? 260 : 200,
       temperatura: 0,
       json: true,
       // Hay un vecino esperando en el chat y el fallback es inocuo: un timeout

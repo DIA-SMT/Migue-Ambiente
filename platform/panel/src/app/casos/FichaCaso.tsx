@@ -4,25 +4,19 @@ import { useEffect, useState } from "react";
 import {
   CATEGORIA_FOTO_LEGIBLE,
   datosFaltantes,
+  loQueSeVe,
   fechaLegible,
   situacionSla,
   veredictoDeFoto,
   type SolicitudPrograma,
   type Ticket,
 } from "@/lib/tipos";
+import { diaCorto } from "@/lib/orden";
 import { guardarNota, urlDeFoto, type Resultado } from "./acciones";
 import { Direccion } from "@/componentes/Direccion";
 
 function esTicket(c: Ticket | SolicitudPrograma): c is Ticket {
   return "ticket_type" in c;
-}
-
-/** «jueves 18/12»: el día de la orden es una fecha sin hora. */
-function diaDeOrden(iso: string): string {
-  const [a, m, d] = iso.split("-").map(Number);
-  const fecha = new Date(Date.UTC(a!, m! - 1, d!, 12));
-  const dia = fecha.toLocaleDateString("es-AR", { weekday: "long", timeZone: "UTC" });
-  return `${dia} ${String(d).padStart(2, "0")}/${String(m).padStart(2, "0")}`;
 }
 
 /**
@@ -132,7 +126,7 @@ export function FichaCaso({
                 <Dato rotulo="Distrito" valor={ticket.district ? `Distrito ${ticket.district}` : null} />
                 <Dato
                   rotulo="Orden del día"
-                  valor={ticket.pickup_date ? diaDeOrden(ticket.pickup_date) : null}
+                  valor={ticket.pickup_date ? diaCorto(ticket.pickup_date) : null}
                 />
                 <Dato rotulo="Tipo de residuo" valor={ticket.waste_type} />
                 <Dato rotulo="Cantidad" valor={ticket.quantity} />
@@ -192,7 +186,21 @@ export function FichaCaso({
                 </span>
               )}
               {ticket.photo_detail && <span className="ayuda" style={{ display: "block", marginTop: 4 }}>«{ticket.photo_detail}»</span>}
+              {loQueSeVe(ticket) && (
+                <span className="ayuda" style={{ display: "block", marginTop: 4 }}>
+                  Lo que estima que se ve: {loQueSeVe(ticket)}.
+                </span>
+              )}
             </p>
+          )}
+          {/* La foto no coincide con lo declarado (049). Es una marca para
+              mirar la foto, no una decisión: el pedido se registró igual y al
+              vecino no se le dijo nada distinto. */}
+          {ticket?.photo_mismatch && (
+            <div className="aviso atencion" style={{ marginTop: 8 }}>
+              La foto no coincide con lo declarado: {ticket.photo_mismatch}. Es una estimación del
+              modelo; mirá la foto antes de decidir.
+            </div>
           )}
           {foto ? (
             // eslint-disable-next-line @next/next/no-img-element

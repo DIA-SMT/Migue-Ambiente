@@ -95,6 +95,17 @@ export function IconoTextos({ className }: { className?: string }) {
   );
 }
 
+/** Orden del día: una tablilla con su lista, la que lleva la cuadrilla. */
+export function IconoOrden({ className }: { className?: string }) {
+  return (
+    <svg {...comun} className={className}>
+      <path d="M7 3.5H5.5A1.5 1.5 0 0 0 4 5v10.5A1.5 1.5 0 0 0 5.5 17h9a1.5 1.5 0 0 0 1.5-1.5V5a1.5 1.5 0 0 0-1.5-1.5H13" />
+      <path d="M7.5 2.5h5v2.5h-5z" />
+      <path d="M7 9h1M10 9h3M7 12h1M10 12h3" />
+    </svg>
+  );
+}
+
 /** Mapa de zonas: un plano plegado con un punto. */
 export function IconoMapa({ className }: { className?: string }) {
   return (

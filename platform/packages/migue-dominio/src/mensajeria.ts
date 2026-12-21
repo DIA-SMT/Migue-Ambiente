@@ -41,7 +41,25 @@ export interface VeredictoFoto {
   readonly categoria: CategoriaFoto | null;
   /** Una frase corta del modelo: qué se ve. La lee el área, y el vecino si se repregunta. */
   readonly detalle: string | null;
+  /**
+   * Sólo en el retiro (diciembre de 2026): cuánto se ve y cómo está. Es una
+   * estimación del modelo, no una medida, y por eso no decide nada en la
+   * conversación: sirve para marcar en el panel el pedido cuya foto no
+   * coincide con lo que dijo el vecino. Opcionales: los otros trámites no los
+   * piden, y un veredicto guardado en Redis antes del deploy no los trae.
+   */
+  readonly cantidad?: CantidadVista | null;
+  readonly embolsado?: Embolsado | null;
 }
+
+/** Lo que la visión estima que hay en la foto, en una de las unidades del límite. */
+export interface CantidadVista {
+  readonly valor: number;
+  readonly unidad: "bolsas" | "m3" | "unidades";
+}
+
+/** Cómo están los residuos: en bolsas, sueltos o parte y parte. */
+export type Embolsado = "embolsado" | "suelto" | "mixto";
 
 export interface MediaEntrante {
   readonly tipo: TipoMedia;
