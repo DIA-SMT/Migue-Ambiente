@@ -169,6 +169,18 @@ bash infra/deploy.sh --install
 Sube `platform/` por `tar` sobre SSH (no necesita rsync en Windows), corre
 `doctor` antes de tocar nada, y recarga sin downtime.
 
+**La clave.** El script busca `~/.ssh/multibot_vps`. Si la clave autorizada en
+la VPS está en otra ruta, se le pasa con `SSH_KEY`. Desde el 21/12/2026, en la
+máquina desde la que se despliega es `~/.ssh/id_ed25519`:
+
+```bash
+SSH_KEY=$HOME/.ssh/id_ed25519 bash infra/deploy.sh
+```
+
+`--install` hace falta sólo si cambiaron dependencias. Se corre desde una
+computadora con la clave: una sesión en la nube no la tiene, y la clave no se
+pega en un chat ni entra al repo.
+
 **Los bots se dan de alta en la VPS, no localmente.** `deploy.sh` excluye
 `.env` y `bots.json` a propósito: los muta `botctl` en el servidor, así que si
 el deploy los pisara desde local, cada subida desregistraría los bots dados de
