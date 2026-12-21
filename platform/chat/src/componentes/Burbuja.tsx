@@ -119,6 +119,9 @@ export const Burbuja = memo(function Burbuja({ mensaje, primero, alElegir, alRei
                   <span className="text-balance">
                     <IconoResponder className="mr-1.5 inline size-4 align-[-2px]" />
                     {o.etiqueta}
+                    {o.descripcion && (
+                      <span className="mt-0.5 block text-[13px] font-normal text-tenue">{o.descripcion}</span>
+                    )}
                   </span>
                 </button>
               ))
@@ -156,7 +159,10 @@ export const Burbuja = memo(function Burbuja({ mensaje, primero, alElegir, alRei
                 onClick={() => alElegir(o, mensaje)}
                 className="flex min-h-14 w-full items-center justify-between gap-4 border-t border-linea px-5 py-3 text-left text-[15.5px] hover:bg-realce"
               >
-                {o.etiqueta}
+                <span>
+                  {o.etiqueta}
+                  {o.descripcion && <span className="mt-0.5 block text-[13.5px] text-tenue">{o.descripcion}</span>}
+                </span>
                 <span aria-hidden="true" className="size-5 shrink-0 rounded-full border-2 border-tenue/60" />
               </button>
             ))}

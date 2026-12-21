@@ -43,7 +43,7 @@ falló.
 | `flujos/retiroNoHabitual.ts`, `reclamoRecoleccion.ts`, `reclamoBasural.ts`, `reclamoArrojo.ts`, `programas.ts` | Los trámites |
 | `flujos/pedidoActivo.ts` | El menú de quien saluda con un pedido en curso: verlo, hacer otro o hablar con una persona |
 | `flujos/asesor.ts` | Lo que se le contesta a quien pide una persona, según esté o no en el horario de los asesores |
-| `flujos/ubicacionEnFlujo.ts` | El paso «¿dónde es?», compartido por todos los trámites, y la zona, el barrio y el distrito del lugar (`territorioDelLugar`) |
+| `flujos/ubicacionEnFlujo.ts` | El paso «¿dónde es?», compartido por todos los trámites, y la zona, el barrio y el distrito del lugar (`territorioDelLugar`). Decide qué lugar no se acepta (`problemaDelLugar`): una altura redonda o un lugar fuera de la ciudad |
 | `flujos/opciones.ts` | Relaciona lo que el vecino escribe («1», «la primera») con las opciones ofrecidas |
 | `reglas/exclusiones.ts` | Derivaciones: gas, SAT, alumbrado, arbolado, neumáticos |
 | `reglas/cantidad.ts` | Interpreta la cantidad declarada en texto libre |
@@ -51,12 +51,13 @@ falló.
 | `reglas/fotoYDeclarado.ts` | Si lo que la visión estima que se ve en la foto del retiro —cuánto, y si está embolsado o suelto— coincide con lo que declaró el vecino. Devuelve el motivo para marcar el pedido en el panel; no rechaza ni cambia la conversación |
 | `reglas/sla.ts` | Calcula el plazo que el bot le promete al vecino |
 | `reglas/zonas.ts` | En qué zona cae un punto, qué día entra un retiro en la orden de su zona y desde cuándo corre el plazo |
-| `reglas/territorio.ts` | En qué barrio o distrito cae un punto (con 50 m de tolerancia en el borde, la regla de CIMBA), qué barrio nombra el vecino y en qué zona cae entero un barrio |
+| `reglas/territorio.ts` | En qué barrio o distrito cae un punto (con 50 m de tolerancia en el borde, la regla de CIMBA), qué barrio nombra el vecino, en qué zona cae entero un barrio y si nombra otro municipio como su localidad (`otroMunicipioNombrado`) |
 | `reglas/calles.ts` | Cómo se le pregunta una dirección al buscador: calle y altura sin lo que sigue, abreviaturas expandidas y los nombres que CIMBA juntó de datos reales |
 | `territorio/capas.ts` | Los barrios y los distritos del GIS municipal, los mismos que usa CIMBA. Se importa como `@migue/dominio/territorio` |
 | `reglas/horario.ts` | Si a esta hora hay asesores, y cómo se dice el horario |
 | `reglas/cumplimiento.ts` | Si un mensaje dice que el servicio se hizo («ya pasaron», «listo») o contesta sí o no |
-| `reglas/direccion.ts`, `reglas/ubicacion.ts` | Direcciones como las escribe la gente, y todo lo que alcanza para ubicar un caso: pin de Google Maps, coordenadas, esquinas, manzana y casa |
+| `reglas/direccion.ts`, `reglas/ubicacion.ts` | Direcciones como las escribe la gente, y todo lo que alcanza para ubicar un caso: pin de Google Maps, coordenadas, esquinas, manzana y casa. Si una altura es redonda (`esAlturaRedonda`) |
+| `reglas/patente.ts` | Si un texto trae una patente con formato argentino (AAA 123, AA 123 BB, A 123 BCD, 123 ABC), y cómo se escribe en la chapa |
 | `ia/router.ts` | Clasifica la intención: primero atajos sin modelo, después el modelo |
 | `ia/vision.ts` | Evalúa la foto del vecino; si falla, `no_evaluada`, nunca bloquea. En el retiro, en la misma llamada, estima además cuánto se ve y si está embolsado o suelto |
 | `ia/cliente.ts` | Cliente de OpenRouter, con reintentos y tiempos de espera explícitos |

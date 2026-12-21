@@ -576,3 +576,26 @@ export function buscarDireccion(texto: string): DireccionInterpretada {
   // el que produce el mensaje de repregunta más útil.
   return completo;
 }
+
+/**
+ * ¿La dirección tiene una altura redonda —termina en 00— y no dice entre qué
+ * calles está?
+ *
+ * POR QUÉ. En la prueba del área del 21/12/2026 el bot aceptó «Jujuy al 4000»
+ * y «25 de mayo al 2000»: son una cuadra, no una casa, y la cuadrilla no sabe
+ * a qué puerta ir. El área pidió aceptar sólo alturas cuyos dos últimos dígitos
+ * estén entre 01 y 99, y pedirle al vecino el número exacto o entre qué calles
+ * está.
+ *
+ * Con «entre» no es redonda: es la salida que propone el área para quien no
+ * sabe el número. Y «1200 bis» tampoco: el «bis» ya dice que es una casa.
+ *
+ * Una casa real con número terminado en 00 queda frenada hasta que el vecino
+ * diga entre qué calles está: es el costo de la regla, y el área lo eligió.
+ */
+export function esAlturaRedonda(texto: string): boolean {
+  const d = interpretarDireccion(texto);
+  if (!d.completa || d.numero === null || d.entreCalles !== null) return false;
+  const numero = d.numero.trim();
+  return /^\d*00$/.test(numero) && Number(numero) > 0;
+}

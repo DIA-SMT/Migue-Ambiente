@@ -9,6 +9,7 @@ import {
   efectoDe,
   LIMITES_PRUEBA,
   PUNTO_FUERA,
+  PUNTO_SIN_ZONA,
   PUNTO_NORTE,
   PUNTO_SUR,
   simular,
@@ -30,6 +31,25 @@ describe("apertura del flujo", () => {
   it("arranca esperando una imagen", () => {
     const s = simular(flujo, []);
     assert.equal(s.estado?.paso, "foto");
+  });
+});
+
+describe("el menú de tipos de residuo", () => {
+  // Correcciones del área del 21/12/2026: cada tipo con ejemplos, para que el
+  // vecino sepa cuál elegir. La etiqueta va corta (WhatsApp corta en 24).
+  it("cada opción trae sus ejemplos, y «otro» se ofrece sin ellos", () => {
+    const [pregunta] = flujo.pasos["residuo"]!.abrir!(contextoPrueba(), {});
+    const opciones = pregunta!.opciones ?? [];
+    assert.deepEqual(
+      opciones.map((o) => [o.etiqueta, o.descripcion ?? null]),
+      [
+        ["Escombros", "Restos de obra, ladrillos, cerámicos, tierra"],
+        ["Poda o residuos verdes", "Ramas, hojas, pasto"],
+        ["Muebles y artefactos", "Muebles, electrodomésticos o colchones"],
+        ["Otro tipo de residuo", null],
+      ],
+    );
+    for (const o of opciones) assert.ok([...o.etiqueta].length <= 24, o.etiqueta);
   });
 });
 
@@ -75,7 +95,7 @@ describe("la foto es bloqueante", () => {
         veredicto: { veredicto: "valida", categoria: "rnh", detalle: "bolsas frente a una casa" },
       },
       { texto: "3 bolsas de escombros" },
-      { texto: "Lavalle 500" },
+      { texto: "Lavalle 523" },
     ]);
     const t = efectoDe(s.efectos, "crear_ticket")!.datos;
     assert.equal(t.fotoVeredicto, "valida");
@@ -99,7 +119,7 @@ describe("la foto es bloqueante", () => {
         },
       },
       { texto: "4 bolsitas de escombros" },
-      { texto: "Lavalle 500" },
+      { texto: "Lavalle 523" },
     ]);
     const t = efectoDe(s.efectos, "crear_ticket")!.datos;
     assert.deepEqual(t.fotoCantidad, { valor: 50, unidad: "bolsas" });
@@ -121,7 +141,7 @@ describe("la foto es bloqueante", () => {
         },
       },
       { texto: "3 bolsas de escombros" },
-      { texto: "Lavalle 500" },
+      { texto: "Lavalle 523" },
     ]);
     assert.equal(efectoDe(s.efectos, "crear_ticket")!.datos.fotoNoCoincide, null);
   });
@@ -130,7 +150,7 @@ describe("la foto es bloqueante", () => {
     const s = simular(flujo, [
       { imagen: "foto-v2" },
       { texto: "3 bolsas de escombros" },
-      { texto: "Lavalle 500" },
+      { texto: "Lavalle 523" },
     ]);
     const t = efectoDe(s.efectos, "crear_ticket")!.datos;
     assert.equal(t.fotoVeredicto, "no_evaluada");
@@ -159,7 +179,7 @@ describe("la foto es bloqueante", () => {
       { imagen: "selfie-1", veredicto: rechazo },
       { imagen: "selfie-2", veredicto: rechazo },
       { texto: "3 bolsas de escombros" },
-      { texto: "Lavalle 500" },
+      { texto: "Lavalle 523" },
     ]);
     assert.equal(s.estado, null, "el flujo terminó igual: nunca bloquea");
     const t = efectoDe(s.efectos, "crear_ticket")!.datos;
@@ -178,7 +198,7 @@ describe("la foto es bloqueante", () => {
         veredicto: { veredicto: "valida", categoria: "rnh", detalle: "escombros embolsados" },
       },
       { texto: "3 bolsas de escombros" },
-      { texto: "Lavalle 500" },
+      { texto: "Lavalle 523" },
     ]);
     const t = efectoDe(s.efectos, "crear_ticket")!.datos;
     assert.equal(t.fotoVeredicto, "valida");
@@ -215,7 +235,7 @@ describe("la foto es bloqueante", () => {
     const s = simular(flujo, [
       { imagen: "AgACAgEAAx-foto-123" },
       { texto: "3 bolsas de escombros" },
-      { texto: "Lavalle 500" },
+      { texto: "Lavalle 523" },
     ]);
     assert.equal(s.estado, null, "el flujo terminó");
     const tipos = s.efectos.map((e) => e.tipo);
@@ -329,7 +349,7 @@ describe("dirección", () => {
   });
 
   it("si el vecino no sabe la dirección, le explica cómo mandar la ubicación", () => {
-    // Antes daba un ejemplo de calle y altura («Lavalle al 500»), que a quien
+    // Antes daba un ejemplo de calle y altura («Lavalle al 523»), que a quien
     // vive donde la calle no tiene nombre no le sirve de nada (pedido del área,
     // diciembre de 2026).
     const s = simular(flujo, [...hastaDireccion, { texto: "no se la direccion" }]);
@@ -350,11 +370,11 @@ describe("dirección", () => {
   it("acepta calle, altura y entre calles", () => {
     const s = simular(flujo, [
       ...hastaDireccion,
-      { texto: "Av. Sarmiento 1200 entre Muñecas y Laprida" },
+      { texto: "Av. Sarmiento 1215 entre Muñecas y Laprida" },
     ]);
     assert.equal(s.estado, null, "el flujo terminó");
     const ticket = efectoDe(s.efectos, "crear_ticket");
-    assert.equal(ticket?.datos.direccion, "Av. Sarmiento 1200, entre Muñecas y Laprida");
+    assert.equal(ticket?.datos.direccion, "Av. Sarmiento 1215, entre Muñecas y Laprida");
   });
 });
 
@@ -597,7 +617,7 @@ describe("la zona del pedido (045)", () => {
   });
 
   it("fuera de las zonas confirma como siempre, con el plazo desde ahora", () => {
-    const s = simular(flujo, [...hastaDireccion, { ubicacion: pin(PUNTO_FUERA) }]);
+    const s = simular(flujo, [...hastaDireccion, { ubicacion: pin(PUNTO_SIN_ZONA) }]);
     const t = efectoDe(s.efectos, "crear_ticket")!.datos;
     assert.equal(t.zona ?? null, null);
     assert.equal(t.diaCarga ?? null, null);
@@ -677,7 +697,7 @@ describe("el barrio y el distrito del pedido (047)", () => {
   });
 
   it("una calle que se llama como un barrio no es el barrio", () => {
-    const s = simular(flujo, [...hastaDireccion, { texto: "San Martín 800" }]);
+    const s = simular(flujo, [...hastaDireccion, { texto: "San Martín 812" }]);
     const t = efectoDe(s.efectos, "crear_ticket")!.datos;
     assert.equal(t.barrio ?? null, null);
   });
@@ -712,3 +732,27 @@ function fechaDeTucuman(d: Date): string {
   const local = new Date(d.getTime() - 3 * 3_600_000);
   return local.toISOString().slice(0, 16).replace("T", " ");
 }
+
+describe("la dirección que no sirve (correcciones del área, 21/12/2026)", () => {
+  const hastaDireccion = [{ imagen: "foto1" }, { texto: "3 bolsas de escombros" }];
+
+  it("una altura redonda se repregunta, y con la altura exacta se registra", () => {
+    const s = simular(flujo, [...hastaDireccion, { texto: "Jujuy al 4000" }, { texto: "4035" }]);
+    assert.ok(dijo(s.dichos, "número de la casa"), "pide el número exacto");
+    assert.equal(efectoDe(s.efectos, "crear_ticket")!.datos.direccion, "Jujuy 4035");
+  });
+
+  it("dicha al pedirlo, no se anota: se pide la dirección y ahí se explica", () => {
+    const s = simular(flujo, [{ texto: "quiero que retiren escombros de Jujuy al 4000" }, { imagen: "foto1" }, { texto: "3 bolsas" }]);
+    assert.ok(!dijo(s.dichos, "Anoté el lugar"));
+    assert.equal(s.estado?.paso, "direccion");
+  });
+
+  it("la ubicación de otro municipio termina el pedido sin cargarlo", () => {
+    const s = simular(flujo, [...hastaDireccion, { ubicacion: `${PUNTO_FUERA.lat},${PUNTO_FUERA.lon}` }]);
+    assert.equal(s.estado, null);
+    assert.equal(s.abandonadoPor, "fuera_de_la_ciudad");
+    assert.equal(efectoDe(s.efectos, "crear_ticket"), undefined);
+    assert.ok(dijo(s.dichos, "no pertenece a San Miguel de Tucumán"));
+  });
+});

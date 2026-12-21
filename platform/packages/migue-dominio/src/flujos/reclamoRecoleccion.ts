@@ -12,6 +12,13 @@
  * Lo único bloqueante es la dirección: sin ella no se puede cruzar con el
  * recorrido.
  *
+ * LOS DOMINGOS NO HAY RECOLECCIÓN (correcciones del área del 21/12/2026,
+ * punto 14). En la prueba, «el recolector no pasa los domingos» generó un
+ * reclamo con plazo a la empresa. Ahora, si el reclamo es por un domingo y no
+ * nombra otro día, se le aclara y no se carga; lo que ya dijo —el lugar, la
+ * foto— queda, y si después cuenta que no pasó otro día, se registra sin
+ * volver a pedírselo. Ver `reclamaPorElDomingo`.
+ *
  * NOTA sobre la validación temporal: un borrador propone preguntar a qué hora
  * sacó la basura y cuál es su turno habitual, para educar al vecino si sacó
  * tarde. No está implementado porque mapear una dirección a uno de los 46
@@ -78,6 +85,11 @@ interface DatosReclamo extends DatosFlujo {
   readonly tiempoDicho?: string | null;
   /** Ya se le preguntó si la foto del volcadero era un basural. */
   readonly fotoAclarada?: boolean;
+  /**
+   * El reclamo es por un domingo y todavía no nombró otro día. Mientras sea
+   * así no se registra: los domingos no hay recolección.
+   */
+  readonly porDomingo?: boolean;
   readonly fotoReferencia?: string | null;
   /**
    * Lo que la visión dijo de la foto. Acá NUNCA se repregunta —la foto es
@@ -167,6 +179,37 @@ function loQueFalta(ctx: ContextoFlujo, datos: DatosReclamo): string[] {
   return faltantes;
 }
 
+/**
+ * ¿El reclamo es porque no pasó un domingo, y sólo eso?
+ *
+ * No alcanza con que diga «domingo»: «desde el domingo no pasa» son varios
+ * días, y «el domingo y el lunes no pasó» incluye un día con servicio. Tampoco
+ * cuando cuenta varios días («hace 3 días, desde el domingo»). Ante la duda se
+ * registra: un reclamo de más se revisa, uno de menos deja a un vecino sin
+ * recolección.
+ */
+export function reclamaPorElDomingo(texto: string): boolean {
+  const norm = normalizar(texto);
+  if (!/\bdomingos?\b/.test(norm)) return false;
+  if (/\bdesde\s+(?:el\s+)?domingo\b/.test(norm)) return false;
+  return !nombraOtroDia(texto);
+}
+
+/** Nombra un día con servicio, o cuenta más de un día sin recolección. */
+function nombraOtroDia(texto: string): boolean {
+  const norm = normalizar(texto);
+  if (/\b(?:lunes|martes|miercoles|jueves|viernes|sabados?)\b/.test(norm)) return true;
+  return (interpretarDias(texto).dias ?? 0) >= 2;
+}
+
+/** Respaldo de `reclamo_domingo`, con el texto del área. */
+const DOMINGO =
+  "Te informamos que los domingos no hay servicio de recolección. Si el recolector no pasó otro día, contanos qué día fue y lo registramos.\n\nPodés consultar los horarios de tu zona acá:\nhttps://smtendatos.gob.ar/mapa-interactivo-de-recoleccion-de-residuos-por-turno/";
+
+function mensajeDomingo(ctx: ContextoFlujo): MensajeSaliente {
+  return decir(tieneTexto(ctx.catalogo, "reclamo_domingo") ? leerTexto(ctx.catalogo, "reclamo_domingo") : DOMINGO, "texto");
+}
+
 /** Respaldo de `reclamo_completar`, por si el deploy llega antes que la 046. */
 const COMPLETAR =
   "Anoté el lugar: {direccion}. Para completar el reclamo, ¿me pasás {faltante}? Si no tenés, contestame igual y lo registro con lo que hay.";
@@ -210,9 +253,17 @@ function procesarReclamo(ctx: ContextoFlujo, datos: DatosFlujo, entrante: Mensaj
   const previo = datos as DatosReclamo;
   const { aprendido, lugar, paso, foto, v } = aprender(ctx, previo, entrante);
 
+  // Otro municipio: no se carga (punto 13 de las correcciones del área).
+  if (paso?.tipo === "fuera_de_la_ciudad") {
+    return { tipo: "abandonar", motivo: "fuera_de_la_ciudad", mensajes: [paso.mensaje] };
+  }
+
   if (esFotoDeVolcadero(ctx, previo, foto, v)) {
     return { tipo: "avanzar", a: "aclarar_foto", datos: { ...aprendido, fotoAclarada: true } };
   }
+
+  // Por un domingo no se registra: se aclara y se espera que diga otro día.
+  if (aprendido.porDomingo) return { tipo: "repetir", datos: aprendido, mensaje: mensajeDomingo(ctx) };
 
   if (lugar === null) {
     if (paso?.tipo === "sin_salida") {
@@ -275,6 +326,9 @@ function aprender(ctx: ContextoFlujo, previo: DatosReclamo, entrante: MensajeEnt
   // declarado, se usaba al armar el ticket, y no se escribía nunca.
   const tiempo = interpretarDias(texto);
   const diasSinServicio = tiempo.dias ?? previo.diasSinServicio ?? null;
+
+  // Un domingo solo no es reclamo; nombrar otro día lo vuelve a ser.
+  const porDomingo = reclamaPorElDomingo(texto) ? true : nombraOtroDia(texto) ? false : (previo.porDomingo ?? false);
   const tiempoDicho = tiempo.dias === null ? (tiempo.dicho ?? previo.tiempoDicho ?? null) : null;
 
   // Dónde es. Se acepta todo lo que alcanza para una cuadrilla —calle y
@@ -297,12 +351,13 @@ function aprender(ctx: ContextoFlujo, previo: DatosReclamo, entrante: MensajeEnt
 
   const aprendido = {
     fotoReferencia,
+    porDomingo,
     diasSinServicio,
     tiempoDicho,
     fotoVeredicto,
     fotoCategoria,
     fotoDetalle,
-    ...(paso !== null ? { memoriaUbicacion: paso.memoria } : {}),
+    ...(paso !== null && "memoria" in paso ? { memoriaUbicacion: paso.memoria } : {}),
     ...(lugar !== null
       ? {
           direccion: lugar.texto,
@@ -432,12 +487,18 @@ export const flujoReclamoRecoleccion: DefinicionFlujo = {
     const { aprendido, lugar, paso, foto, v } = aprender(ctx, previo, entrante);
     const d: DatosReclamo = { ...previo, ...aprendido };
 
+    // Otro municipio: no se carga (punto 13 de las correcciones del área).
+    if (paso?.tipo === "fuera_de_la_ciudad") return { tipo: "terminar", mensajes: [paso.mensaje] };
+
     if (esFotoDeVolcadero(ctx, previo, foto, v)) {
       return { tipo: "en", paso: "aclarar_foto", datos: { ...aprendido, fotoAclarada: true } };
     }
 
+    // Por un domingo no se registra: se aclara y se espera que diga otro día.
+    if (aprendido.porDomingo) return { tipo: "en", paso: "ubicacion", datos: aprendido, mensajes: [mensajeDomingo(ctx)] };
+
     if (lugar === null) {
-      const memoria = paso?.memoria ?? {};
+      const memoria = paso !== null && "memoria" in paso ? paso.memoria : {};
       const supoAlgo =
         foto !== null ||
         d.diasSinServicio != null ||

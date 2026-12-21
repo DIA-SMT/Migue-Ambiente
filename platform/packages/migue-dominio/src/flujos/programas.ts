@@ -74,6 +74,13 @@ function ubicacionDeSolicitud(
   });
   if (paso.tipo === "ubicada") return { tipo: "ubicada", ubicacion: paso.ubicacion };
   if (paso.tipo === "sin_salida") return { tipo: "sin_salida", memoria: paso.memoria };
+  // Otro municipio: no se carga (punto 13 de las correcciones del área).
+  if (paso.tipo === "fuera_de_la_ciudad") {
+    return {
+      tipo: "transicion",
+      transicion: { tipo: "abandonar", motivo: "fuera_de_la_ciudad", mensajes: [paso.mensaje] },
+    };
+  }
   return {
     tipo: "transicion",
     transicion: {

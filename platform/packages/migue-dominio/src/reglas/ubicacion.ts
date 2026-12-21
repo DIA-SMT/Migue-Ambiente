@@ -80,6 +80,12 @@ export interface MemoriaUbicacion {
   readonly ayudas?: number;
   /** Lo que fue diciendo mientras tanto, para el ticket o para el asesor. */
   readonly dichos?: readonly string[];
+  /**
+   * La dirección con altura redonda que se le rechazó («Jujuy 4000»). Si
+   * contesta «entre Lavaisse y Asunción», se lee junto con ella: sin esto la
+   * calle se perdía y quedaba una esquina sin calle.
+   */
+  readonly redonda?: string;
 }
 
 export type Senal = "no_tiene" | "ya_la_dio" | "pregunta_como";

@@ -146,7 +146,11 @@ export function renderizar(saliente: MensajeSaliente): EnvioWhatsApp[] {
   const { preludios, body } = partirCuerpoInteractivo(saliente.texto);
   const previos: EnvioWhatsApp[] = preludios.map((texto) => ({ tipo: "texto", texto }));
 
-  if (opciones.length <= MAX_BOTONES) {
+  // Con ejemplos va como lista aunque sean tres o menos: un botón de
+  // respuesta es sólo un título de 20 caracteres y no tiene dónde mostrarlos;
+  // una fila de lista tiene su descripción.
+  const conEjemplos = opciones.some((o) => o.descripcion);
+  if (opciones.length <= MAX_BOTONES && !conEjemplos) {
     return [...previos, { tipo: "botones", texto: body, botones: titulosDeBotones(opciones) }];
   }
 
@@ -157,7 +161,15 @@ export function renderizar(saliente: MensajeSaliente): EnvioWhatsApp[] {
         tipo: "lista",
         texto: body,
         boton: BOTON_LISTA,
-        filas: opciones.map((o) => ({ id: o.id, ...partirEtiqueta(o.etiqueta) })),
+        filas: opciones.map((o) =>
+          o.descripcion
+            ? {
+                id: o.id,
+                titulo: recortarPorPalabra(o.etiqueta, MAX_TITULO_FILA),
+                descripcion: recortarPorPalabra(o.descripcion, MAX_DESCRIPCION_FILA),
+              }
+            : { id: o.id, ...partirEtiqueta(o.etiqueta) },
+        ),
       },
     ];
   }

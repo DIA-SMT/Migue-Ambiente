@@ -32,6 +32,7 @@ describe("quienDe", () => {
 
 describe("un vehículo", () => {
   const hastaFoto = [{ seleccion: "vehiculo" }];
+  const patente = { texto: "AB 123 CD" };
 
   it("pregunta quién fue y, si es un vehículo, pide la patente", () => {
     const s = simular(flujo, hastaFoto);
@@ -47,13 +48,14 @@ describe("un vehículo", () => {
     assert.ok(dijo(s.dichos, "un auto de lejos"));
 
     const s2 = simular(flujo, [...hastaFoto, { imagen: "f1", veredicto: dudosa }, { imagen: "f2", veredicto: dudosa }]);
-    assert.equal(s2.estado?.paso, "ubicacion", "a la segunda se acepta y queda marcada");
+    assert.equal(s2.estado?.paso, "patente", "a la segunda se acepta, queda marcada y se pide la patente");
   });
 
   it("completo: el ticket tiene el tipo, la foto, el lugar y lo que contó", () => {
     const s = simular(flujo, [
       ...hastaFoto,
       { imagen: "f1", veredicto: { veredicto: "valida", categoria: "otros", detalle: "patente legible" } },
+      patente,
       { texto: "Lamadrid 550" },
       { texto: "ayer a las 20, una camioneta blanca" },
     ]);
@@ -64,6 +66,7 @@ describe("un vehículo", () => {
     assert.equal(t.fotoReferencia, "f1");
     assert.equal(t.fotoVeredicto, "valida");
     assert.match(t.notas ?? "", /ayer a las 20/);
+    assert.match(t.notas ?? "", /Patente: AB 123 CD/);
     assert.equal(efectoDe(s.efectos, "guardar_media")?.proposito, "reclamo_arrojo");
     assert.ok(dijo([s.dichos.at(-1)!], "Lamadrid 550"), "la confirmación nombra el lugar");
     assert.doesNotMatch(s.dichos.at(-1)!, /\{\w+\}/);
@@ -73,6 +76,47 @@ describe("un vehículo", () => {
     const s = simular(flujo, [...hastaFoto, { texto: "sin foto" }, { texto: "Lamadrid 550" }, { texto: "hoy a la mañana" }]);
     assert.ok(!dijo([s.dichos.at(-1)!], "plazo"));
     assert.ok(!dijo([s.dichos.at(-1)!], "vence"));
+  });
+});
+
+describe("la patente (correcciones del área, 21/12/2026)", () => {
+  const foto = { imagen: "f1", veredicto: { veredicto: "valida", categoria: "otros", detalle: "un auto" } } as const;
+
+  it("después de la foto la pide escrita, explicando que tiene que leerse", () => {
+    const s = simular(flujo, [{ seleccion: "vehiculo" }, foto]);
+    assert.equal(s.estado?.paso, "patente");
+    assert.ok(dijo(s.dichos, "labrar la multa"));
+    assert.ok(dijo(s.dichos, "AB 123 CD o ABC 123"));
+  });
+
+  // El caso de la prueba del área: once dígitos no son una patente.
+  it("sin formato argentino la pide de nuevo", () => {
+    const s = simular(flujo, [{ seleccion: "vehiculo" }, foto, { texto: "21312321423" }]);
+    assert.equal(s.estado?.paso, "patente");
+    assert.equal(s.estado?.intentos, 1);
+  });
+
+  it("acepta los cuatro formatos, y va a las notas como se lee en la chapa", () => {
+    const casos: [string, string][] = [
+      ["ab123cd", "AB 123 CD"],
+      ["ABC 123", "ABC 123"],
+      ["A 123 BCD", "A 123 BCD"],
+      ["123-abc", "123 ABC"],
+    ];
+    for (const [escrita, leida] of casos) {
+      const s = simular(flujo, [{ seleccion: "vehiculo" }, foto, { texto: escrita }, { texto: "Lamadrid 552" }, { texto: "ayer" }]);
+      assert.match(efectoDe(s.efectos, "crear_ticket")!.datos.notas ?? "", new RegExp(`Patente: ${leida}\\.`), escrita);
+    }
+  });
+
+  it("si ya la escribió como patente, no la vuelve a pedir", () => {
+    const s = simular(flujo, [{ seleccion: "vehiculo" }, { texto: "sin foto, la patente es AA 456 BB" }]);
+    assert.equal(s.estado?.paso, "ubicacion");
+  });
+
+  it("a una persona no se le pide patente", () => {
+    const s = simular(flujo, [{ seleccion: "persona" }, foto]);
+    assert.equal(s.estado?.paso, "ubicacion");
   });
 });
 
@@ -108,6 +152,9 @@ describe("una persona", () => {
 });
 
 describe("lo que ya dijo no se vuelve a preguntar", () => {
+  // Desde el 21/12/2026 un vehículo pasa por el paso de la patente después de
+  // la foto (punto 10 de las correcciones del área).
+  const patente = { texto: "AB 123 CD" };
   const ENLACE = `https://www.google.com/maps?q=${PUNTO_NORTE.lat},${PUNTO_NORTE.lon}`;
 
   it("REGRESIÓN · el enlace mandado mientras pide la foto se anota, y no se pregunta dónde", () => {
@@ -118,7 +165,7 @@ describe("lo que ya dijo no se vuelve a preguntar", () => {
     assert.equal(s.estado?.paso, "foto_vehiculo", "la foto se le recuerda una vez");
     assert.ok(dijo([s.dichos.at(-1)!], "Anoté el lugar"));
 
-    const s2 = simular(flujo, [{ seleccion: "vehiculo" }, { texto: ENLACE }, { texto: "sin foto" }]);
+    const s2 = simular(flujo, [{ seleccion: "vehiculo" }, { texto: ENLACE }, { texto: "sin foto" }, patente]);
     assert.equal(s2.estado?.paso, "cuando", "salta la pregunta del lugar");
     assert.ok(!dijo(s2.dichos, "¿Dónde pasó?"));
     assert.equal(s2.dichos.filter((m) => m.includes("Anoté el lugar")).length, 1, "el eco va una sola vez");
@@ -130,12 +177,12 @@ describe("lo que ya dijo no se vuelve a preguntar", () => {
   });
 
   it("el pin mientras pregunta quién fue también se anota", () => {
-    const s = simular(flujo, [{ ubicacion: `${PUNTO_NORTE.lat},${PUNTO_NORTE.lon}` }, { seleccion: "vehiculo" }, { texto: "sin foto" }]);
+    const s = simular(flujo, [{ ubicacion: `${PUNTO_NORTE.lat},${PUNTO_NORTE.lon}` }, { seleccion: "vehiculo" }, { texto: "sin foto" }, patente]);
     assert.equal(s.estado?.paso, "cuando");
   });
 
   it("con el lugar por enlace, el ticket lleva la zona y el enlace no ensucia las notas", () => {
-    const s = simular(flujo, [{ seleccion: "vehiculo" }, { texto: ENLACE }, { texto: "sin foto" }, { texto: "anoche" }]);
+    const s = simular(flujo, [{ seleccion: "vehiculo" }, { texto: ENLACE }, { texto: "sin foto" }, patente, { texto: "anoche" }]);
     const t = efectoDe(s.efectos, "crear_ticket")!.datos;
     assert.equal(t.zona, "Zona Norte");
     assert.doesNotMatch(t.notas ?? "", /google\.com/);
@@ -143,9 +190,9 @@ describe("lo que ya dijo no se vuelve a preguntar", () => {
 
   it("un pin en el paso de cuándo corrige el lugar y vuelve a preguntar cuándo", () => {
     const sur = `https://www.google.com/maps?q=${PUNTO_SUR.lat},${PUNTO_SUR.lon}`;
-    const s = simular(flujo, [{ seleccion: "vehiculo" }, { texto: ENLACE }, { texto: "sin foto" }, { texto: sur }]);
+    const s = simular(flujo, [{ seleccion: "vehiculo" }, { texto: ENLACE }, { texto: "sin foto" }, patente, { texto: sur }]);
     assert.equal(s.estado?.paso, "cuando");
-    const s2 = simular(flujo, [{ seleccion: "vehiculo" }, { texto: ENLACE }, { texto: "sin foto" }, { texto: sur }, { texto: "anoche" }]);
+    const s2 = simular(flujo, [{ seleccion: "vehiculo" }, { texto: ENLACE }, { texto: "sin foto" }, patente, { texto: sur }, { texto: "anoche" }]);
     assert.equal(efectoDe(s2.efectos, "crear_ticket")!.datos.zona, "Zona Sur");
   });
 
@@ -156,7 +203,7 @@ describe("lo que ya dijo no se vuelve a preguntar", () => {
       const alPedirlo = simular(flujo, [], contextoPrueba(), { texto: `${descripcion} tiró escombros` });
       assert.equal(alPedirlo.estado?.datos["ubicacion"], undefined, "al pedirlo");
 
-      const enLaFoto = simular(flujo, [{ seleccion: "vehiculo" }, { texto: descripcion }, { texto: "sin foto" }]);
+      const enLaFoto = simular(flujo, [{ seleccion: "vehiculo" }, { texto: descripcion }, { texto: "sin foto" }, patente]);
       assert.equal(enLaFoto.estado?.paso, "ubicacion", "mientras pide la foto");
     });
   }
@@ -169,7 +216,7 @@ describe("lo que ya dijo no se vuelve a preguntar", () => {
     assert.equal(s.estado?.paso, "foto_vehiculo");
     assert.ok(dijo(s.dichos, "Anoté el lugar: 9 de Julio y Matheu"), "se lo confirma enseguida");
 
-    const s2 = simular(flujo, [{ texto: "sin foto" }], contextoPrueba(), primero);
+    const s2 = simular(flujo, [{ texto: "sin foto" }, patente], contextoPrueba(), primero);
     assert.equal(s2.estado?.paso, "cuando");
     assert.equal(s2.dichos.filter((m) => m.includes("Anoté el lugar")).length, 1, "y una sola vez");
   });
@@ -178,6 +225,7 @@ describe("lo que ya dijo no se vuelve a preguntar", () => {
     const s = simular(flujo, [
       { seleccion: "vehiculo" },
       { texto: "sin foto, una camioneta blanca, fue en Lamadrid 550" },
+      patente,
       { texto: "anoche" },
     ]);
     const t = efectoDe(s.efectos, "crear_ticket")!.datos;
@@ -186,9 +234,9 @@ describe("lo que ya dijo no se vuelve a preguntar", () => {
   });
 
   it("«un Corsa 2008» mientras pide la foto describe el vehículo: no es el lugar", () => {
-    const s = simular(flujo, [{ seleccion: "vehiculo" }, { texto: "sin foto, un Corsa 2008" }]);
+    const s = simular(flujo, [{ seleccion: "vehiculo" }, { texto: "sin foto, un Corsa 2008" }, patente]);
     assert.equal(s.estado?.paso, "ubicacion");
-    const s2 = simular(flujo, [{ seleccion: "vehiculo" }, { texto: "Corsa 2008" }, { texto: "sin foto" }]);
+    const s2 = simular(flujo, [{ seleccion: "vehiculo" }, { texto: "Corsa 2008" }, { texto: "sin foto" }, patente]);
     assert.equal(s2.estado?.paso, "ubicacion");
   });
 
@@ -210,7 +258,11 @@ describe("textos", () => {
       [...catalogoPrueba().textos].filter(([clave]) => !clave.startsWith("arrojo_")),
     );
     const ctx = contextoPrueba(catalogoPrueba({ textos }));
-    const s = simular(flujo, [{ seleccion: "vehiculo" }, { texto: "sin foto" }, { texto: "Lamadrid 550" }, { texto: "ayer" }], ctx);
+    const s = simular(
+      flujo,
+      [{ seleccion: "vehiculo" }, { texto: "sin foto" }, { texto: "AB 123 CD" }, { texto: "Lamadrid 550" }, { texto: "ayer" }],
+      ctx,
+    );
     assert.ok(!dijo(s.dichos, "falta texto"));
     assert.ok(dijo([s.dichos.at(-1)!], "Lamadrid 550"));
   });

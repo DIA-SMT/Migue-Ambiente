@@ -53,7 +53,7 @@ import { ubicacionEnUnRelato, type MemoriaUbicacion } from "../reglas/ubicacion.
 import {
   alertaSinUbicacion,
   cargaEnZona,
-  conPunto,
+  conPuntoSiSirve,
   INTENTOS_DE_UBICACION,
   lugarParaElMapa,
   mensajeSinSalida,
@@ -114,11 +114,22 @@ function leer(datos: DatosFlujo): DatosRetiro {
   return datos as DatosRetiro;
 }
 
-/** Opciones de tipificación. Se repiten en dos lugares, así que van una vez. */
+/**
+ * Opciones de tipificación. Se repiten en dos lugares, así que van una vez.
+ *
+ * Los nombres y los ejemplos son los del área (correcciones del 21/12/2026):
+ * con «Escombros / material de construcción» el vecino no sabía qué entraba
+ * en cada una. La etiqueta va corta —WhatsApp corta el título de una fila en
+ * 24 caracteres— y los ejemplos van en `descripcion`.
+ */
 const OPCIONES_BASE = [
-  { id: "escombros", etiqueta: "Escombros / material de construcción" },
-  { id: "poda", etiqueta: "Restos de poda / ramas" },
-  { id: "voluminosos", etiqueta: "Muebles, electrodomésticos, chatarra" },
+  { id: "escombros", etiqueta: "Escombros", descripcion: "Restos de obra, ladrillos, cerámicos, tierra" },
+  { id: "poda", etiqueta: "Poda o residuos verdes", descripcion: "Ramas, hojas, pasto" },
+  {
+    id: "voluminosos",
+    etiqueta: "Muebles y artefactos",
+    descripcion: "Muebles, electrodomésticos o colchones",
+  },
 ] as const;
 
 const OPCION_OTRO = { id: "otro", etiqueta: "Otro tipo de residuo" } as const;
@@ -158,7 +169,9 @@ type Lugar = Pick<Ubicacion, "texto" | "legible" | "aproximada" | "punto">;
 function lugarAdelantado(d: DatosRetiro, entrante: MensajeEntrante): Lugar | null {
   const leida = ubicacionEnUnRelato({ texto: textoEfectivo(entrante), media: entrante.media ?? null });
   if (leida === null || leida.texto === d.lugar?.texto) return null;
-  return conPunto(leida, entrante);
+  // Una altura redonda o un lugar de otro municipio no se anotan: el paso de
+  // la dirección lo va a pedir y, si lo repite, le explica por qué.
+  return conPuntoSiSirve(leida, entrante);
 }
 
 /** «Anoté el lugar: …», para que sepa que no se lo van a volver a pedir. */
@@ -592,6 +605,10 @@ export const flujoRetiroNoHabitual: DefinicionFlujo = {
           return { tipo: "repetir", datos: { memoriaUbicacion: paso.memoria }, mensaje: paso.mensaje };
         }
 
+        // Otro municipio: no se carga (punto 13 de las correcciones del área).
+        if (paso.tipo === "fuera_de_la_ciudad") {
+          return { tipo: "abandonar", motivo: "fuera_de_la_ciudad", mensajes: [paso.mensaje] };
+        }
         if (paso.tipo === "sin_salida") {
           // Se registra igual —la foto y la cantidad ya están— y una persona lo
           // contacta para saber dónde. Sin la confirmación: no hay a dónde

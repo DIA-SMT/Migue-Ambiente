@@ -47,6 +47,7 @@ const GRUPOS: { rotulo: string; explicacion: string; claves: string[] }[] = [
       "reclamo_confirmacion",
       "reclamo_info_turnos",
       "reclamo_foto_parece_basural",
+      "reclamo_domingo",
     ],
   },
   {
@@ -65,6 +66,7 @@ const GRUPOS: { rotulo: string; explicacion: string; claves: string[] }[] = [
       "arrojo_pedir_tipo",
       "arrojo_pedir_foto_vehiculo",
       "arrojo_pedir_foto_persona",
+      "arrojo_pedir_patente",
       "arrojo_pedir_ubicacion",
       "arrojo_pedir_cuando",
       "arrojo_confirmacion",
@@ -91,12 +93,18 @@ const GRUPOS: { rotulo: string; explicacion: string; claves: string[] }[] = [
     claves: ["asesor_confirmacion", "asesor_fuera_de_horario"],
   },
   {
-    rotulo: "Cuando no hay calle ni altura",
+    rotulo: "Dónde es",
     explicacion:
-      "Sirve para todos los trámites. Migue acepta una esquina, la ubicación de Google Maps o, " +
-      "si no hay otra cosa, una descripción. Las instrucciones para mandar la ubicación las " +
-      "completa el bot según el canal, donde dice {como}.",
-    claves: ["ubicacion_sin_direccion", "ubicacion_sin_salida"],
+      "Sirve para todos los trámites. Sin calle ni altura, Migue acepta una esquina, la ubicación " +
+      "de Google Maps o, si no hay otra cosa, una descripción; las instrucciones para mandar la " +
+      "ubicación las completa el bot según el canal, donde dice {como}. Una altura redonda " +
+      "(«Jujuy al 4000») se repregunta, y un lugar de otro municipio no se carga.",
+    claves: [
+      "ubicacion_sin_direccion",
+      "ubicacion_sin_salida",
+      "ubicacion_altura_exacta",
+      "ubicacion_fuera_de_la_ciudad",
+    ],
   },
   {
     rotulo: "Programas ambientales",

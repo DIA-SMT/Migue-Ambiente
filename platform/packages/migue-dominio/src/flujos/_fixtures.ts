@@ -101,7 +101,15 @@ const rectangulo = (norte: number, sur: number) =>
 
 export const PUNTO_NORTE = { lat: -26.81, lon: -65.21 } as const;
 export const PUNTO_SUR = { lat: -26.84, lon: -65.22 } as const;
+/** Fuera de las zonas y también fuera de la ciudad: al norte, ya en otro municipio. */
 export const PUNTO_FUERA = { lat: -26.7, lon: -65.21 } as const;
+/**
+ * De la ciudad —cae en el distrito 20 de la capa de CIMBA— pero fuera de las
+ * dos zonas de prueba. Desde las correcciones del área del 21/12/2026 un pin
+ * fuera de la ciudad no se acepta, así que «fuera de las zonas» se prueba con
+ * éste.
+ */
+export const PUNTO_SIN_ZONA = { lat: -26.875, lon: -65.21 } as const;
 
 const ZONAS: ZonaRecoleccion[] = [
   {
@@ -355,6 +363,23 @@ const TEXTOS = new Map<string, string>([
   [
     "arrojo_confirmacion",
     "✅ Registré tu reclamo en {direccion}. El equipo de Ambiente lo va a revisar. Gracias por avisar.",
+  ],
+  // TEXTUALES de la 050: las correcciones del área del 21/12/2026.
+  [
+    "ubicacion_altura_exacta",
+    "Necesitamos la dirección exacta, con el número de la casa (por ejemplo: Jujuy 4035). Si no sabés el número, indicanos entre qué calles está.",
+  ],
+  [
+    "ubicacion_fuera_de_la_ciudad",
+    "La dirección que nos enviaste no pertenece a San Miguel de Tucumán, por eso no podemos cargar el pedido. Te recomendamos comunicarte con el municipio que corresponde a tu domicilio.",
+  ],
+  [
+    "reclamo_domingo",
+    "Te informamos que los domingos no hay servicio de recolección. Si el recolector no pasó otro día, contanos qué día fue y lo registramos.\n\nPodés consultar los horarios de tu zona acá:\nhttps://smtendatos.gob.ar/mapa-interactivo-de-recoleccion-de-residuos-por-turno/",
+  ],
+  [
+    "arrojo_pedir_patente",
+    "Para poder labrar la multa necesitamos que en la foto se vea la patente del vehículo y que el número se lea con claridad.\n\nEscribinos también la patente. Por ejemplo: AB 123 CD o ABC 123.",
   ],
 ]);
 

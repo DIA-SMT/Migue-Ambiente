@@ -14,14 +14,14 @@ describe("EDUCÁ · talleres y visitas", () => {
     const s = simular(flujoProgramaEduca, [
       {
         texto:
-          "Escuela Normal Juan B Alberdi, Muñecas 200, responsable Ramiro Sosa, 30 alumnos, tel 3814440055",
+          "Escuela Normal Juan B Alberdi, Muñecas 215, responsable Ramiro Sosa, 30 alumnos, tel 3814440055",
       },
     ]);
     assert.equal(s.estado, null, "cerró en un solo turno");
 
     const d = efectoDe(s.efectos, "crear_solicitud_programa")!.datos;
     assert.equal(d.programa, "educa");
-    assert.equal(d.direccion, "Muñecas 200");
+    assert.equal(d.direccion, "Muñecas 215");
     assert.equal(d.institucion, "Escuela Normal Juan B Alberdi");
     assert.equal(d.cantidadAlumnos, 30);
     assert.equal(d.telefonoContacto, "3814440055");
@@ -49,10 +49,10 @@ describe("EDUCÁ · talleres y visitas", () => {
   it("sin dirección repregunta y conserva lo ya dicho", () => {
     const s = simular(flujoProgramaEduca, [
       { texto: "Escuela Normal, 30 alumnos" },
-      { texto: "Muñecas 200" },
+      { texto: "Muñecas 215" },
     ]);
     const d = efectoDe(s.efectos, "crear_solicitud_programa")!.datos;
-    assert.equal(d.direccion, "Muñecas 200");
+    assert.equal(d.direccion, "Muñecas 215");
     assert.equal(d.institucion, "Escuela Normal", "recordó la institución del turno anterior");
     assert.equal(d.cantidadAlumnos, 30, "y la cantidad de alumnos");
   });
@@ -77,10 +77,10 @@ describe("EDUCÁ · talleres y visitas", () => {
 
 describe("TRANSFORMÁ · murales y carteles", () => {
   it("registra dirección y foto de relevamiento", () => {
-    const s = simular(flujoProgramaTransforma, [{ texto: "Lavalle 500", imagen: "foto-t1" }]);
+    const s = simular(flujoProgramaTransforma, [{ texto: "Lavalle 523", imagen: "foto-t1" }]);
     const d = efectoDe(s.efectos, "crear_solicitud_programa")!.datos;
     assert.equal(d.programa, "transforma");
-    assert.equal(d.direccion, "Lavalle 500");
+    assert.equal(d.direccion, "Lavalle 523");
     assert.equal(efectoDe(s.efectos, "guardar_media")?.referencia, "foto-t1");
     // La solicitud lleva la referencia: sin esto el worker subía el archivo y
     // el update de photo_url no encontraba la fila (foto huérfana en el bucket).
@@ -88,14 +88,14 @@ describe("TRANSFORMÁ · murales y carteles", () => {
   });
 
   it("sin foto la solicitud sale con fotoReferencia null", () => {
-    const s = simular(flujoProgramaTransforma, [{ texto: "Lavalle 500" }]);
+    const s = simular(flujoProgramaTransforma, [{ texto: "Lavalle 523" }]);
     assert.equal(efectoDe(s.efectos, "crear_solicitud_programa")!.datos.fotoReferencia, null);
   });
 
   it("sin foto registra igual, pero la pide para después", () => {
     // La foto sirve al relevamiento, no a la validación. Bloquear el pedido por
     // una foto que el equipo puede sacar en la visita sería trabar de gusto.
-    const s = simular(flujoProgramaTransforma, [{ texto: "Lavalle 500" }]);
+    const s = simular(flujoProgramaTransforma, [{ texto: "Lavalle 523" }]);
     assert.ok(efectoDe(s.efectos, "crear_solicitud_programa"), "la solicitud se crea");
     assert.equal(efectoDe(s.efectos, "guardar_media"), undefined);
     assert.ok(dijo(s.dichos, "foto de la zona"), "la pide sin bloquear");
@@ -106,18 +106,20 @@ describe("TRANSFORMÁ · murales y carteles", () => {
     assert.equal(efectoDe(s.efectos, "guardar_media")?.referencia, "foto-t2");
     assert.ok(dijo(s.dichos, "Recibí la foto"));
   });
-  it("REGRESIÓN · «ya te la pasé», «1400» y «9 de julio» terminan en una dirección", () => {
+  it("REGRESIÓN · «ya te la pasé», «1415» y «9 de julio» terminan en una dirección", () => {
     // La charla de la captura que mandó el área: el bot leyó «ya te la pase»
-    // como una calle, tomó el 9 de «9 de julio» como altura, y abandonó.
+    // como una calle, tomó el 9 de «9 de julio» como altura, y abandonó. En la
+    // captura la altura era 1400; acá va 1415 porque desde el 21/12/2026 una
+    // altura redonda se repregunta (punto 11 de las correcciones del área).
     const s = simular(flujoProgramaTransforma, [
       { texto: "ya te la pase" },
-      { texto: "1400" },
+      { texto: "1415" },
       { texto: "9 de julio" },
     ]);
     assert.ok(!dijo(s.dichos, "altura de ya te la pase"));
     assert.ok(dijo(s.dichos, "no me quedó guardada"), "pide perdón y la vuelve a pedir");
     assert.equal(s.abandonadoPor, undefined);
-    assert.equal(efectoDe(s.efectos, "crear_solicitud_programa")?.datos.direccion, "9 de julio 1400");
+    assert.equal(efectoDe(s.efectos, "crear_solicitud_programa")?.datos.direccion, "9 de julio 1415");
   });
 
   it("acepta una esquina", () => {
@@ -217,7 +219,7 @@ describe("EDUCÁ · el responsable, que se pedía y no se leía", () => {
     const s = simular(flujoProgramaEduca, [
       {
         texto:
-          "Escuela Normal Juan B Alberdi, Muñecas 200, responsable Ramiro Sosa, 30 alumnos, tel 3814440055",
+          "Escuela Normal Juan B Alberdi, Muñecas 215, responsable Ramiro Sosa, 30 alumnos, tel 3814440055",
       },
     ]);
     assert.equal(efectoDe(s.efectos, "crear_solicitud_programa")!.datos.responsable, "Ramiro Sosa");
@@ -225,9 +227,9 @@ describe("EDUCÁ · el responsable, que se pedía y no se leía", () => {
 
   it("acepta las formas en que se nombra a alguien en una escuela", () => {
     const casos: [string, string][] = [
-      ["Escuela Belgrano, Muñecas 200, la directora es Marcela Paz", "Marcela Paz"],
-      ["Escuela Belgrano, Muñecas 200, a cargo la seño Marta", "seño Marta"],
-      ["Escuela Belgrano, Muñecas 200, referente: Ana Gómez", "Ana Gómez"],
+      ["Escuela Belgrano, Muñecas 215, la directora es Marcela Paz", "Marcela Paz"],
+      ["Escuela Belgrano, Muñecas 215, a cargo la seño Marta", "seño Marta"],
+      ["Escuela Belgrano, Muñecas 215, referente: Ana Gómez", "Ana Gómez"],
     ];
     for (const [texto, esperado] of casos) {
       const s = simular(flujoProgramaEduca, [{ texto }]);
@@ -243,9 +245,9 @@ describe("EDUCÁ · el responsable, que se pedía y no se leía", () => {
     // Esa columna es con la que el área llama por teléfono. Un fragmento de
     // oración ahí es peor que la columna vacía.
     const casos = [
-      "Escuela Belgrano, Muñecas 200, el responsable de la limpieza pidió el taller",
-      "Escuela Belgrano, Muñecas 200, el responsable todavia no lo definimos",
-      "Escuela Belgrano, Muñecas 200, 30 alumnos",
+      "Escuela Belgrano, Muñecas 215, el responsable de la limpieza pidió el taller",
+      "Escuela Belgrano, Muñecas 215, el responsable todavia no lo definimos",
+      "Escuela Belgrano, Muñecas 215, 30 alumnos",
     ];
     for (const texto of casos) {
       const s = simular(flujoProgramaEduca, [{ texto }]);
@@ -261,7 +263,7 @@ describe("EDUCÁ · el responsable, que se pedía y no se leía", () => {
     // Sin comas, que es como escribe la gente. «responsable Ana y 30 chicos» no
     // puede dar «Ana y».
     const s = simular(flujoProgramaEduca, [
-      { texto: "Escuela Belgrano, Muñecas 200, responsable Ana y 30 chicos" },
+      { texto: "Escuela Belgrano, Muñecas 215, responsable Ana y 30 chicos" },
     ]);
     assert.equal(efectoDe(s.efectos, "crear_solicitud_programa")!.datos.responsable, "Ana");
   });

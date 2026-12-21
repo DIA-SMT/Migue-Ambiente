@@ -383,3 +383,41 @@ export function lugarQueContieneATodos<L extends { readonly poligonos: Poligonos
   const primero = elegidos[0] ?? null;
   return primero !== null && elegidos.every((e) => e === primero) ? primero : null;
 }
+
+/**
+ * Los municipios vecinos que el área nombró el 21/12/2026: una dirección de
+ * ahí no es de la Municipalidad de San Miguel de Tucumán, y el pedido no se
+ * carga. Ninguno coincide con un barrio de la capa de CIMBA (se verificó al
+ * escribir esto); «El Manantial», en cambio, es también un barrio de la
+ * ciudad, y por eso no está.
+ */
+const MUNICIPIOS_VECINOS = ["yerba buena", "las talitas", "tafi viejo", "banda del rio sali", "alderetes"] as const;
+
+/**
+ * El municipio vecino que el vecino nombra como el lugar, o null.
+ *
+ * Sólo cuando lo dice como la localidad de la dirección: después de la
+ * altura, de una coma o de un guion («Aconquija 1500, Yerba Buena», «Perón
+ * 1800 Yerba Buena»), como mensaje entero o al principio y con una coma («Las
+ * Talitas», «Banda del Río Salí, calle Belgrano 50»), o cerrando el mensaje
+ * después de «en» («vivo en Alderetes»). Nombrado en otra parte no
+ * alcanza: en «vengo de Yerba Buena a tirar basura en Lamadrid 550» el lugar
+ * es Lamadrid 550, que es de la ciudad. Se prefiere dejar pasar alguno antes
+ * que rechazar a un vecino de la ciudad.
+ *
+ * No usa `normalizar`: esa barre la puntuación, y la coma es justamente lo que
+ * dice que lo que sigue es la localidad. Acá sólo se sacan tildes y mayúsculas.
+ */
+export function otroMunicipioNombrado(texto: string): string | null {
+  const plano = texto.normalize("NFD").replace(/\p{M}+/gu, "").toLowerCase().trim();
+  for (const municipio of MUNICIPIOS_VECINOS) {
+    const nombre = municipio.replace(/ /g, "\\s+");
+    const comoLocalidad = new RegExp(`[,\\-\\d]\\s*${nombre}\\b`);
+    // Entero, o al principio y separado del resto por una coma:
+    // «Banda del Río Salí, calle Belgrano 50».
+    const solo = new RegExp(`^${nombre}\\s*(?:,|[.!]*$)`);
+    const alFinal = new RegExp(`\\ben\\s+${nombre}[\\s.!]*$`);
+    if (comoLocalidad.test(plano) || solo.test(plano) || alFinal.test(plano)) return municipio;
+  }
+  return null;
+}
