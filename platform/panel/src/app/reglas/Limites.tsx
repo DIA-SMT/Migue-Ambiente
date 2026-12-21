@@ -243,7 +243,7 @@ export function Limites({
                 if (e.key === "Enter") void simular();
               }}
             />
-            <button className="primario chico" disabled={simulando} onClick={() => void simular()}>
+            <button className="primario" disabled={simulando} onClick={() => void simular()}>
               {simulando ? "Probando…" : "Probar"}
             </button>
           </div>

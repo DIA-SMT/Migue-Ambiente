@@ -195,7 +195,7 @@ export function Personal({
                               onChange={(e) =>
                                 ejecutar(() => cambiarRol(p.usuario_id, e.target.value as RolPanel))
                               }
-                              style={{ width: "auto", padding: "4px 8px", fontSize: "0.82rem" }}
+                              className="chico"
                               aria-label={`Rol de ${p.nombre ?? p.correo}`}
                             >
                               {(Object.keys(ROLES_PANEL) as RolPanel[]).map((r) => (

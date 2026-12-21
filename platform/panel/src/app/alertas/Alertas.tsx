@@ -152,59 +152,64 @@ export function Alertas({
                     {a.notas && <div className="sub-fila">{a.notas}</div>}
                   </td>
                   <td>
-                    {a.estado === "pendiente" ? (
-                      confirmandoDescarte === a.id ? (
-                        <>
-                          <button
-                            className="boton chico peligro"
-                            disabled={pendiente}
-                            onClick={() => resolver(a.id, "descartada")}
-                          >
-                            Sí, descartar
-                          </button>
-                          <button
-                            className="boton chico"
-                            onClick={() => setConfirmandoDescarte(null)}
-                          >
-                            No
-                          </button>
-                        </>
+                    {/* `.acciones` las separa y las alinea. Sin el contenedor
+                        quedaban pegadas, y «Ver conversación» bajaba de renglón
+                        montada sobre las otras dos. */}
+                    <div className="acciones">
+                      {a.estado === "pendiente" ? (
+                        confirmandoDescarte === a.id ? (
+                          <>
+                            <button
+                              className="boton chico peligro"
+                              disabled={pendiente}
+                              onClick={() => resolver(a.id, "descartada")}
+                            >
+                              Sí, descartar
+                            </button>
+                            <button
+                              className="boton chico"
+                              onClick={() => setConfirmandoDescarte(null)}
+                            >
+                              No
+                            </button>
+                          </>
+                        ) : (
+                          <>
+                            <button
+                              className="boton chico"
+                              disabled={pendiente}
+                              onClick={() => resolver(a.id, "atendida")}
+                            >
+                              Marcar atendida
+                            </button>
+                            <button
+                              className="boton chico"
+                              disabled={pendiente}
+                              onClick={() => setConfirmandoDescarte(a.id)}
+                            >
+                              Descartar
+                            </button>
+                          </>
+                        )
                       ) : (
-                        <>
-                          <button
-                            className="boton chico"
-                            disabled={pendiente}
-                            onClick={() => resolver(a.id, "atendida")}
-                          >
-                            Marcar atendida
-                          </button>
-                          <button
-                            className="boton chico"
-                            disabled={pendiente}
-                            onClick={() => setConfirmandoDescarte(a.id)}
-                          >
-                            Descartar
-                          </button>
-                        </>
-                      )
-                    ) : (
-                      <button
-                        className="boton chico"
-                        disabled={pendiente}
-                        onClick={() => resolver(a.id, "pendiente")}
-                      >
-                        Reabrir
-                      </button>
-                    )}
-                    {a.conversacion_id && (
-                      /* El circuito ?abrir= ya existe: Clima lo usa igual.
-                         Despliega la charla en Interacciones; si esa charla ya
-                         no entra entre las consultas que se traen, la muestra
-                         suelta arriba en vez de no mostrar nada. */
-                      <Link className="boton chico" href={`/interacciones?abrir=${a.conversacion_id}`}>
-                        Ver conversación
-                      </Link>
-                    )}
+                        <button
+                          className="boton chico"
+                          disabled={pendiente}
+                          onClick={() => resolver(a.id, "pendiente")}
+                        >
+                          Reabrir
+                        </button>
+                      )}
+                      {a.conversacion_id && (
+                        /* El circuito ?abrir= ya existe: Clima lo usa igual.
+                           Despliega la charla en Interacciones; si esa charla ya
+                           no entra entre las consultas que se traen, la muestra
+                           suelta arriba en vez de no mostrar nada. */
+                        <Link className="boton chico" href={`/interacciones?abrir=${a.conversacion_id}`}>
+                          Ver conversación
+                        </Link>
+                      )}
+                    </div>
                   </td>
                 </tr>
               ))}

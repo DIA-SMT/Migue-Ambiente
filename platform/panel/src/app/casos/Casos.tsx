@@ -153,7 +153,7 @@ export function Casos({
 
       {pestana === "tickets" ? (
         <>
-          <div style={{ display: "flex", gap: 6, margin: "16px 0 12px", flexWrap: "wrap" }}>
+          <div className="filtros">
             {(
               [
                 ["abiertos", `Abiertos (${abiertos})`],
@@ -174,7 +174,6 @@ export function Casos({
               value={zona}
               onChange={(e) => setZona(e.target.value)}
               aria-label="Filtrar por zona"
-              style={{ width: "auto", padding: "4px 8px", fontSize: "0.82rem" }}
             >
               <option value="">Todas las zonas</option>
               {zonas.map((z) => (
@@ -187,7 +186,7 @@ export function Casos({
 
             {/* Para armar la orden de un día con todos sus retiros, no sólo los
                 200 últimos que trae esta pantalla. */}
-            <Link href="/orden" className="boton chico" style={{ padding: "4px 10px", fontSize: "0.82rem" }}>
+            <Link href="/orden" className="boton">
               Orden del día →
             </Link>
 
@@ -201,7 +200,7 @@ export function Casos({
               value={busqueda}
               onChange={(e) => setBusqueda(e.target.value)}
               aria-label="Buscar en los casos"
-              style={{ marginLeft: "auto", minWidth: 260, maxWidth: 380 }}
+              style={{ marginLeft: "auto" }}
             />
           </div>
 
@@ -321,7 +320,7 @@ export function Casos({
                               onChange={(e) => {
                                 if (e.target.value) mover("tickets", t.id, e.target.value);
                               }}
-                              style={{ width: "auto", padding: "4px 8px", fontSize: "0.82rem" }}
+                              className="chico"
                               aria-label="Mover a"
                             >
                               <option value="">Mover a…</option>
@@ -396,7 +395,7 @@ export function Casos({
                             onChange={(e) => {
                               if (e.target.value) mover("program_requests", s.id, e.target.value);
                             }}
-                            style={{ width: "auto", padding: "4px 8px", fontSize: "0.82rem" }}
+                            className="chico"
                             aria-label="Mover a"
                           >
                             <option value="">Mover a…</option>

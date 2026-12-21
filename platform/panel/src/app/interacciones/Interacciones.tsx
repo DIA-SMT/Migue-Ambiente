@@ -408,7 +408,7 @@ export function Interacciones({
         </div>
       </div>
 
-      <div className="interacciones-filtros">
+      <div className="filtros interacciones-filtros">
         <input
           type="search"
           className="buscador"
