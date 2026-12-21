@@ -280,6 +280,12 @@ dirección después de «en», «por», «sobre» y, al final, «de»: en «una 
 tira escombros en Lamadrid 550» la frase entera tiene demasiadas palabras para
 ser una calle.
 
+La esquina que sigue a una altura («Lavalle 523 y Salta») pasa la misma prueba
+que la segunda calle de una esquina suelta (`segundaCalleDeLaEsquina`). Hasta el
+21/12/2026 se tomaba todo lo que venía después de la «y», y «vivo en Lavalle 523
+y el recolector no pasó» llegaba al ticket como «Lavalle 523, esquina el
+recolector no pasó». Ahora, si lo que sigue no parece una calle, se deja afuera.
+
 **Antes de preguntar dónde, cada trámite lee según lo que le pidió al vecino**
 (`reglas/ubicacion.ts`):
 

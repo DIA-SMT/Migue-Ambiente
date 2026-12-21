@@ -483,6 +483,18 @@ describe("los domingos no hay recolección (correcciones del área, 21/12/2026)"
     assert.equal(t.direccion, "Lavalle 523");
   });
 
+  // Todo en un mensaje. Antes la queja que seguía a la «y» se leía como la
+  // esquina, y la dirección quedaba «Lavalle 523, esquina el recolector…».
+  it("con el lugar y la queja en un solo mensaje, la dirección queda limpia", () => {
+    const s = simular(flujo, [
+      { texto: "vivo en Lavalle 523 y el recolector no pasó el domingo" },
+      { texto: "el lunes tampoco pasó" },
+    ]);
+    assert.ok(dijo(s.dichos, "los domingos no hay servicio de recolección"));
+    const t = efectoDe(s.efectos, "crear_ticket")!.datos;
+    assert.equal(t.direccion, "Lavalle 523");
+  });
+
   it("si insiste con el domingo, no se carga", () => {
     const s = simular(flujo, [
       { texto: "el recolector no pasa los domingos" },
