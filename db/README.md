@@ -81,6 +81,7 @@ PR.
 | `049_la_foto_contra_lo_declarado.sql` | Lo que la visión estima de la foto del retiro —cuánto se ve y si está embolsado o suelto— y, si no coincide con lo que declaró el vecino, por qué. Marca el pedido para el área; no cambia la conversación. El panel lo ve y no lo edita |
 | `050_direccion_exacta_domingos_y_patentes.sql` | Los textos de cuatro correcciones del área del 21/12/2026 que ya están en el código: la dirección exacta cuando la altura es redonda, el lugar fuera de San Miguel de Tucumán, el reclamo por un domingo y la patente escrita del vehículo |
 | `051_retiros_al_asesor_y_su_respuesta.sql` | Los retiros que decide un asesor: la acción `derivar_a_asesor` al pasarse del límite, los límites en bolsas y en unidades, lo que el asesor necesita ver en `alertas_asesor`, y `respuestas_asesor`, donde queda lo que contesta desde el panel hasta que el bot lo entrega |
+| `052_corregir_la_direccion_y_sin_verificar.sql` | La dirección que el mapa no encontró (`address_unverified` en `tickets` y `program_requests`, `direccion_sin_verificar` en `alertas_asesor`) y la que el vecino corrigió (`previous_address`, `address_corrected_at`), más los textos del aviso del pedido en curso, de la pregunta por la ubicación y de la corrección |
 
 ## Decisiones que conviene conocer
 
@@ -172,6 +173,14 @@ respuesta que nunca salió. El bot la toma con `service_role`, la manda y anota
 cómo le fue. `alertas_asesor` sigue sin política de `update` (037): los datos del
 retiro, el mail incluido, el panel los ve y no los edita. Lo prueba la sección V.
 
+**La dirección anterior la escribe el bot, y el panel no la toca.** La 052 guarda
+en el ticket la dirección que el vecino corrigió, cuándo, y si la que vale quedó
+sin verificar en el mapa. Quedan fuera del GRANT por columna de la 044: son lo que
+la cuadrilla usa para saber cuál de las dos vale, y borrarlas borraría el rastro.
+Un `check` exige que la anterior y la fecha vayan juntas. Guarda una sola
+corrección, la última: el recorrido completo está en la conversación. Lo prueba
+la sección W.
+
 **Los límites que cambió la 051 se cambian una sola vez.** La migración los
 ajusta en la misma pasada en que habilita `derivar_a_asesor`. Pegarla de nuevo no
 los toca: si el área los corrigió desde Reglas, lo suyo queda.
@@ -204,7 +213,9 @@ constraints de `005`. Verificado en tres pasadas consecutivas.
   la T, la de la 047: el barrio y el distrito se ven y no se reescriben; la U,
   la de la 049: la cantidad y la presentación de la foto tienen su lista y el
   panel ve la marca sin reescribirla; la V, la de la 051: los límites nuevos, que
-  sólo el padrón lea y escriba respuestas, y que la firma no se pueda falsear)
+  sólo el padrón lea y escriba respuestas, y que la firma no se pueda falsear;
+  la W, la de la 052: la dirección anterior y la marca del mapa se ven en el
+  panel y las escribe sólo el bot)
 
 `validar.sh` aplica las migraciones tres veces seguidas, para probar que son
 idempotentes, y después corre las pruebas funcionales. Por último hace una
@@ -246,7 +257,8 @@ Lo que dice «hoy» se verificó contra el código ese mismo día.
 
 El 23/12/2026 el área contestó lo que faltaba definir, y con eso se armaron
 cuatro tandas de código. La primera, los retiros que decide un asesor (puntos 2
-a 7), es la 051. «Definido, falta código» quiere decir que la decisión ya está
+a 7), es la 051. La segunda, el aviso del pedido en curso, el mapa y la
+corrección de la dirección (puntos 9, 12 y 17), es la 052. «Definido, falta código» quiere decir que la decisión ya está
 tomada y es la que dice la fila.
 
 Desde el panel, sin código, se cargó ese día, según quien lo cargó (no se
@@ -269,15 +281,15 @@ verificó desde el repo):
 | 6 | Texto de «otro tipo de residuo» | Hecho en código (051) | Hasta 5 bolsas, y si es más, un asesor. El área corrigió su propio texto, que decía 7. El número sale del límite cargado en Reglas |
 | 7 | Nada en metros cúbicos | Hecho en código (051) | Muebles en unidades y «otro» en bolsas. La unidad se elige desde Reglas |
 | 8 | Resumen y confirmación antes de cargar | Definido, falta código | Va en todos los trámites |
-| 9 | Avisar siempre del pedido en curso, y mostrarlos todos | Definido, falta código | Con cada mensaje, salvo en medio de un trámite, y sólo el último pedido |
+| 9 | Avisar siempre del pedido en curso, y mostrarlos todos | Hecho en código (052) | Una línea detrás de cada respuesta, salvo en medio de un trámite, y sólo el último pedido entre retiros y faltas de recolección. Tampoco va al saludar, donde el menú ya lo nombra, ni debajo de un aviso por olor a gas |
 | 10 | Patentes con formato argentino y legibles en la foto | Hecho en código (050) | A un vehículo se le pide la patente escrita después de la foto; si no tiene formato argentino, se le pide de nuevo, hasta tres veces. Sigue existiendo «sin foto»: sacarlo es el punto 18 |
 | 11 | Rechazar alturas terminadas en 00 | Hecho en código (050) | En todos los trámites que piden dónde. Una casa real con número terminado en 00 queda frenada hasta que el vecino use la salida que propone el área («entre qué calles está») |
-| 12 | Sólo direcciones válidas, verificadas en el mapa | Definido, falta código | Si el mapa no la encuentra se pide la ubicación de Google Maps; si el vecino no puede, se carga la dirección escrita. Las esquinas todavía no se ubican |
-| 13 | Sólo direcciones de San Miguel de Tucumán | Hecho en código (050) | Se rechaza cuando el vecino nombra uno de los cinco municipios que nombró el área como la localidad, o cuando la ubicación que mandó él cae fuera de los distritos de CIMBA. El punto que pone el geocodificador no alcanza para rechazar, porque puede confundir una calle de la ciudad con una homónima de otro municipio: a confirmar con el área. Sin punto ni municipio nombrado, depende de lo que se decida en el 12 |
+| 12 | Sólo direcciones válidas, verificadas en el mapa | Hecho en código (052) | Si el mapa no la encuentra se pide la ubicación; con «No puedo», se carga la dirección escrita, marcada «sin verificar en el mapa» en el panel. Las esquinas todavía no se ubican, así que a quien da una siempre se le pide. Al mapa le faltan alturas reales: el 23/12/2026 encontró 28 de 40 probadas |
+| 13 | Sólo direcciones de San Miguel de Tucumán | Hecho en código (050) | Se rechaza cuando el vecino nombra uno de los cinco municipios que nombró el área como la localidad, o cuando la ubicación que mandó él cae fuera de los distritos de CIMBA. El punto que pone el geocodificador no alcanza para rechazar, porque puede confundir una calle de la ciudad con una homónima de otro municipio: a confirmar con el área. Sin punto ni municipio nombrado se carga, y desde el 12 queda «sin verificar en el mapa» |
 | 14 | Los domingos no hay recolección | Hecho en código (050) | Un reclamo por un domingo se aclara y no se carga; si el vecino nombra otro día, se registra con lo que ya dijo. «Desde el domingo no pasa» y «el domingo y el lunes» se registran como siempre |
 | 15 | Ecocanje: a Instagram, no al bot de Telegram | Hecho en parte, desde el panel | La pregunta por el ecocanje ya tiene su respuesta textual. «¿Cómo les escribo?» se sigue derivando a Telegram: el clasificador lo toma como algo fuera de Ambiente antes de que se miren las respuestas textuales. Es código, en el router |
 | 16 | Campus Ambiental: datos básicos y teléfono | Hecho en parte, desde el panel | Falta el documento «Campus Ambiental Yolanda Ortiz – base de conocimiento del bot», que el área menciona y no mandó |
-| 17 | Corregir la dirección de un pedido cargado | Definido, falta código | Sólo en el retiro y hasta que pase el camión. Si cambia de zona, cambian el día de la orden y el plazo; en la misma zona, nada. En la orden y en el panel se marca «dirección corregida» |
+| 17 | Corregir la dirección de un pedido cargado | Hecho en código (052) | Sólo en el retiro y mientras no esté Resuelto. Si cambia de zona, cambian el día de la orden y el plazo, y se le dice; en la misma zona, nada. En la orden y en el panel se marca, con la dirección anterior. Una hoja que ya se imprimió no se entera |
 | 18 | Multas sin «sin foto», con fecha y hora | Definido, falta código | Sin foto queda como «aviso sin evidencia clara», que lo ve sólo el área; al vecino se le agradece el aviso. La fecha y la hora se guardan solas y no se pregunta cuándo pasó |
 | 19 | Validar la foto de la persona | Definido, falta código | Una foto donde no se ve a nadie arrojando, o que no se puede analizar, va a la misma lista que el 18. El área la pasa a reclamo o la descarta |
 | 20 | SEPARÁ: contestar, no suponer, pedir todos los datos | Definido, falta código | Reciben vidrio y telgopor, y la foto es obligatoria. Hoy cualquier respuesta que no sea «dentro» o «fuera» se toma como «no sé», y el pedido se cierra con la dirección sola |

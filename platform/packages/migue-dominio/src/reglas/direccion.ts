@@ -296,9 +296,13 @@ function contieneFrase(norm: string, frase: string): boolean {
  * «vivo en Lavalle 500» se leía como la calle «vivo en Lavalle», y el ticket
  * quedaba con eso. Se quitan sólo al principio y de a una, hasta que no quede
  * ninguna: «hola, mi dirección es Lavalle 500» pierde las dos.
+ *
+ * El «es» suelto es lo que se escribe al corregirla —«es Lavalle 532», «la
+ * correcta es Lavalle 532»—, y hasta el 23/12/2026 quedaba adentro de la calle:
+ * «es Lavalle» no está en ningún mapa.
  */
 const PREAMBULO =
-  /^(?:(?:yo\s+)?vivo\s+en|estoy\s+en|queda\s+en|es\s+en|est[aá]\s+en|mi\s+(?:direcci[oó]n|domicilio|casa)\s+(?:es|queda\s+en|est[aá]\s+en)|la\s+direcci[oó]n\s+es|direcci[oó]n|domicilio|en)\s*:?\s+/i;
+  /^(?:(?:yo\s+)?vivo\s+en|estoy\s+en|queda\s+en|es\s+en|est[aá]\s+en|mi\s+(?:direcci[oó]n|domicilio|casa)\s+(?:es|queda\s+en|est[aá]\s+en)|(?:la\s+|el\s+)?(?:direcci[oó]n\s+|domicilio\s+|calle\s+)?(?:correct[ao]\s+|nuev[ao]\s+|buen[ao]\s+)?(?:es|era|ser[ií]a)|direcci[oó]n|domicilio|en)\s*:?\s+/i;
 
 /**
  * Lo que queda antes de un «en» suelto, si son una a tres palabras sin

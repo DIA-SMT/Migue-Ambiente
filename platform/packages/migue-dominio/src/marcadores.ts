@@ -76,6 +76,17 @@ export const MARCADORES_POR_TEXTO: Readonly<Record<string, readonly string[]>> =
   // un renglón entero («📅 Entra en la orden del…») o nada, si no hay día.
   pedido_activo_menu: ["{tipo}", "{direccion}", "{zona}", "{orden}", "{dia_carga}", "{vencimiento}"],
   pedido_activo_detalle: ["{tipo}", "{direccion}", "{zona}", "{orden}", "{dia_carga}", "{vencimiento}"],
+  // `flujos/pedidoActivo.ts`, el aviso que acompaña cada respuesta (052).
+  // `{cuando}` es «, para el jueves 24/12» o nada, si no hay día o ya pasó.
+  pedido_activo_aviso: ["{pedido}", "{direccion}", "{cuando}"],
+  // `flujos/ubicacionEnFlujo.ts`, cuando el mapa no la encuentra (052).
+  ubicacion_no_encontrada: ["{direccion}", "{como}"],
+  // `flujos/corregirDireccion.ts` (052). `{orden}` es un renglón entero («📅
+  // Sigue en la orden del…») o nada.
+  correccion_pedir_direccion: ["{direccion}"],
+  correccion_confirmacion: ["{direccion}", "{orden}"],
+  correccion_confirmacion_zona: ["{direccion}", "{zona}", "{dia_carga}", "{hora_sacar}", "{vencimiento}"],
+  correccion_sin_cambios: ["{direccion}"],
   // `seguimientoPlazo.ts`, la pregunta cuando vence el plazo.
   seguimiento_plazo_pregunta: ["{tipo}", "{direccion}", "{vencimiento}"],
   // `reclamoArrojo.ts`, paso de confirmación.

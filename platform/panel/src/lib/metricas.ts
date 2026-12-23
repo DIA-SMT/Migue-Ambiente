@@ -595,6 +595,7 @@ const INTENCIONES: Record<string, { rotulo: string; tono: string; tema: boolean 
   programa_educa: { rotulo: "Programa EDUCÁ", tono: "ok", tema: true },
   programa_transforma: { rotulo: "Programa TRANSFORMÁ", tono: "ok", tema: true },
   consulta_libre: { rotulo: "Consulta ambiental", tono: "ok", tema: true },
+  corregir_direccion: { rotulo: "Corrección de la dirección", tono: "ok", tema: true },
   fuera_de_alcance: { rotulo: "No es de Ambiente", tono: "curso", tema: true },
   saludo: { rotulo: "Saludo", tono: "pend", tema: false },
   despedida: { rotulo: "Despedida", tono: "pend", tema: false },
@@ -618,6 +619,9 @@ export function esTema(intencion: string): boolean {
   return INTENCIONES[intencion]?.tema ?? true;
 }
 
+/** `INTENCION_DEL_AVISO` en el dominio (`flujos/pedidoActivo.ts`). */
+const AVISO_DEL_PEDIDO = "pedido_activo_aviso";
+
 /**
  * De qué le hablaron a Migue.
  *
@@ -625,11 +629,16 @@ export function esTema(intencion: string): boolean {
  * un capricho: la traza —intención, confianza, modelo— se guarda en el saliente.
  * Los entrantes tienen `intencion` en null, así que contar sobre ellos devuelve
  * vacío. Ya pasó.
+ *
+ * El aviso del pedido en curso (052) queda afuera: es un segundo mensaje que
+ * acompaña a la respuesta, no algo de lo que el vecino habló. Contado, cada
+ * consulta de quien tiene un pedido valdría dos.
  */
 export function repartoPorIntencion(mensajes: readonly MensajeMedido[]): RepartoIntencion[] {
   const cuenta = new Map<string, number>();
   for (const m of mensajes) {
     if (m.direccion !== "saliente" || m.intencion === null) continue;
+    if (m.intencion === AVISO_DEL_PEDIDO) continue;
     cuenta.set(m.intencion, (cuenta.get(m.intencion) ?? 0) + 1);
   }
 

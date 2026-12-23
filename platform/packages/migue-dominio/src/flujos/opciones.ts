@@ -358,6 +358,27 @@ export function votoDe(entrante: {
 }
 
 // ---------------------------------------------------------------------------
+// Corregir la dirección de un retiro
+// ---------------------------------------------------------------------------
+
+const CORREGIR = "corregir_direccion";
+
+/**
+ * El botón «Corregir la dirección» del aviso del pedido en curso. Lleva el id
+ * del ticket pegado, como los de abajo: el aviso queda en la charla, y al
+ * tocarlo días después tiene que hablar de ESE pedido y no del último.
+ */
+export function opcionCorregirDireccion(ticketId: string): OpcionElegible {
+  return { id: `${CORREGIR}:${ticketId}`, etiqueta: "Corregir la dirección" };
+}
+
+/** El ticket del botón que tocó, o null si no es ése. */
+export function correccionDe(entrante: { readonly seleccion?: string | null }): string | null {
+  const [clave, ticketId] = (entrante.seleccion ?? "").split(":");
+  return clave === CORREGIR && ticketId ? ticketId : null;
+}
+
+// ---------------------------------------------------------------------------
 // ¿Se hizo el servicio?
 // ---------------------------------------------------------------------------
 

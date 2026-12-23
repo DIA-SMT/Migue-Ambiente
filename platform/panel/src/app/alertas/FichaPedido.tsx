@@ -19,7 +19,7 @@ import {
   LARGO_MAXIMO_RESPUESTA,
   porQueNoSePuedeResponder,
 } from "@/lib/alertas";
-import { RESIDUO_LEGIBLE } from "@/lib/orden";
+import { RESIDUO_LEGIBLE, SIN_VERIFICAR } from "@/lib/orden";
 import { Direccion } from "@/componentes/Direccion";
 import { FotoDelVecino } from "@/componentes/FotoDelVecino";
 import { responderAlerta, type Resultado } from "./acciones";
@@ -106,7 +106,14 @@ export function FichaPedido({
                 </Dato>
                 <Dato rotulo="Cómo está">{a.presentacion ?? null}</Dato>
                 <Dato rotulo="Cantidad">{cantidadDelPedido(a)}</Dato>
-                <Dato rotulo="Dirección">{a.direccion ? <Direccion texto={a.direccion} /> : null}</Dato>
+                <Dato rotulo="Dirección">
+                  {a.direccion ? (
+                    <>
+                      <Direccion texto={a.direccion} />
+                      {a.direccion_sin_verificar && <span className="chip alerta">{SIN_VERIFICAR}</span>}
+                    </>
+                  ) : null}
+                </Dato>
                 <Dato rotulo="Zona">{a.zona ?? null}</Dato>
                 <Dato rotulo="Barrio">{a.barrio ?? null}</Dato>
                 <Dato rotulo="Distrito">{a.distrito ? `Distrito ${a.distrito}` : null}</Dato>

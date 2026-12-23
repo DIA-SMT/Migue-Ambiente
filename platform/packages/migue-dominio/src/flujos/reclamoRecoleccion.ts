@@ -29,10 +29,11 @@
 import { palabraANumero } from "../reglas/cantidad.ts";
 import type { MemoriaUbicacion, Ubicacion } from "../reglas/ubicacion.ts";
 import { calcularVencimiento, describirPlazo, formatearFechaLocal } from "../reglas/sla.ts";
-import { configSla, leerConfig, leerTexto, tieneTexto } from "../datos/catalogo.ts";
+import { configSla, leerConfig, leerTexto, textoConRespaldo, tieneTexto } from "../datos/catalogo.ts";
 import { enumerar, interpolar, normalizar, sinPuntoFinal } from "../texto.ts";
 import { decir, preguntar, textoEfectivo } from "../mensajeria.ts";
 import {
+  aceptaUnNoSiFaltaElMapa,
   alertaSinUbicacion,
   INTENTOS_DE_UBICACION,
   lugarParaElMapa,
@@ -60,7 +61,7 @@ import type {
 } from "../mensajeria.ts";
 
 /** El lugar del reclamo, con su punto si se sabe. */
-type Lugar = Pick<Ubicacion, "texto" | "legible" | "aproximada" | "punto">;
+type Lugar = Pick<Ubicacion, "texto" | "legible" | "aproximada" | "punto" | "sinVerificar">;
 
 interface DatosReclamo extends DatosFlujo {
   /** Lo que va al campo dirección del ticket. */
@@ -74,6 +75,13 @@ interface DatosReclamo extends DatosFlujo {
    * del panel (045).
    */
   readonly direccionPunto?: Lugar["punto"];
+  /** El mapa no la encontró y no pudo mandar la ubicación. */
+  readonly direccionSinVerificar?: boolean;
+  /**
+   * Dijo dónde al pedir el reclamo y hubo que pedirle la ubicación: todavía no
+   * se le pidió la foto ni desde cuándo. Ver `iniciar`.
+   */
+  readonly faltaCompletar?: boolean;
   /** La mitad de una dirección, o que ya se le explicó cómo mandar el pin. */
   readonly memoriaUbicacion?: MemoriaUbicacion;
   readonly diasSinServicio?: number | null;
@@ -276,10 +284,31 @@ function procesarReclamo(ctx: ContextoFlujo, datos: DatosFlujo, entrante: Mensaj
       // nada de lo que ya dijo.
       datos: aprendido,
       mensaje: paso?.tipo === "falta" ? paso.mensaje : decir("Necesito saber dónde es.", "texto"),
+      sinContar: paso?.tipo === "falta" && paso.sinContar === true,
     };
   }
 
-  return cerrarReclamo(ctx, { ...previo, ...aprendido }, lugar, entrante);
+  const d: DatosReclamo = { ...previo, ...aprendido };
+  if (previo.faltaCompletar === true) {
+    const pregunta = pedirLoQueFalta(ctx, d, lugar);
+    if (pregunta !== null) {
+      return { tipo: "repetir", datos: { ...aprendido, faltaCompletar: false }, mensaje: pregunta };
+    }
+  }
+  return cerrarReclamo(ctx, d, lugar, entrante);
+}
+
+/** Con el lugar ya anotado, lo que falta para el reclamo. null si está todo. */
+function pedirLoQueFalta(ctx: ContextoFlujo, d: DatosReclamo, lugar: Lugar): MensajeSaliente | null {
+  const faltantes = loQueFalta(ctx, d);
+  if (faltantes.length === 0) return null;
+  return decir(
+    interpolar(textoConRespaldo(ctx.catalogo, "reclamo_completar", COMPLETAR), {
+      direccion: lugar.legible,
+      faltante: enumerar(faltantes),
+    }),
+    "texto",
+  );
 }
 
 /**
@@ -346,6 +375,7 @@ function aprender(ctx: ContextoFlujo, previo: DatosReclamo, entrante: MensajeEnt
           legible: previo.direccionLegible ?? previo.direccion!,
           aproximada: previo.direccionAproximada ?? false,
           punto: previo.direccionPunto ?? null,
+          sinVerificar: previo.direccionSinVerificar === true,
         }
       : ubicada;
 
@@ -364,6 +394,7 @@ function aprender(ctx: ContextoFlujo, previo: DatosReclamo, entrante: MensajeEnt
           direccionLegible: lugar.legible,
           direccionAproximada: lugar.aproximada,
           direccionPunto: lugar.punto ?? null,
+          direccionSinVerificar: lugar.sinVerificar === true,
         }
       : {}),
   };
@@ -409,6 +440,7 @@ function cerrarReclamo(
         notas: notas.length > 0 ? notas.join(" ") : null,
         ...territorioParaElTicket(territorioDelLugar(ctx, lugar)),
         punto: lugar?.punto ?? null,
+        sinVerificar: lugar?.sinVerificar === true,
       },
     },
   ];
@@ -462,6 +494,7 @@ function infoTurnos(ctx: ContextoFlujo): MensajeSaliente[] {
 const pasoDeDatos = (abrir?: DefinicionPaso["abrir"]): DefinicionPaso => ({
   ...(abrir ? { abrir } : {}),
   maxIntentos: INTENTOS_DE_UBICACION,
+  aceptaUnNo: aceptaUnNoSiFaltaElMapa,
   procesar: procesarReclamo,
 });
 
@@ -504,27 +537,29 @@ export const flujoReclamoRecoleccion: DefinicionFlujo = {
         d.diasSinServicio != null ||
         d.tiempoDicho != null ||
         memoria.calle != null ||
-        memoria.numero != null;
+        memoria.numero != null ||
+        memoria.sinMapa != null;
       if (!supoAlgo || paso?.tipo !== "falta") return { tipo: "en", paso: "diagnostico", datos: aprendido };
-      return { tipo: "en", paso: "ubicacion", datos: aprendido, mensajes: [paso.mensaje, ...infoTurnos(ctx)] };
+      return {
+        tipo: "en",
+        paso: "ubicacion",
+        // Dijo dónde y el mapa no lo encontró: primero la ubicación, y con el
+        // lugar resuelto se le pide lo demás, igual que a quien sí encontró.
+        datos: { ...aprendido, faltaCompletar: memoria.sinMapa != null },
+        mensajes: [paso.mensaje, ...infoTurnos(ctx)],
+      };
     }
 
-    const faltantes = loQueFalta(ctx, d);
-    if (faltantes.length === 0) return cerrarReclamo(ctx, d, lugar, entrante);
+    const completar = pedirLoQueFalta(ctx, d, lugar);
+    if (completar === null) return cerrarReclamo(ctx, d, lugar, entrante);
 
-    const completar = tieneTexto(ctx.catalogo, "reclamo_completar")
-      ? leerTexto(ctx.catalogo, "reclamo_completar")
-      : COMPLETAR;
     return {
       tipo: "en",
       // El paso de ubicación no tiene apertura y, con el lugar ya anotado,
       // registra el reclamo con lo que conteste.
       paso: "ubicacion",
       datos: aprendido,
-      mensajes: [
-        decir(interpolar(completar, { direccion: lugar.legible, faltante: enumerar(faltantes) }), "texto"),
-        ...infoTurnos(ctx),
-      ],
+      mensajes: [completar, ...infoTurnos(ctx)],
     };
   },
 
@@ -565,6 +600,7 @@ export const flujoReclamoRecoleccion: DefinicionFlujo = {
                       legible: d.direccionLegible ?? d.direccion,
                       aproximada: d.direccionAproximada ?? false,
                       punto: d.direccionPunto ?? null,
+                      sinVerificar: d.direccionSinVerificar === true,
                     },
                   }
                 : {}),

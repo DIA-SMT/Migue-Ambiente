@@ -9,12 +9,15 @@
  * Regla del módulo: NINGÚN efecto que falle puede tumbar la conversación.
  * Si el ticket no se pudo guardar, el vecino ya recibió la confirmación —el
  * mensaje se envía antes— y dejarlo colgado sería peor. Los fallos se devuelven
- * para que el orquestador los registre y alguien los revise.
+ * para que el orquestador los registre y alguien los revise. La excepción es
+ * `corregir_direccion`: su fallo sí cambia lo que se le dice al vecino, y lo
+ * decide el orquestador (`aplicar`).
  */
 import { descripcionDeError } from "../errores.ts";
 import { obtenerCliente } from "./cliente.ts";
 import { cerrarConversacion } from "./conversaciones.ts";
 import {
+  corregirDireccion,
   crearAlertaAsesor,
   crearSolicitudPrograma,
   crearTicket,
@@ -91,6 +94,11 @@ async function aplicarUno(efecto: Efecto, procedencia: Procedencia): Promise<Res
 
     case "registrar_cumplimiento": {
       await registrarCumplimiento(efecto.ticketId, efecto.cumplido);
+      return { efecto: efecto.tipo, ok: true, id: efecto.ticketId };
+    }
+
+    case "corregir_direccion": {
+      await corregirDireccion(efecto.ticketId, efecto.datos, procedencia);
       return { efecto: efecto.tipo, ok: true, id: efecto.ticketId };
     }
 

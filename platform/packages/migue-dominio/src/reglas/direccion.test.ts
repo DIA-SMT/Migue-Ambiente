@@ -264,3 +264,21 @@ describe("preguntaPorDireccion", () => {
     }
   });
 });
+
+describe("lo que se escribe al corregir una dirección", () => {
+  it("REGRESIÓN · «es Lavalle 532» no es la calle «es Lavalle»", () => {
+    for (const texto of [
+      "es Lavalle 532",
+      "era Lavalle 532",
+      "sería Lavalle 532",
+      "la correcta es Lavalle 532",
+      "la dirección correcta es Lavalle 532",
+      "la calle es Lavalle 532",
+    ]) {
+      const d = interpretarDireccion(texto);
+      assert.equal(d.calle, "Lavalle", texto);
+      assert.equal(d.numero, "532", texto);
+    }
+    assert.equal(interpretarDireccion("Esmeralda 340").calle, "Esmeralda", "y no toca las que empiezan parecido");
+  });
+});

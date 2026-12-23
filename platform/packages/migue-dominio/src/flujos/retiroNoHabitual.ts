@@ -54,13 +54,16 @@ import { cantidadLegible, diferenciaConLaFoto } from "../reglas/fotoYDeclarado.t
 import { llevaPresentacion, presentacionDicha, type Presentacion } from "../reglas/presentacion.ts";
 import { ubicacionEnUnRelato, type MemoriaUbicacion } from "../reglas/ubicacion.ts";
 import {
+  aceptaUnNoSiFaltaElMapa,
   alertaSinUbicacion,
+  anotarLugar,
+  aperturaPorElMapa,
   cargaEnZona,
-  conPuntoSiSirve,
+  direccionParaUbicar,
   INTENTOS_DE_UBICACION,
-  lugarParaElMapa as lugarDelMensaje,
   mensajeSinSalida,
   notaDeUbicacion,
+  paraElMapa,
   resolverUbicacion,
   territorioDelLugar,
   territorioParaElTicket,
@@ -103,6 +106,7 @@ import type {
   DatosFlujo,
   DefinicionFlujo,
   DefinicionPaso,
+  LugarParaElMapa,
   Transicion,
 } from "./tipos.ts";
 
@@ -140,7 +144,7 @@ interface DatosRetiro extends DatosFlujo {
   /** La mitad de una dirección, o que ya se le explicó cómo mandar el pin. */
   readonly memoriaUbicacion?: MemoriaUbicacion;
   /** El lugar, si lo dijo antes de que se le pregunte. Con él no se pregunta. */
-  readonly lugar?: Lugar;
+  readonly lugar?: Lugar | undefined;
   /** No pudo decir dónde es: se sigue igual, y lo contacta una persona. */
   readonly sinLugar?: boolean;
   /** El mail que dejó en el chat web. null: se le pidió y no lo quiso dar. */
@@ -229,7 +233,7 @@ const CONFIRMACION_CON_ZONA =
 // ---------------------------------------------------------------------------
 
 /** Dónde es, con lo que hace falta para la confirmación y el ticket. */
-type Lugar = Pick<Ubicacion, "texto" | "legible" | "aproximada" | "punto">;
+type Lugar = Pick<Ubicacion, "texto" | "legible" | "aproximada" | "punto" | "sinVerificar">;
 
 /**
  * ¿Es la respuesta a «cuánto es», con forma de calle y altura?
@@ -247,6 +251,15 @@ function cuentaCosas(lugar: string): boolean {
 }
 
 /**
+ * Un lugar dicho antes de que se lo pregunte. Se lee como relato, y no con la
+ * lectura del paso de la dirección: ver `cuentaCosas` y la cabecera.
+ */
+function leerAdelantado(entrante: MensajeEntrante): Ubicacion | null {
+  const leida = ubicacionEnUnRelato({ texto: textoEfectivo(entrante), media: entrante.media ?? null });
+  return leida === null || cuentaCosas(leida.texto) ? null : leida;
+}
+
+/**
  * Qué se busca en el mapa. Lo mismo que se va a guardar como lugar, y nada más:
  * sale a un servicio de afuera. Lo que se escribe en el paso del mail no sale
  * nunca, ni aunque tenga forma de dirección.
@@ -255,26 +268,41 @@ function lugarParaElMapa(
   paso: string | null,
   datos: Readonly<Record<string, unknown>> | null,
   entrante: MensajeEntrante,
-): string | null {
-  if (paso === "mail") return null;
-  const consulta = lugarDelMensaje(paso, datos, entrante);
-  return consulta !== null && paso !== "direccion" && cuentaCosas(consulta) ? null : consulta;
+): LugarParaElMapa | null {
+  if (paso === "mail" || entrante.seleccion != null) return null;
+  return paso === "direccion" ? direccionParaUbicar(datos, entrante) : paraElMapa(leerAdelantado(entrante));
 }
 
 /**
  * El lugar que trae este turno, dicho antes de la pregunta de la dirección, si
  * es nuevo: el primero, o uno distinto, que corrige al anterior.
+ *
+ * Si el mapa no lo encontró, no queda como lugar sino esperando la ubicación:
+ * el paso de la dirección abre pidiéndosela, cuando le toque. Preguntarla en el
+ * momento cortaría la charla sobre los residuos.
  */
-function lugarAdelantado(d: DatosRetiro, entrante: MensajeEntrante): Lugar | null {
-  const leida = ubicacionEnUnRelato({ texto: textoEfectivo(entrante), media: entrante.media ?? null });
-  if (leida === null || leida.texto === d.lugar?.texto || cuentaCosas(leida.texto)) return null;
+function lugarAdelantado(ctx: ContextoFlujo, d: DatosRetiro, entrante: MensajeEntrante): DatosRetiro {
+  const leida = leerAdelantado(entrante);
+  if (leida === null || leida.texto === d.lugar?.texto || leida.texto === d.memoriaUbicacion?.sinMapa?.texto) {
+    return {};
+  }
   // Una altura redonda o un lugar de otro municipio no se anotan: el paso de
   // la dirección lo va a pedir y, si lo repite, le explica por qué.
-  return conPuntoSiSirve(leida, entrante);
+  const anotado = anotarLugar(ctx, leida, entrante, d.memoriaUbicacion);
+  if (anotado === null) return {};
+  return anotado.tipo === "lugar"
+    ? { lugar: anotado.lugar }
+    : { lugar: undefined, memoriaUbicacion: anotado.memoria };
+}
+
+/** El lugar que trajo un turno, esté o no en el mapa. */
+function lugarDicho(turno: DatosRetiro): Pick<Lugar, "legible"> | undefined {
+  return turno.lugar ?? turno.memoriaUbicacion?.sinMapa;
 }
 
 /** «Anoté el lugar: …», para que sepa que no se lo van a volver a pedir. */
-function ecoDelLugar(lugar: Lugar | undefined): MensajeSaliente[] {
+function ecoDelLugar(turno: DatosRetiro): MensajeSaliente[] {
+  const lugar = lugarDicho(turno);
   return lugar === undefined ? [] : [decir(`Anoté el lugar: ${lugar.legible}.`, "nada")];
 }
 
@@ -284,16 +312,15 @@ function enUnGlobo(antes: readonly MensajeSaliente[], pregunta: MensajeSaliente)
 }
 
 /** Lo que trae este turno: las palabras y, si dice dónde, el lugar. */
-function sumarTurno(previo: DatosRetiro, entrante: MensajeEntrante): DatosRetiro {
+function sumarTurno(ctx: ContextoFlujo, previo: DatosRetiro, entrante: MensajeEntrante): DatosRetiro {
   const juntar = (...partes: (string | null | undefined)[]) => partes.filter(Boolean).join(" · ");
-  const lugar = lugarAdelantado(previo, entrante);
   return {
     // EL EPÍGRAFE NO SE TIRA. En Telegram mandar la foto con el texto encima es
     // el caso NORMAL: «Lamadrid 50, son 4 bolsas» iba en el epígrafe, se perdía
     // entero, y el bot preguntaba las dos cosas que el vecino acababa de escribir.
     texto: juntar(previo.texto, textoEfectivo(entrante)),
     escrito: juntar(previo.escrito, entrante.seleccion == null ? entrante.texto?.trim() : null),
-    ...(lugar ? { lugar } : {}),
+    ...lugarAdelantado(ctx, previo, entrante),
   };
 }
 
@@ -413,7 +440,7 @@ function seguir(
       datos: nuevos,
       // El lugar sólo se confirma si se sigue preguntando: al cerrar ya lo dice
       // la confirmación.
-      mensajes: [...ecoDelLugar(nuevos.lugar), ...mensajes],
+      mensajes: [...ecoDelLugar(nuevos), ...mensajes],
     };
   }
   const cierre = cerrar(ctx, d, entrante);
@@ -439,7 +466,7 @@ function leerDeclarado(
   const textoTurno = textoEfectivo(entrante);
   const texto = turno.texto ?? "";
   const limites = ctx.catalogo.limitesVolumen;
-  const eco = ecoDelLugar(turno.lugar);
+  const eco = ecoDelLugar(turno);
 
   const pedir = (
     a: string,
@@ -549,7 +576,7 @@ function leerDeclarado(
     }
     // Cualquier respuesta sirve, si se le hizo ESTA pregunta: a quien recién ahora
     // dice que está suelto todavía no se le preguntó. Un lugar contesta otra cosa.
-    if (paso === "cantidad" && previo.presentacion === "suelto" && textoTurno !== "" && !turno.lugar) {
+    if (paso === "cantidad" && previo.presentacion === "suelto" && textoTurno !== "" && !lugarDicho(turno)) {
       return seguir(ctx, previo, { ...nuevos, cantidadDicha: recortar(textoTurno, 200) }, entrante);
     }
     return pedir("cantidad", nuevos, preguntaDeCantidad(ctx, nuevos), [...avisos, ...avisoAsesor()]);
@@ -577,7 +604,7 @@ function leerDeclarado(
         : // Un número suelto vale si contesta a estas preguntas («escombros, 4»).
           // En el primer mensaje o sobre la foto puede ser cualquier otra cosa:
           // «somos 4 vecinos», una altura.
-          paso !== null && paso !== "foto" && !turno.lugar
+          paso !== null && paso !== "foto" && !lugarDicho(turno)
           ? delTurno
           : { ...delTurno, valor: null, valorMaximo: null, esRango: false };
   const resultado = validarVolumen(cantidad, limite);
@@ -751,6 +778,7 @@ function pasarAlAsesor(
             fotoDetalle: d.fotoDetalle ?? null,
             direccion: lugar?.texto ?? null,
             punto: lugar?.punto ?? null,
+            sinVerificar: lugar?.sinVerificar === true,
             ...territorioParaElTicket(territorioDelLugar(ctx, lugar)),
             email: d.email ?? null,
           },
@@ -832,6 +860,7 @@ function cerrarRetiro(
           notas: nota,
           ...territorioParaElTicket(territorio),
           punto: lugar?.punto ?? null,
+          sinVerificar: lugar?.sinVerificar === true,
           diaCarga: carga?.dia ?? null,
         },
       },
@@ -849,7 +878,7 @@ function cerrarRetiro(
 function pasoDeLoDeclarado(paso: string): DefinicionPaso["procesar"] {
   return (ctx, datos, entrante) => {
     const previo = leer(datos);
-    const turno = { ...sumarTurno(previo, entrante), ...fotoAdelantada(entrante) };
+    const turno = { ...sumarTurno(ctx, previo, entrante), ...fotoAdelantada(entrante) };
     return leerDeclarado(ctx, previo, turno, entrante, paso);
   };
 }
@@ -874,7 +903,7 @@ export const flujoRetiroNoHabitual: DefinicionFlujo = {
       return { tipo: "en", paso: "residuo", mensajes: [requisitos] };
     }
     const previo = leer(datos);
-    const t = leerDeclarado(ctx, previo, sumarTurno(previo, entrante), entrante, null);
+    const t = leerDeclarado(ctx, previo, sumarTurno(ctx, previo, entrante), entrante, null);
     switch (t.tipo) {
       case "avanzar":
         return {
@@ -918,7 +947,7 @@ export const flujoRetiroNoHabitual: DefinicionFlujo = {
       maxIntentos: 4,
       procesar: (ctx, datos, entrante): Transicion => {
         const previo = leer(datos);
-        const turno = sumarTurno(previo, entrante);
+        const turno = sumarTurno(ctx, previo, entrante);
         // «En realidad son 12 bolsas» vale con foto o sin ella.
         const corregido = corrigeLoDeclarado(ctx, previo, textoEfectivo(entrante));
 
@@ -928,7 +957,7 @@ export const flujoRetiroNoHabitual: DefinicionFlujo = {
             tipo: "repetir",
             datos: turno,
             mensaje: decir(
-              [...ecoDelLugar(turno.lugar).map((m) => m.texto), leerTexto(ctx.catalogo, "retiro_foto_faltante")].join(" "),
+              [...ecoDelLugar(turno).map((m) => m.texto), leerTexto(ctx.catalogo, "retiro_foto_faltante")].join(" "),
               "imagen",
             ),
           };
@@ -970,9 +999,14 @@ export const flujoRetiroNoHabitual: DefinicionFlujo = {
 
     // -----------------------------------------------------------------------
     direccion: {
-      abrir: (ctx) => [decir(leerTexto(ctx.catalogo, "retiro_pedir_direccion"), "texto")],
+      // Si ya dijo dónde y el mapa no lo encontró, se le pide la ubicación.
+      abrir: (ctx, datos) =>
+        aperturaPorElMapa(ctx, leer(datos).memoriaUbicacion) ?? [
+          decir(leerTexto(ctx.catalogo, "retiro_pedir_direccion"), "texto"),
+        ],
 
       maxIntentos: INTENTOS_DE_UBICACION,
+      aceptaUnNo: aceptaUnNoSiFaltaElMapa,
 
       procesar: (ctx, datos, entrante): Transicion => {
         const d = leer(datos);
@@ -980,15 +1014,27 @@ export const flujoRetiroNoHabitual: DefinicionFlujo = {
 
         switch (paso.tipo) {
           case "falta":
-            return { tipo: "repetir", datos: { memoriaUbicacion: paso.memoria }, mensaje: paso.mensaje };
+            return {
+              tipo: "repetir",
+              datos: { memoriaUbicacion: paso.memoria },
+              mensaje: paso.mensaje,
+              sinContar: paso.sinContar === true,
+            };
           // Otro municipio: no se carga (punto 13 de las correcciones del área).
           case "fuera_de_la_ciudad":
             return { tipo: "abandonar", motivo: "fuera_de_la_ciudad", mensajes: [paso.mensaje] };
           case "sin_salida":
             return seguir(ctx, d, { sinLugar: true, memoriaUbicacion: paso.memoria }, entrante);
           case "ubicada": {
-            const { texto, legible, aproximada, punto } = paso.ubicacion;
-            const t = seguir(ctx, d, { lugar: { texto, legible, aproximada, ...(punto ? { punto } : {}) } }, entrante);
+            const { texto, legible, aproximada, punto, sinVerificar } = paso.ubicacion;
+            const lugar: Lugar = {
+              texto,
+              legible,
+              aproximada,
+              ...(punto ? { punto } : {}),
+              ...(sinVerificar ? { sinVerificar } : {}),
+            };
+            const t = seguir(ctx, d, { lugar }, entrante);
             // Lo acaba de contestar: repetirle «anoté el lugar» no le dice nada.
             return t.tipo === "avanzar" ? { ...t, mensajes: [] } : t;
           }

@@ -10,8 +10,10 @@ import { obtenerCliente } from "./cliente.ts";
 import { ErrorDeEscritura } from "./conversaciones.ts";
 import { recortar } from "../texto.ts";
 import type { Canal } from "../mensajeria.ts";
+import { sinNotaDeUbicacion } from "../flujos/ubicacionEnFlujo.ts";
 import type {
   DatosAlertaAsesor,
+  DatosCorreccion,
   DatosRetiroParaAsesor,
   DatosSolicitudPrograma,
   DatosTicket,
@@ -108,12 +110,15 @@ export async function crearTicket(
     photo_mismatch: datos.fotoNoCoincide ? recortar(datos.fotoNoCoincide, 500) : null,
   };
 
+  // La de la 052: el mapa no encontró la dirección y no hubo ubicación.
+  const de052 = { address_unverified: datos.sinVerificar === true };
+
   const insertar = (valores: Record<string, unknown>) =>
     obtenerCliente().from("tickets").insert(valores).select("id").single();
 
   // De la más nueva a la más vieja: se saca la capa de más arriba mientras la
   // base diga que no conoce alguna columna (PGRST204).
-  const capas = [de045, de047, de049];
+  const capas = [de045, de047, de049, de052];
   let { data, error } = await insertar(Object.assign({}, fila, ...capas));
   for (let hasta = capas.length - 1; error?.code === "PGRST204" && hasta >= 0; hasta--) {
     ({ data, error } = await insertar(Object.assign({}, fila, ...capas.slice(0, hasta))));
@@ -159,6 +164,7 @@ function aResumen(f: Record<string, unknown>): ResumenPedido {
   return {
     id: String(f["id"]),
     tipo: String(f["ticket_type"] ?? "Pedido"),
+    residuo: (f["waste_type"] ?? null) as string | null,
     direccion: String(f["address"] ?? ""),
     zona: (f["zone"] ?? null) as string | null,
     diaCarga: (f["pickup_date"] ?? null) as string | null,
@@ -191,6 +197,117 @@ export async function pedidoAbiertoDe(canal: Canal, canalUsuarioId: string): Pro
 
   const fila = (data ?? []).find((f: Record<string, unknown>) => f["fulfillment"] == null);
   return fila ? aResumen(fila) : null;
+}
+
+/** El único trámite al que se le corrige la dirección: tiene zona y orden del día. */
+const CORREGIBLE = "Pedido No Habitual";
+
+/**
+ * El retiro en curso al que este vecino le puede corregir la dirección, o null.
+ *
+ * Con `ticketId` —el del botón que tocó— busca ése; sin él, el último. En los
+ * dos casos se filtra por el vecino que escribe: el id viaja en un botón, y el
+ * chat web es público, así que un id que no es suyo no puede servir de nada.
+ *
+ * No mira si ya dijo que no pasaron: ése es justo el caso en que la dirección
+ * puede estar mal. Alcanza con que siga En Proceso.
+ */
+export async function retiroParaCorregir(
+  canal: Canal,
+  canalUsuarioId: string,
+  ticketId: string | null,
+): Promise<ResumenPedido | null> {
+  const consulta = obtenerCliente()
+    .from("tickets")
+    .select("*")
+    .eq("channel", canal)
+    .eq("chat_id", canalUsuarioId)
+    .eq("status", EN_CURSO)
+    .eq("ticket_type", CORREGIBLE);
+  const desde = new Date(Date.now() - DIAS_EN_CURSO * 86_400_000).toISOString();
+  const { data, error } = await (ticketId === null
+    ? consulta.gte("created_at", desde)
+    : consulta.eq("id", ticketId)
+  )
+    .order("created_at", { ascending: false })
+    .limit(1);
+  if (error) throw new ErrorDeEscritura("tickets", error.message);
+  const fila = (data ?? [])[0] as Record<string, unknown> | undefined;
+  return fila ? aResumen(fila) : null;
+}
+
+/**
+ * Cambia la dirección de un retiro en curso, y guarda la anterior.
+ *
+ * Vuelve a exigir todo lo que miró `retiroParaCorregir` —el vecino, el trámite,
+ * el estado—: entre la pregunta y la respuesta pueden pasar horas, y en el medio
+ * pudo pasar el camión. Si ya no se puede LANZA, y el orquestador le dice al
+ * vecino que no quedó en vez de confirmárselo.
+ *
+ * La dirección anterior se lee de la fila y no de lo que recordaba el trámite:
+ * es la que el panel va a mostrar como «antes».
+ *
+ * Un plazo nuevo necesita su propio «¿ya pasaron?»: si la pregunta por el
+ * anterior ya había salido, sin borrarle la marca nadie volvería a preguntar.
+ */
+export async function corregirDireccion(
+  ticketId: string,
+  datos: DatosCorreccion,
+  procedencia: Procedencia,
+): Promise<void> {
+  const db = obtenerCliente();
+  const { data: actual, error: alLeer } = await db
+    .from("tickets")
+    .select("address, notes")
+    .eq("id", ticketId)
+    .maybeSingle();
+  if (alLeer) throw new ErrorDeEscritura("tickets", alLeer.message);
+  const anterior = String(actual?.address ?? datos.anterior);
+  const notas = [sinNotaDeUbicacion(String(actual?.notes ?? "")), datos.nota].filter(Boolean);
+
+  const zona = datos.zonaNueva;
+  const cambios = {
+    address: recortar(datos.direccion, 500),
+    neighborhood: datos.barrio,
+    district: datos.distrito,
+    latitude: datos.punto?.lat ?? null,
+    longitude: datos.punto?.lon ?? null,
+    ...(zona === null ? {} : { zone: zona.zona, pickup_date: zona.diaCarga }),
+    ...(zona?.vencimiento
+      ? { sla_deadline: zona.vencimiento.toISOString(), followup_sent_at: null }
+      : {}),
+  };
+  const de052 = {
+    address_unverified: datos.sinVerificar,
+    previous_address: recortar(anterior, 500),
+    address_corrected_at: new Date().toISOString(),
+  };
+
+  const actualizar = (mas: Record<string, unknown>, lasNotas: readonly (string | null)[]) =>
+    db
+      .from("tickets")
+      .update({
+        ...cambios,
+        ...mas,
+        notes: lasNotas.length > 0 ? recortar(lasNotas.join(" "), 2000) : null,
+      })
+      .eq("id", ticketId)
+      .eq("channel", procedencia.canal)
+      .eq("chat_id", procedencia.canalUsuarioId)
+      .eq("ticket_type", CORREGIBLE)
+      .eq("status", EN_CURSO)
+      .select("id");
+
+  let { data, error } = await actualizar(de052, notas);
+  // Sin la 052 no hay dónde poner la anterior: va a las notas, que el panel ya
+  // muestra. Lo que no puede faltar es la dirección nueva.
+  if (faltaLaMigracion(error)) {
+    ({ data, error } = await actualizar({}, [...notas, `El vecino corrigió la dirección. Antes: ${anterior}.`]));
+  }
+  if (error) throw new ErrorDeEscritura("tickets", error.message);
+  if ((data ?? []).length === 0) {
+    throw new ErrorDeEscritura("tickets", "el retiro ya no está en curso, o no es de este vecino");
+  }
 }
 
 /**
@@ -288,29 +405,31 @@ export async function crearSolicitudPrograma(
   datos: DatosSolicitudPrograma,
   procedencia: Procedencia,
 ): Promise<string> {
-  const { data, error } = await obtenerCliente()
-    .from("program_requests")
-    .insert({
-      program_type: datos.programa,
-      // El esquema viejo usa «No especificado» en vez de null para estos dos
-      // campos. Se respeta para que el panel muestre una sola cosa.
-      institution_name: datos.institucion ?? "No especificado",
-      responsible_person: datos.responsable ?? "No especificado",
-      student_count: datos.cantidadAlumnos ?? 0,
-      address: recortar(datos.direccion, 500),
-      contact_phone: datos.telefonoContacto,
-      additional_info: datos.informacionAdicional,
-      // Sin esto el worker subía la foto al bucket y el update de photo_url no
-      // encontraba la fila: la columna existe desde la 012 y nadie la escribía.
-      photo_ref: datos.fotoReferencia,
-      status: "Pendiente",
-      channel: procedencia.canal,
-      chat_id: procedencia.canalUsuarioId,
-      user_name: procedencia.nombreUsuario,
-      conversation_id: procedencia.conversacionId,
-    })
-    .select("id")
-    .single();
+  const fila = {
+    program_type: datos.programa,
+    // El esquema viejo usa «No especificado» en vez de null para estos dos
+    // campos. Se respeta para que el panel muestre una sola cosa.
+    institution_name: datos.institucion ?? "No especificado",
+    responsible_person: datos.responsable ?? "No especificado",
+    student_count: datos.cantidadAlumnos ?? 0,
+    address: recortar(datos.direccion, 500),
+    contact_phone: datos.telefonoContacto,
+    additional_info: datos.informacionAdicional,
+    // Sin esto el worker subía la foto al bucket y el update de photo_url no
+    // encontraba la fila: la columna existe desde la 012 y nadie la escribía.
+    photo_ref: datos.fotoReferencia,
+    status: "Pendiente",
+    channel: procedencia.canal,
+    chat_id: procedencia.canalUsuarioId,
+    user_name: procedencia.nombreUsuario,
+    conversation_id: procedencia.conversacionId,
+  };
+  const insertar = (valores: Record<string, unknown>) =>
+    obtenerCliente().from("program_requests").insert(valores).select("id").single();
+
+  // Mismo cuidado que en `crearTicket`: sin la 052 se guarda sin la marca.
+  let { data, error } = await insertar({ ...fila, address_unverified: datos.sinVerificar });
+  if (faltaLaMigracion(error)) ({ data, error } = await insertar(fila));
 
   if (error || !data) {
     throw new ErrorDeEscritura("program_requests", error?.message ?? "sin datos");
@@ -330,7 +449,9 @@ export async function crearSolicitudPrograma(
  *
  * SIN LA MIGRACIÓN 051 las columnas del pedido no existen. Se guarda igual, con
  * el resumen en `motivo`: al vecino ya se le dijo que lo van a contactar, y
- * perder la fila por un deploy adelantado sería no contactarlo nunca.
+ * perder la fila por un deploy adelantado sería no contactarlo nunca. La marca
+ * «sin verificar» es de la 052 y se saca primero, sola: por ella no se puede
+ * perder el resto del pedido.
  */
 export async function crearAlertaAsesor(
   datos: DatosAlertaAsesor,
@@ -352,7 +473,13 @@ export async function crearAlertaAsesor(
       .select("id")
       .single();
 
-  let { data, error } = await insertar(datos.motivo, r ? columnasDelRetiro(r) : {});
+  let { data, error } = await insertar(
+    datos.motivo,
+    r ? { ...columnasDelRetiro(r), direccion_sin_verificar: r.sinVerificar } : {},
+  );
+  if (r && faltaLaMigracion(error)) {
+    ({ data, error } = await insertar(datos.motivo, columnasDelRetiro(r)));
+  }
   if (r && faltaLaMigracion(error)) {
     ({ data, error } = await insertar(resumenDelRetiro(r), {}));
   }

@@ -31,6 +31,7 @@ import {
   registrarVoto,
   comentarVoto,
   pedidoAbiertoDe,
+  retiroParaCorregir,
   responderConsulta,
   tieneTexto,
   verificarConexion,
@@ -106,6 +107,8 @@ async function main(): Promise<void> {
     comentarVoto,
     // El pedido en curso del vecino, para el saludo y el «listo» (045).
     pedidoAbierto: pedidoAbiertoDe,
+    // El retiro al que le puede corregir la dirección, por el botón del aviso.
+    retiroParaCorregir,
   };
 
   // WhatsApp se enciende ENTERO o no se enciende. NO va en `requireEnv`:

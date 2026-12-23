@@ -518,3 +518,35 @@ describe("los domingos no hay recolección (correcciones del área, 21/12/2026)"
     }
   });
 });
+
+describe("el mapa no encuentra la dirección (correcciones del área, punto 12)", () => {
+  const noEsta = { geo: { noEsta: true, consulta: "Lavalle 523" } } as const;
+
+  it("dicha al pedir el reclamo: primero la ubicación, y después lo que falta", () => {
+    const s = simular(flujo, [{ seleccion: "sin_ubicacion" }, { texto: "desde el lunes, sin foto" }], contextoPrueba(), {
+      texto: "no pasó el camión por Lavalle 523",
+      ...noEsta,
+    });
+    assert.ok(dijo([s.dichos[0]!], "No encontré esa dirección en el mapa: Lavalle 523"));
+    const pedido = s.dichos.find((d) => d.includes("Lavalle 523") && /foto/i.test(d));
+    assert.ok(pedido, "con el lugar resuelto, le pide lo demás como a cualquiera");
+    const t = efectoDe(s.efectos, "crear_ticket")!.datos;
+    assert.equal(t.direccion, "Lavalle 523");
+    assert.equal(t.sinVerificar, true);
+  });
+
+  it("en el paso del diagnóstico, la foto y los días que ya mandó no se pierden", () => {
+    const s = simular(flujo, [
+      { texto: "Lavalle 523, hace 3 días", imagen: "foto-m", ...noEsta },
+      { ubicacion: `${PUNTO_NORTE.lat},${PUNTO_NORTE.lon}` },
+    ]);
+    const t = efectoDe(s.efectos, "crear_ticket")!.datos;
+    assert.match(t.direccion, /^Lavalle 523 · Ubicación compartida/);
+    assert.equal(t.diasSinServicio, 3);
+    assert.equal(t.fotoReferencia, "foto-m");
+    assert.equal(t.zona, "Zona Norte");
+    assert.equal(t.sinVerificar, false);
+    assert.ok(dijo(s.dichos, "Lavalle 523"), "al vecino se le nombra la calle, no el enlace");
+    assert.ok(!dijo(s.dichos, "google.com/maps?q"));
+  });
+});

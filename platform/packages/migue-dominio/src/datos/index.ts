@@ -44,6 +44,7 @@ export {
   crearAlertaAsesor,
   registrarSinRespuesta,
   pedidoAbiertoDe,
+  retiroParaCorregir,
   registrarCumplimiento,
   pedidosParaSeguimiento,
   marcarSeguimientoEnviado,

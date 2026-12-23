@@ -103,7 +103,7 @@ describe("crearGeocodificador", () => {
   it("si la estructurada trajo la calle sin la altura, no insiste: el número no aparece", async () => {
     const { falso, pedidos } = fetchFalso(() => json([LA_CALLE]));
     const ubicar = crearGeocodificador({ fetch: falso });
-    assert.equal(await ubicar("Lamadrid 550"), null);
+    assert.equal(await ubicar("Lamadrid 550"), "no_encontrada");
     assert.equal(pedidos.length, 1);
   });
 
@@ -111,10 +111,10 @@ describe("crearGeocodificador", () => {
     let hora = 0;
     const { falso, pedidos } = fetchFalso(() => json([]));
     const ubicar = crearGeocodificador({ fetch: falso, ahora: () => hora });
-    assert.equal(await ubicar("Junín 450"), null);
+    assert.equal(await ubicar("Junín 450"), "no_encontrada");
     assert.equal(pedidos.length, 2, "la estructurada y el texto libre");
     hora += 5_000;
-    assert.equal(await ubicar("junín 450"), null);
+    assert.equal(await ubicar("junín 450"), "no_encontrada");
     assert.equal(pedidos.length, 2, "la segunda vez no salió");
   });
 
@@ -131,7 +131,8 @@ describe("crearGeocodificador", () => {
     assert.equal(pedidos.length, 2);
   });
 
-  it("nunca lanza: un error de red o un 429 es null, y no se recuerda", async () => {
+  // La diferencia que decide si se le pide la ubicación al vecino.
+  it("nunca lanza: un error de red o un 429 es null —no «no_encontrada»—, y no se recuerda", async () => {
     let hora = 0;
     let modo: "red" | "429" | "ok" = "red";
     const { falso, pedidos } = fetchFalso(() => {
@@ -152,7 +153,7 @@ describe("crearGeocodificador", () => {
   it("un texto sin altura no sale a la red", async () => {
     const { falso, pedidos } = fetchFalso(() => json(UNA_CASA));
     const ubicar = crearGeocodificador({ fetch: falso });
-    assert.equal(await ubicar("cerca de la plaza"), null);
+    assert.equal(await ubicar("cerca de la plaza"), "no_encontrada");
     assert.equal(pedidos.length, 0);
   });
 });

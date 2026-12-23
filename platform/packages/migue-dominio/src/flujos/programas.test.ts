@@ -5,7 +5,7 @@ import {
   flujoProgramaSepara,
   flujoProgramaTransforma,
 } from "./programas.ts";
-import { dijo, efectoDe, simular } from "./_fixtures.ts";
+import { dijo, efectoDe, entrante, simular } from "./_fixtures.ts";
 
 describe("EDUCÁ · talleres y visitas", () => {
   it("con todos los datos en un mensaje registra la solicitud", () => {
@@ -266,5 +266,34 @@ describe("EDUCÁ · el responsable, que se pedía y no se leía", () => {
       { texto: "Escuela Belgrano, Muñecas 215, responsable Ana y 30 chicos" },
     ]);
     assert.equal(efectoDe(s.efectos, "crear_solicitud_programa")!.datos.responsable, "Ana");
+  });
+});
+
+describe("el mapa no encuentra la dirección (correcciones del área, punto 12)", () => {
+  it("vale para los tres programas, y lo que ya contó no se pierde", () => {
+    const casos = [
+      [flujoProgramaEduca, []],
+      [flujoProgramaTransforma, []],
+      [flujoProgramaSepara, [{ seleccion: "fuera" }]],
+    ] as const;
+    for (const [flujo, antes] of casos) {
+      const s = simular(flujo, [
+        ...antes,
+        { texto: "Soy Ana Gomez, tel 381 4440012, Bolivar 350", geo: { noEsta: true, consulta: "Bolivar 350" } },
+        { seleccion: "sin_ubicacion" },
+      ]);
+      assert.ok(dijo(s.dichos, "No encontré esa dirección en el mapa: Bolivar 350"), flujo.nombre);
+      const d = efectoDe(s.efectos, "crear_solicitud_programa")!.datos;
+      assert.equal(d.direccion, "Bolivar 350");
+      assert.equal(d.sinVerificar, true);
+      assert.equal(d.telefonoContacto, "381 4440012");
+      assert.doesNotMatch(d.informacionAdicional ?? "", /sin_ubicacion/, "el id del botón no es un dato");
+    }
+  });
+
+  it("la pregunta por las avenidas no sale al mapa", () => {
+    const texto = "vivo en Bolivar 350";
+    assert.equal(flujoProgramaSepara.lugarParaElMapa!("cobertura", {}, entrante({ texto })), null);
+    assert.equal(flujoProgramaSepara.lugarParaElMapa!("datos_fuera", {}, entrante({ texto }))?.texto, "Bolivar 350");
   });
 });

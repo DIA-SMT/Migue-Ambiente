@@ -61,6 +61,11 @@ export interface Ubicacion {
    * saber la zona de recolección (`zonas.ts`) y para el mapa del panel.
    */
   readonly punto?: { readonly lat: number; readonly lon: number } | null;
+  /**
+   * El mapa no lo encontró y el vecino no mandó su ubicación: se carga como lo
+   * escribió. En el panel lleva la marca «sin verificar en el mapa».
+   */
+  readonly sinVerificar?: boolean;
 }
 
 const POR_PIN = "la ubicación que me mandaste";
@@ -86,6 +91,25 @@ export interface MemoriaUbicacion {
    * calle se perdía y quedaba una esquina sin calle.
    */
   readonly redonda?: string;
+  /**
+   * El lugar que escribió y el mapa no encontró. Mientras está acá, lo que se
+   * le preguntó es si puede mandar la ubicación (ver `ubicacionEnFlujo.ts`).
+   */
+  readonly sinMapa?: LugarSinMapa;
+  /** Cuántas veces se le pidió la ubicación porque el mapa no encontró el lugar. */
+  readonly pedidosDelMapa?: number;
+}
+
+/** Un lugar que espera la ubicación del vecino. */
+export interface LugarSinMapa {
+  readonly tipo: TipoUbicacion;
+  readonly texto: string;
+  readonly legible: string;
+  readonly aproximada: boolean;
+  /** Por dónde escribe: cómo se manda la ubicación cambia con el canal. */
+  readonly canal: Canal;
+  /** Ya contestó algo que no era ni la ubicación ni un «no». */
+  readonly insistida?: boolean;
 }
 
 export type Senal = "no_tiene" | "ya_la_dio" | "pregunta_como";
@@ -113,6 +137,32 @@ function coordenadasValidas(lat: number, lon: number): boolean {
     // 0,0 es lo que manda un GPS que no tiene señal, y queda en el Atlántico.
     !(Math.abs(lat) < 0.01 && Math.abs(lon) < 0.01)
   );
+}
+
+/**
+ * La dirección escrita y, al lado, la ubicación que mandó: la cuadrilla lee la
+ * calle y abre el mapa. El panel vuelve enlace la segunda parte.
+ */
+export function conUbicacionCompartida(escrita: string, compartida: string): string {
+  return `${escrita} · ${compartida}`;
+}
+
+/** Lo que escribió, sin la ubicación compartida. Vacío si sólo mandó la ubicación. */
+export function parteEscrita(direccion: string): string {
+  return direccion.replace(/(?:^|\s*·\s*)Ubicación compartida:.*$/s, "").trim();
+}
+
+/**
+ * La dirección guardada, como se le nombra al vecino: sin el enlace, sin el
+ * «Esquina» ni el «Referencia del vecino:» que se agregan para el equipo.
+ */
+export function direccionParaElVecino(direccion: string): string {
+  // Se cargó sin lugar: no pudo decirlo, y una persona lo está averiguando.
+  if (direccion.trim() === "") return "un lugar que falta confirmar";
+  const escrita = parteEscrita(direccion);
+  if (escrita === "") return "la ubicación que mandaste";
+  if (escrita.startsWith("Referencia del vecino:")) return "el lugar que describiste";
+  return escrita.replace(/^Esquina\s+/, "");
 }
 
 /** El enlace que abre cualquier teléfono en el mapa, sin depender de la app. */

@@ -3035,6 +3035,14 @@ table.tabla-orden td {
   padding: 7px 9px;
 }
 
+/* La dirección sin verificar o corregida: es lo que hay que ver antes de
+   mandar la cuadrilla, así que no va en el gris del renglón de abajo. */
+.marca-orden {
+  color: var(--alerta);
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+
 .solo-imprimir {
   display: none;
 }
@@ -3101,6 +3109,18 @@ table.tabla-orden td {
   table.tabla-orden .sub-fila {
     font-family: inherit;
     font-size: 7.5pt;
+  }
+  table.tabla-orden .marca-orden {
+    font-size: 7.5pt;
+  }
+  /* «Ver en el mapa» en un papel no se puede tocar: sale el enlace. */
+  .hoja-orden .enlace-mapa {
+    font-size: 0;
+  }
+  .hoja-orden .enlace-mapa::after {
+    content: attr(href);
+    font-size: 7.5pt;
+    overflow-wrap: anywhere;
   }
   /* El encabezado de la tabla se repite en cada hoja si una zona ocupa más
      de una. */

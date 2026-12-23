@@ -17,6 +17,7 @@ import { leerTexto, tieneTexto, type Catalogo } from "./datos/catalogo.ts";
 import { registrarSaliente } from "./datos/conversaciones.ts";
 import { opcionesDeCumplimiento } from "./flujos/opciones.ts";
 import type { ResumenPedido } from "./flujos/pedidoActivo.ts";
+import { direccionParaElVecino } from "./reglas/ubicacion.ts";
 import { fechaYHoraLegible } from "./reglas/zonas.ts";
 import { interpolar } from "./texto.ts";
 import { preguntar, type MensajeSaliente } from "./mensajeria.ts";
@@ -40,7 +41,7 @@ export function textoDeSeguimiento(pedido: ResumenPedido, catalogo: Catalogo): s
   const plantilla = tieneTexto(catalogo, CLAVE) ? leerTexto(catalogo, CLAVE) : PREGUNTA;
   return interpolar(plantilla, {
     tipo: pedido.tipo,
-    direccion: pedido.direccion.startsWith("Ubicación compartida") ? "la ubicación que mandaste" : pedido.direccion,
+    direccion: direccionParaElVecino(pedido.direccion),
     vencimiento: pedido.vencimiento ? fechaYHoraLegible(new Date(pedido.vencimiento)) : "hace poco",
   });
 }

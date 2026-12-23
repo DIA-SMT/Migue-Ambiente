@@ -115,6 +115,10 @@ interface Hilo {
  *   `voto_<voto>`, con los pulgares        orquestador.ts:346
  *   `derivada_a_migue`                     orquestador.ts:971
  *   `encuesta_cierre`                      encuestaCierre.ts:50
+ *   `corregir_direccion`                   orquestador.ts, bloque 2d
+ *
+ * `pedido_activo_aviso` no hace falta: va siempre detrás de la respuesta, y acá
+ * cada pregunta se empareja con el PRIMER saliente que le siguió.
  *
  * Faltaban cinco, y el área los veía en crudo entre los nombres legibles: ids
  * internos asomando a la superficie, la misma clase de fuga que el
@@ -134,6 +138,7 @@ const NOMBRE_DE_INTENCION: Readonly<Record<string, string>> = {
   programa_transforma: "TRANSFORMÁ",
   programa_separa: "SEPARÁ",
   consulta_libre: "consulta",
+  corregir_direccion: "corregir la dirección",
   pedir_asesor: "pidió una persona",
   saludo: "saludo",
   despedida: "despedida",

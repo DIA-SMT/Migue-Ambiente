@@ -215,6 +215,31 @@ const foto = (t: Ticket) =>
     ? "no"
     : `sí${t.photo_verdict ? `, ${VEREDICTO_LEGIBLE[t.photo_verdict] ?? t.photo_verdict}` : ""}`;
 
+/** Cómo se nombra en todo el panel la dirección que el mapa no encontró. */
+export const SIN_VERIFICAR = "sin verificar en el mapa";
+
+const sinVerificar = (t: Ticket) => (t.address_unverified ? SIN_VERIFICAR : null);
+
+/**
+ * La corrección de la dirección, si el vecino la corrigió (052): cuándo, y cuál
+ * tenía el pedido. Va también en la orden porque puede haber una impresa con la
+ * dirección vieja, y la cuadrilla tiene que darse cuenta de cuál vale.
+ */
+export function direccionCorregida(t: Ticket): { readonly cuando: string; readonly antes: string } | null {
+  if (!t.address_corrected_at || !t.previous_address) return null;
+  return { cuando: fechaYHora(t.address_corrected_at).replace(" ", " a las "), antes: t.previous_address };
+}
+
+/** «Lavalle 523 · Ubicación compartida: https://…» → «Lavalle 523»: en una línea de papel, el enlace no entra. */
+function sinEnlace(direccion: string): string {
+  return direccion.replace(/\s*·?\s*Ubicación compartida:\s*\S+/i, "").trim() || "una ubicación del mapa";
+}
+
+const corregida = (t: Ticket) => {
+  const c = direccionCorregida(t);
+  return c && `corregida el ${c.cuando}, antes: ${sinEnlace(c.antes)}`;
+};
+
 /** Una columna de la planilla: un dato por columna, para poder filtrar y ordenar en Excel. */
 export interface Columna {
   readonly titulo: string;
@@ -228,6 +253,9 @@ export const COLUMNAS: readonly Columna[] = [
   { titulo: "Dirección", valor: (t) => t.address },
   { titulo: "Barrio", valor: (t) => t.neighborhood ?? null },
   { titulo: "Distrito", valor: (t) => t.district ?? null },
+  { titulo: "Revisar la dirección", valor: sinVerificar },
+  { titulo: "Dirección corregida", valor: (t) => direccionCorregida(t)?.cuando ?? null },
+  { titulo: "Dirección anterior", valor: (t) => t.previous_address ?? null },
   { titulo: "Residuo", valor: residuo },
   { titulo: "Cantidad", valor: (t) => t.quantity },
   { titulo: "Retiro parcial", valor: parcial },
@@ -260,6 +288,10 @@ export interface ColumnaHoja {
   readonly titulo: string;
   readonly principal: (t: Ticket) => string | null;
   readonly secundario?: (t: Ticket) => string | null;
+  /** Lo que hay que ver antes de salir: va en negrita, también en el papel. */
+  readonly marca?: (t: Ticket) => string | null;
+  /** El dato principal es una dirección, que puede traer el enlace de un mapa. */
+  readonly esDireccion?: boolean;
   /** Sólo cuando se piden también los cerrados: si no, dice «En Proceso» en todas las filas. */
   readonly soloConTodos?: boolean;
 }
@@ -271,6 +303,8 @@ export const COLUMNAS_HOJA: readonly ColumnaHoja[] = [
     principal: (t) => t.address,
     secundario: (t) =>
       [t.neighborhood, t.district != null ? `distrito ${t.district}` : null].filter(Boolean).join(" · ") || null,
+    marca: (t) => [sinVerificar(t), corregida(t)].filter(Boolean).join(" · ") || null,
+    esDireccion: true,
   },
   {
     titulo: "Qué",

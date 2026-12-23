@@ -222,6 +222,13 @@ export function diaLegible(iso: string): string {
   return `${DIA_LEGIBLE[dia]} ${d} de ${MES_LEGIBLE[m - 1]}`;
 }
 
+/** «jueves 24/12», para nombrar el día en una línea corta. */
+export function diaConFecha(iso: string): string {
+  const { dia } = enLocal(instanteLocal(iso, 12));
+  const [, m, d] = iso.split("-").map(Number) as [number, number, number];
+  return `${DIA_LEGIBLE[dia]} ${d}/${m}`;
+}
+
 /** «lunes 22 de diciembre a las 16:00», en hora de Tucumán. */
 export function fechaYHoraLegible(fecha: Date): string {
   const { iso, hora, minuto } = enLocal(fecha);

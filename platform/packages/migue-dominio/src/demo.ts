@@ -126,6 +126,7 @@ export function puertosDemo(avisar: (que: string, datos: unknown) => void): Puer
       comentarVoto: async () => false,
       // La demo no guarda tickets: nadie tiene un pedido en curso.
       pedidoAbierto: async () => null,
+      retiroParaCorregir: async () => null,
     },
   };
 }

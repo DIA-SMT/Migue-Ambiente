@@ -178,6 +178,14 @@ describe("repartoPorIntencion", () => {
     assert.equal(r[0]?.n, 1);
   });
 
+  it("el aviso del pedido en curso no se cuenta: acompaña a una respuesta que ya se contó", () => {
+    const r = repartoPorIntencion([
+      msg({ intencion: "consulta_libre" }),
+      msg({ intencion: "pedido_activo_aviso" }),
+    ]);
+    assert.deepEqual(r.map((x) => x.clave), ["consulta_libre"]);
+  });
+
   it("marca «no entendió» como alerta y no como tema", () => {
     const r = repartoPorIntencion([msg({ intencion: "no_entendido" })]);
     assert.equal(r[0]?.tono, "alerta");

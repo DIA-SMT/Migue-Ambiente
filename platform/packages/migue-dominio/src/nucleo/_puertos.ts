@@ -15,7 +15,7 @@ import type { MensajeEntrante, MensajeSaliente, VeredictoFoto } from "../mensaje
 import type { TrazaMensaje } from "../datos/conversaciones.ts";
 import type { MotivoSinRespuesta, Procedencia } from "../datos/registros.ts";
 import { AHORA, catalogoPrueba } from "../flujos/_fixtures.ts";
-import type { ResumenPedido } from "../flujos/pedidoActivo.ts";
+import { INTENCION_DEL_AVISO, type ResumenPedido } from "../flujos/pedidoActivo.ts";
 
 export interface Registro {
   readonly conversacionesAbiertas: number;
@@ -66,13 +66,20 @@ export interface OpcionesPuertos {
   /** Lo que la visión falsa devuelve. null (el default) = «no se pudo». */
   readonly veredictoFoto?: VeredictoFoto | null;
   readonly ahora?: Date;
-  /** El pedido en curso del vecino. null (el default) = no tiene. */
-  readonly pedidoAbierto?: ResumenPedido | null;
+  /** El pedido en curso del vecino. null (el default) = no tiene; un Error, que la consulta falla. */
+  readonly pedidoAbierto?: ResumenPedido | Error | null;
+  /** El retiro al que se le puede corregir la dirección. null (el default) = ninguno. */
+  readonly retiroParaCorregir?: ResumenPedido | null;
+  /** Los efectos que la base rechaza. */
+  readonly efectosQueFallan?: readonly Efecto["tipo"][];
   /**
    * El geocodificador falso: dirección → punto. Ausente, el puerto no existe
-   * (como en la demo); una dirección que no está en el mapa devuelve null.
+   * (como en la demo); una dirección que no está en el mapa es «no_encontrada»,
+   * igual que en el real.
    */
   readonly geocodificar?: ReadonlyMap<string, { lat: number; lon: number }>;
+  /** El geocodificador está caído: contesta null a todo, como el real. */
+  readonly geocodificadorCaido?: boolean;
 }
 
 const TRAZA_IA = {
@@ -144,8 +151,9 @@ export function puertosPrueba(opciones: OpcionesPuertos = {}): PuertosPrueba {
     // registro que las pruebas inspeccionan. Un doble que devolviera null fijo
     // haria que la rama de derivacion no se ejecutara nunca en la suite — el
     // mismo error que ya tuvo `registrarSaliente` cuando no devolvia id.
+    // Y saltea el aviso del pedido en curso, como la consulta de verdad.
     async ultimoOrigenSaliente(_id: string) {
-      const ultimo = registro.salientes.at(-1);
+      const ultimo = registro.salientes.filter((s) => s.traza.intencion !== INTENCION_DEL_AVISO).at(-1);
       return ultimo?.traza.origenRespuesta ?? null;
     },
     async actualizarFlujo(_id: string, flujo: string | null, paso: string | null) {
@@ -156,7 +164,11 @@ export function puertosPrueba(opciones: OpcionesPuertos = {}): PuertosPrueba {
     },
     async aplicarEfectos(efectos: readonly Efecto[], _procedencia: Procedencia) {
       registro.efectos.push(...efectos);
-      return efectos.map((e) => ({ efecto: e.tipo, ok: true, id: `${e.tipo}-1` }));
+      return efectos.map((e) => ({
+        efecto: e.tipo,
+        ok: !(opciones.efectosQueFallan ?? []).includes(e.tipo),
+        id: `${e.tipo}-1`,
+      }));
     },
     async registrarSinRespuesta(o) {
       registro.sinRespuesta.push({ pregunta: o.pregunta, motivo: o.motivo });
@@ -190,7 +202,12 @@ export function puertosPrueba(opciones: OpcionesPuertos = {}): PuertosPrueba {
       return false;
     },
     async pedidoAbierto() {
+      if (opciones.pedidoAbierto instanceof Error) throw opciones.pedidoAbierto;
       return opciones.pedidoAbierto ?? null;
+    },
+    async retiroParaCorregir(_canal, _usuario, ticketId) {
+      const retiro = opciones.retiroParaCorregir ?? null;
+      return ticketId === null || retiro?.id === ticketId ? retiro : null;
     },
   };
 
@@ -245,7 +262,8 @@ export function puertosPrueba(opciones: OpcionesPuertos = {}): PuertosPrueba {
       ? {
           async ubicarDireccion(direccion: string) {
             registro.direccionesUbicadas.push(direccion);
-            return opciones.geocodificar!.get(direccion) ?? null;
+            if (opciones.geocodificadorCaido) return null;
+            return opciones.geocodificar!.get(direccion) ?? "no_encontrada";
           },
         }
       : {}),

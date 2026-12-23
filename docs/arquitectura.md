@@ -122,8 +122,12 @@ OpenStreetMap
 Sale sólo la calle y la altura, nunca el nombre, el teléfono ni el departamento;
 se acepta sólo la casa con la altura pedida, se respeta el límite de una
 consulta por segundo del servicio público y lo ya buscado se recuerda en
-memoria. Si no contesta, el trámite sigue sin zona. Qué dirección se busca lo
-decide cada trámite (`lugarParaElMapa`): la misma que va a guardar como lugar,
+memoria. Distingue dos respuestas: **«no la encontré»**, y el trámite le pide al
+vecino su ubicación (ver [los trámites](#los-trámites)), y **no pude
+preguntar**, y el trámite sigue sin zona y sin pedirle nada, porque el problema es
+nuestro. OpenStreetMap no tiene todas las alturas: medido el 23/12/2026 con
+cuarenta alturas inventadas sobre calles conocidas, encontró 28; en las otras 12
+conoce la calle y no el número. Qué dirección se busca lo decide cada trámite (`lugarParaElMapa`): la misma que va a guardar como lugar,
 y nada más. En «Alguien tira basura», mientras se pide la foto de la patente,
 se busca sólo lo que el vecino presenta como lugar («fue en Lamadrid 550»),
 para no mandar afuera la descripción de un vehículo. `NOMINATIM_URL` apunta a
@@ -153,7 +157,9 @@ flowchart TD
   voto -->|sí| registra["Registra el voto"]
   voto -->|no| pedido{"2c · ¿Contesta por su pedido?<br/>(sí / no al vencer, «ya pasaron»)"}
   pedido -->|sí| cumple["Registra si se cumplió;<br/>si no, avisa al área"]
-  pedido -->|no| flujo{"3 · ¿Hay un trámite a medias?"}
+  pedido -->|no| corrige{"2d · ¿Quiere corregir la<br/>dirección de su retiro?"}
+  corrige -->|sí| cambia["Le pide la nueva y la cambia"]
+  corrige -->|no| flujo{"3 · ¿Hay un trámite a medias?"}
   flujo -->|sí| sigue["Avanza el flujo"]
   flujo -->|no| router["4 · El router clasifica"]
   router --> tramite["Empieza un trámite"]
@@ -182,7 +188,10 @@ Paso a paso, con el archivo donde vive cada cosa:
    el pedido. El paso 2c atiende la respuesta a la pregunta del vencimiento y
    el «ya pasaron» escrito (ver [el pedido en curso](#el-pedido-en-curso-y-el-seguimiento-del-plazo)):
    va antes del trámite a medias porque el botón trae el id de un pedido ya
-   registrado y no tiene nada que ver con lo que se esté pidiendo ahora.
+   registrado y no tiene nada que ver con lo que se esté pidiendo ahora. El 2d,
+   que [corrige la dirección de un retiro](#corregir-la-dirección-de-un-retiro),
+   va ahí por lo mismo, pero no pisa el trámite: le dice al vecino que lo termine
+   primero.
 3. **Los flujos devuelven efectos como datos.** Un trámite es un reductor puro
    ([`flujos/motor.ts`](../platform/packages/migue-dominio/src/flujos/motor.ts)):
    recibe el estado y el mensaje, y devuelve el próximo paso, los mensajes y una
@@ -193,7 +202,10 @@ Paso a paso, con el archivo donde vive cada cosa:
    [`datos/efectos.ts`](../platform/packages/migue-dominio/src/datos/efectos.ts)
    es el único lugar donde la lógica pura se vuelve escritura. Un efecto que
    falla no corta la conversación: el vecino ya recibió su confirmación, y el
-   fallo queda registrado para revisarlo.
+   fallo queda registrado para revisarlo. La excepción es corregir una dirección:
+   ahí los efectos se aplican antes de contestar, y si falla no se confirma. Un
+   vecino que cree que la corrigió no vuelve a avisar, y el camión va a la otra
+   casa.
 5. **El canal entrega.** Cada canal tiene un `renderizar.ts` que traduce los
    `MensajeSaliente` a botones de Telegram, listas de WhatsApp o burbujas del
    chat. Cada saliente queda guardado en `mensajes` con su traza: intención,
@@ -247,6 +259,7 @@ de [`nucleo/_puertos.ts`](../platform/packages/migue-dominio/src/nucleo/_puertos
 | `reclamo_arrojo` | [`reclamoArrojo.ts`](../platform/packages/migue-dominio/src/flujos/reclamoArrojo.ts) | ticket «Vehículo arrojando basura» o «Persona arrojando basura» | `foto_vehiculo` (la patente), `foto_persona` |
 | `programa_educa`, `programa_transforma`, `programa_separa` | [`programas.ts`](../platform/packages/migue-dominio/src/flujos/programas.ts) | solicitud en `program_requests` | — |
 | `pedido_activo` | [`pedidoActivo.ts`](../platform/packages/migue-dominio/src/flujos/pedidoActivo.ts) | nada: muestra el pedido en curso o pasa al asesor | — |
+| `corregir_direccion` | [`corregirDireccion.ts`](../platform/packages/migue-dominio/src/flujos/corregirDireccion.ts) | nada nuevo: cambia la dirección de un retiro ya cargado | — |
 
 **El retiro: qué carga Migue y qué decide un asesor.** Lo definió el área el
 23/12/2026. Pregunta en este orden: qué es, si está embolsado o suelto
@@ -289,9 +302,21 @@ orden: es para quien vive donde las calles no tienen nombre ni altura. Si el
 barrio cruza el borde, no se decide. Se apaga desde Reglas con
 `ubicar_por_barrio`.
 
-Las esquinas todavía no se ubican en el mapa. CIMBA lo hace cruzando el trazado
-de las calles de OpenStreetMap, que baja una vez de Overpass; el 18/12/2026 no
-se pudo bajar desde el entorno de trabajo, y queda pendiente.
+**Cuando el mapa no encuentra la dirección.** Vale para todos los trámites que
+piden una (052, punto 12 de las correcciones del área). El bot dice que no la
+encontró, pide la ubicación con las instrucciones de cada canal y ofrece «No
+puedo». Con la ubicación, el pedido guarda las dos: lo escrito y el enlace del
+mapa. Con «No puedo», se carga lo escrito y queda **sin verificar en el mapa**, que
+se ve en la bandeja, en la ficha, en el pedido de asesor y en la orden del día. Si
+el vecino escribe otra dirección, se busca esa. La pregunta no gasta los intentos
+del paso, y un «no» o un «no quiero» ahí es «no puedo», no «cancelar». Vaciar
+`ubicacion_no_encontrada` desde el panel la apaga: se carga siempre con la
+marca. Una manzana y casa no se pregunta, porque no es algo que un mapa tenga.
+
+Las esquinas todavía no se ubican en el mapa, así que **a quien da una esquina
+siempre se le pide la ubicación**. CIMBA las ubica cruzando el trazado de las
+calles de OpenStreetMap, que baja una vez de Overpass; el 18/12/2026 no se pudo
+bajar desde el entorno de trabajo, y queda pendiente.
 
 **Lo que el vecino ya dijo no se le vuelve a preguntar.** Los trámites que piden
 un lugar leen el mensaje con que el vecino los pidió (`iniciar`) y lo que manda
@@ -389,10 +414,21 @@ alcanzan a los pedidos con plazo prometido, «Pedido No Habitual» y «Falta de
 Recolección», mientras siguen En Proceso.
 
 - **Quien vuelve, vuelve por su pedido.** Si el vecino saluda y tiene un pedido
-  en curso de los últimos 30 días, en vez del menú ve ese pedido y tres
-  salidas: verlo (con el día de la orden y el vencimiento), hacer otro, o
-  hablar con una persona. Si escribe otra cosa, el menú lo suelta y el mensaje
-  sigue su curso.
+  en curso de los últimos 30 días, en vez del menú ve ese pedido y sus
+  salidas: verlo (con el día de la orden y el vencimiento), hacer otro, hablar
+  con una persona y, si es un retiro, corregir la dirección. Si escribe otra cosa,
+  el menú lo suelta y el mensaje sigue su curso.
+- **Se le recuerda con cada respuesta.** Desde la 052 (punto 9 de las correcciones
+  del área), detrás de cada respuesta que no es parte de un trámite va una línea:
+  «📌 Tenés un pedido en curso: retiro de escombros en Lavalle 523, para el jueves
+  24/12». Nombra sólo el último, y el día sólo si no pasó. En los retiros lleva el
+  botón para corregir la dirección. Va detrás de la respuesta y antes de «¿te
+  sirvió?», y se guarda con la intención `pedido_activo_aviso` y sin origen, para
+  que las métricas no lo cuenten como otra respuesta. **No va** al saludar, donde el
+  menú ya lo nombra; en medio de un trámite; al agradecer un voto; ni debajo de un
+  aviso por olor a gas, que no tiene que competir con nada. Vaciar
+  `pedido_activo_aviso` desde el panel lo apaga. Si la consulta a la base falla,
+  la respuesta sale sin el aviso.
 - **Al vencer el plazo, se pregunta.** Un barrido cada cinco minutos
   ([`seguimientoPlazo.ts`](../platform/bots/migue-ambiente/src/seguimientoPlazo.ts)
   para la entrega,
@@ -416,6 +452,34 @@ Recolección», mientras siguen En Proceso.
   buzón de novedades: si el vecino no vuelve a abrir el chat en ese tiempo, no
   la ve. En cualquier canal, un pedido preguntado y sin respuesta aparece así en
   su ficha del panel.
+
+### Corregir la dirección de un retiro
+
+Lo pidió el área (punto 17 de las correcciones del 21/12/2026, 052). Sólo el
+retiro, que es el trámite con zona y día de la orden, y mientras el pedido siga En
+Proceso: hasta que pasa el camión. Se llega con el botón «Corregir la dirección»
+del aviso o del menú, o escribiéndolo («puse mal la dirección, es Lavalle 532»;
+[`reglas/correccion.ts`](../platform/packages/migue-dominio/src/reglas/correccion.ts)).
+
+- **La nueva pasa por los mismos controles que la primera:** altura redonda, otro
+  municipio y mapa.
+- **Si cambia de zona, cambian el día de la orden y el plazo**, y el bot le dice el
+  día nuevo. En la misma zona no cambia nada. Si no se sabe la zona nueva, el
+  pedido queda en la orden que tenía —sacarlo lo dejaría en ninguna— y no se le
+  promete el día.
+- **Queda el rastro.** El ticket guarda la dirección anterior y cuándo se corrigió,
+  y el panel lo muestra en la ficha y en la orden del día. Si se corrige dos
+  veces, queda la última.
+- **Un vecino corrige sólo lo suyo.** El botón trae el id del pedido, pero se busca
+  siempre por el canal y el usuario que escribe, y la escritura lo vuelve a
+  exigir junto con el estado: si el pedido se resolvió un segundo antes, no se
+  cambia.
+- **Si no se pudo guardar, no se le dice que sí.** Se le avisa, y le llega a una
+  persona con las dos direcciones.
+
+La orden del día se arma en el momento: una hoja impresa antes de la corrección
+tiene la dirección vieja. Por eso el buscador de «Pedidos y reclamos» encuentra el
+pedido también por la anterior.
 
 ---
 
@@ -540,7 +604,7 @@ paquete.
 | El día a día | Clima | `/clima` | Los votos del vecino, con la respuesta que valoró al lado |
 | | Interacciones | `/interacciones` | Cada consulta, con la charla completa desplegable |
 | | Pedidos de asesor | `/alertas` | Vecinos que pidieron hablar con una persona, y retiros que decide un asesor, con todos los datos. Desde la ficha se le contesta y se ve si la respuesta le llegó |
-| | Pedidos y reclamos | `/casos` | Tickets y solicitudes, con la foto y su veredicto, si la foto no coincide con lo declarado, la zona, el barrio, el distrito, el día de la orden y lo que contestó el vecino al vencer el plazo. Se filtra por zona |
+| | Pedidos y reclamos | `/casos` | Tickets y solicitudes, con la foto y su veredicto, si la foto no coincide con lo declarado, la zona, el barrio, el distrito, el día de la orden, si la dirección se corrigió o quedó sin verificar en el mapa, y lo que contestó el vecino al vencer el plazo. Se filtra por zona |
 | | Orden del día | `/orden` | Los retiros de un día por zona, más los que quedaron sin zona, para bajar en planilla (CSV) o imprimir una hoja por zona |
 | | Mapa de zonas | `/zonas` | Las zonas Norte y Sur con sus días, los barrios y distritos de CIMBA y los pedidos en curso que tienen punto |
 | | Métricas | `/metricas` | A cuánta gente atendió, cómo resolvió, qué documentos usó, costo y velocidad |
@@ -610,7 +674,7 @@ que crea cada tabla. Cómo se aplican y se prueban está en
 | | `mensajes` | Cada mensaje, entrante o saliente, con su traza | bot | 004 |
 | | `sin_respuesta` | Preguntas que no se pudieron contestar, agrupadas | bot (el panel las resuelve) | 004 |
 | | `valoraciones` | Votos y comentarios del vecino | bot | 022 |
-| **Pedidos** | `tickets` | Retiros y reclamos. Desde la 045, también la zona, el punto, el día de la orden y lo que contestó el vecino al vencer el plazo; desde la 047, el barrio y el distrito; desde la 049, lo que la visión estimó de la foto del retiro y si coincide con lo declarado | bot (el panel cambia el estado) | 000 |
+| **Pedidos** | `tickets` | Retiros y reclamos. Desde la 045, también la zona, el punto, el día de la orden y lo que contestó el vecino al vencer el plazo; desde la 047, el barrio y el distrito; desde la 049, lo que la visión estimó de la foto del retiro y si coincide con lo declarado; desde la 052, si la dirección quedó sin verificar en el mapa y, si el vecino la corrigió, la anterior y cuándo | bot (el panel cambia el estado) | 000 |
 | | `program_requests` | Solicitudes de programas (Educa, Transforma, Separa) | bot | 000 |
 | | `alertas_asesor` | Pedidos de hablar con una persona y, desde la 051, retiros que decide un asesor, con sus datos | bot (el panel los atiende) | 037 |
 | | `respuestas_asesor` | Lo que el asesor le contestó al vecino y si le llegó | panel, con `responder_alerta()` (el bot anota la entrega) | 051 |
@@ -636,7 +700,7 @@ Claves de `configuracion` que conviene conocer:
 | `exclusiones_durante_flujo` | Si una exclusión puede interrumpir un trámite a medias |
 | `orden_hora_corte`, `plazo_desde_hora` | Hasta qué hora un retiro entra en la orden del día, y desde qué hora de ese día corre el plazo |
 | `asesor_dias`, `asesor_desde`, `asesor_hasta` | El horario de los asesores. Fuera de él, el pedido de asesor se toma igual y se le dice al vecino que lo atienden al volver |
-| `geocodificar_direcciones` | Si una dirección escrita se manda a OpenStreetMap para saber su zona |
+| `geocodificar_direcciones` | Si una dirección escrita se manda a OpenStreetMap para saber su zona. Apagada, tampoco se le pide la ubicación a quien escribe una que el mapa no tiene |
 | `ubicar_por_barrio` | Si, sin punto, el barrio que nombra el vecino puede decidir la zona (cuando cae entero en una) |
 
 ---
@@ -655,7 +719,7 @@ Claves de `configuracion` que conviene conocer:
 | **Puertos** | Las dependencias con efectos —base, Redis, modelos— que entran por parámetro al orquestador. En los tests son falsas |
 | **Catálogo** | Lo que el bot consulta en cada mensaje —configuración, textos, reglas, Puntos Verdes, zonas y respuestas fijas—, cargado junto y cacheado 60 s |
 | **Flujo / trámite** | Una conversación con pasos que termina en un pedido: retiro, reclamo o programa |
-| **Efecto** | Lo que un flujo pide hacer en el mundo, devuelto como dato: `crear_ticket`, `crear_solicitud_programa`, `guardar_media`, `crear_alerta_asesor`, `registrar_cumplimiento`, `cerrar_conversacion` |
+| **Efecto** | Lo que un flujo pide hacer en el mundo, devuelto como dato: `crear_ticket`, `crear_solicitud_programa`, `guardar_media`, `crear_alerta_asesor`, `registrar_cumplimiento`, `corregir_direccion`, `cerrar_conversacion` |
 | **Procedencia** | Canal, usuario y conversación de un efecto: de quién es el ticket |
 | **Exclusión** | Un tema con dueño conocido fuera de Ambiente (gas, agua, alumbrado…). Se deriva antes que cualquier otra cosa |
 | **Derivar** | Mandar al vecino a otro lado. A otro organismo, por una exclusión; a Migue, por estar fuera de alcance |
@@ -679,6 +743,8 @@ Claves de `configuracion` que conviene conocer:
 | **Seguimiento del plazo** | La pregunta, al vencer el plazo, de si el servicio se hizo |
 | **Cumplimiento** | Lo que contestó el vecino a esa pregunta: `cumplido` o `incumplido` |
 | **Geocodificar** | Buscar el punto de una dirección escrita, para saber su zona |
+| **Sin verificar en el mapa** | La dirección que el mapa no encontró, o una esquina, de un vecino que no pudo mandar la ubicación. El pedido se cargó con lo que escribió y alguien del área la tiene que mirar |
+| **Aviso del pedido en curso** | La línea que va detrás de cada respuesta a quien tiene un pedido En Proceso |
 | **Altura redonda** | Una altura que termina en 00 («Jujuy al 4000»): una cuadra, no una casa. No se acepta sin decir entre qué calles está |
 | **Barrio / distrito** | Las divisiones de la ciudad del GIS municipal, las mismas que usa CIMBA. Se guardan en cada pedido; un barrio que cae entero en una zona dice la zona |
 | **CIMBA** | El sistema de bacheo de la Dirección de Obras Viales (repo DIA-SMT/CIMBA). Migue usa sus capas de barrios y distritos y sus reglas para buscar direcciones |

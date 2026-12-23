@@ -17,7 +17,7 @@ import {
   type SolicitudPrograma,
   type Ticket,
 } from "@/lib/tipos";
-import { diaCorto, SIN_ZONA, TIPO_RETIRO } from "@/lib/orden";
+import { diaCorto, direccionCorregida, SIN_VERIFICAR, SIN_ZONA, TIPO_RETIRO } from "@/lib/orden";
 import { cambiarEstado, type Resultado } from "./acciones";
 import { FichaCaso } from "./FichaCaso";
 import { Direccion } from "@/componentes/Direccion";
@@ -296,6 +296,23 @@ export function Casos({
                           ) : t.ticket_type === TIPO_RETIRO && !estaCerrado(t) ? (
                             <div className="sub-fila">sin zona</div>
                           ) : null}
+                          {/* Las dos dicen que la dirección hay que mirarla
+                              antes de salir (052). Cerrado el caso ya no son
+                              tarea, y quedan en la ficha. */}
+                          {t.address_unverified && !estaCerrado(t) && (
+                            <span className="chip alerta" style={{ marginTop: 4 }}>
+                              {SIN_VERIFICAR}
+                            </span>
+                          )}
+                          {direccionCorregida(t) && !estaCerrado(t) && (
+                            <span
+                              className="chip curso"
+                              style={{ marginTop: 4 }}
+                              title={`Antes: ${direccionCorregida(t)!.antes}`}
+                            >
+                              dirección corregida
+                            </span>
+                          )}
                         </td>
                         <td>
                           <span className={esEstadoConocido(t.status) ? "chip ok" : "chip pend"}>
@@ -377,6 +394,11 @@ export function Casos({
                           <div className="sub-fila">
                             <Direccion texto={s.address} />
                           </div>
+                        )}
+                        {s.address_unverified && !estaCerrado(s) && (
+                          <span className="chip alerta" style={{ marginTop: 4 }}>
+                            {SIN_VERIFICAR}
+                          </span>
                         )}
                       </td>
                       <td>
