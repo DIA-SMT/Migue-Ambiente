@@ -10,17 +10,38 @@
  *
  * Qué lo distingue del aviso de basural: el basural es un LUGAR donde se
  * acumula basura; esto es alguien —un auto, una camioneta, un vecino— que la
- * tiró, y lo que el área necesita es identificarlo. Por eso pide lo que pedía
- * aquel bot:
+ * tiró, y lo que el área necesita es identificarlo para poder multarlo. Pide:
  *
  *   quien            ¿un vehículo o una persona? (se saltea si lo dijo)
  *   foto_vehiculo    una foto con la patente legible
- *   foto_persona     una foto donde se vea a la persona o de dónde salió
- *   patente          sólo el vehículo: la patente escrita, con formato
- *                    argentino (se saltea si ya la escribió junto a la palabra
- *                    «patente»)
+ *   foto_persona     una foto donde se vea a la persona, o la casa o el negocio
+ *                    de donde salió
+ *   patente          sólo el vehículo con una foto que sirve: la patente escrita,
+ *                    con formato argentino (se saltea si ya la escribió junto a
+ *                    la palabra «patente»)
  *   ubicacion        dónde pasó (se saltea si ya lo dijo)
- *   cuando           qué día y a qué hora, y lo que sepa (la patente, quién)
+ *
+ * SIN UNA FOTO QUE SIRVA NO HAY RECLAMO, HAY UN AVISO (puntos 18 y 19 de las
+ * correcciones del área del 21/12/2026). Sin prueba no se puede multar, y esos
+ * reclamos se mezclaban con los que sí. La visión decide si la foto sirve
+ * (`tieneEvidencia`):
+ *
+ *   - Sirve: se crea el ticket, como siempre.
+ *   - No mandó, no se ve quién fue, o no se pudo analizar: se guarda como «aviso
+ *     sin evidencia clara», que el área mira aparte y puede pasar a reclamo o
+ *     descartar. Se le pide igual el lugar, que sirve para ver dónde se repite.
+ *
+ * AL VECINO NO SE LE DICE cuál de las dos fue: lo pidió el área. Por eso se le
+ * agradece el aviso y nada más. Y por eso el bot ya no ofrece seguir «sin foto»:
+ * la pide, y si el vecino dice que no la tiene, sigue.
+ *
+ * Una foto que no sirve se pide de nuevo UNA vez. Una que no se pudo analizar,
+ * no: el problema es nuestro. Con la visión apagada, entonces, todo entra como
+ * aviso.
+ *
+ * LA FECHA Y LA HORA SE GUARDAN SOLAS (punto 18): el momento en que mandó la
+ * foto, o en que empezó a avisar si no mandó. Antes se preguntaba «¿qué día y a
+ * qué hora pasó?». Si el vecino lo cuenta igual («anoche»), queda en su relato.
  *
  * LO QUE YA DIJO NO SE VUELVE A PREGUNTAR, y el lugar se lee según lo que se le
  * acaba de pedir (al probarlo, en diciembre de 2026, el bot preguntaba «¿Dónde
@@ -31,42 +52,36 @@
  *     escombros en 9 de Julio y Matheu» ya dice dónde.
  *   - Mientras se le pregunta quién fue o se le pide la foto, sólo el lugar que
  *     PRESENTA como lugar —«fue en Lamadrid 550»—, un pin o un enlace. Ahí el
- *     bot le pide que cuente la patente o cómo era el vehículo, y no hay padrón
- *     de calles que distinga «Lamadrid 550» de «un Corsa 2008».
- *   - En el paso de cuándo, sólo un pin o un enlace, que corrigen el lugar: lo
- *     demás es lo que cuenta de cuándo pasó.
+ *     vecino cuenta la patente o cómo era el vehículo, y no hay padrón de calles
+ *     que distinga «Lamadrid 550» de «un Corsa 2008».
  *
  * El orquestador busca en el mapa exactamente eso (`lugarParaElMapa`): lo que
  * no se va a guardar como lugar no sale a buscarse.
  *
- * La foto se verifica con visión y con un criterio más estricto que en los
- * otros trámites: en un vehículo, si no se lee la patente, se pide otra UNA
- * vez. Pero no bloquea: quien no tiene foto puede escribir «sin foto» y contar
- * lo que vio. Sin foto el reclamo vale menos, pero no vale cero, y el bot
- * anterior dejaba afuera a ese vecino (el documento del área lo marca como un
- * punto a revisar: «sin foto no hay pedido»).
- *
- * LA PATENTE, ESCRITA Y VÁLIDA (correcciones del área del 21/12/2026, punto
- * 10). En la prueba se aceptó «sin foto, patente 21312321423»: once dígitos
- * no son una patente, y sin patente no hay multa. Ahora, para un vehículo, se
- * le explica que la foto tiene que mostrar la patente legible y se le pide
- * escrita; si no tiene un formato argentino (`reglas/patente.ts`), se le pide
- * de nuevo. Va a las notas del ticket.
+ * LA PATENTE, ESCRITA Y VÁLIDA (punto 10 de las mismas correcciones). En la
+ * prueba se aceptó «patente 21312321423»: once dígitos no son una patente, y sin
+ * patente no hay multa. Para un vehículo se pide escrita, además de legible en
+ * la foto; si no tiene un formato argentino (`reglas/patente.ts`), se pide de
+ * nuevo. Va a las notas del ticket. A la tercera que no sale bien se carga igual,
+ * con la que el modelo leyó en la foto, marcada para que alguien la confirme: la
+ * prueba está, y hasta el 23/12/2026 ese reclamo se perdía. Sin una foto que sirva
+ * no se pide: no hay multa que labrar, y el vecino quedaría trabado por un dato
+ * que no tiene.
  *
  * No promete fecha. Una denuncia no tiene el plazo de un retiro: el ticket
  * lleva el vencimiento de siempre para que el panel lo ordene, pero el texto
  * al vecino no lo nombra.
  */
 import { calcularVencimiento } from "../reglas/sla.ts";
+import { diceCuando } from "../reglas/cuando.ts";
 import { patenteEn, patenteNombrada } from "../reglas/patente.ts";
 import {
-  leerUbicacion,
   ubicacionDelPrimerMensaje,
   ubicacionNombrada,
   type MemoriaUbicacion,
   type Ubicacion,
 } from "../reglas/ubicacion.ts";
-import { configSla, leerTexto, tieneTexto } from "../datos/catalogo.ts";
+import { configSla, textoConRespaldo } from "../datos/catalogo.ts";
 import { interpolar, normalizar, recortar, sinPuntoFinal } from "../texto.ts";
 import { decir, preguntar, textoEfectivo } from "../mensajeria.ts";
 import type { CategoriaFoto, EstadoVeredicto, MensajeEntrante, MensajeSaliente } from "../mensajeria.ts";
@@ -107,45 +122,68 @@ interface DatosArrojo extends DatosFlujo {
   readonly fotoVeredicto?: EstadoVeredicto | null;
   readonly fotoCategoria?: CategoriaFoto | null;
   readonly fotoDetalle?: string | null;
+  /** Cuándo mandó la foto que quedó, y cuándo empezó a avisar. ISO. */
+  readonly fotoEn?: string;
+  readonly avisoEn?: string;
   /**
    * El lugar que ya se le confirmó con «Anoté el lugar», para no repetírselo
    * en el mensaje siguiente.
    */
   readonly lugarAnunciado?: string;
-  /** Ya se le pidió otra foto una vez (o se le recordó que la mande). */
+  /** Ya se le recordó una vez que mande la foto. */
+  readonly fotoRecordada?: boolean;
+  /** Ya se le pidió otra una vez, porque la que mandó no servía. */
   readonly fotoRepreguntada?: boolean;
-  /** Lo que contó, turno a turno. Va a las notas del ticket. */
+  /** Lo que contó, turno a turno. Va a las notas del ticket, o al aviso. */
   readonly relato?: string;
   /** La patente del vehículo, con formato argentino: «AB 123 CD». */
   readonly patente?: string;
+  /** Cuántas veces contestó algo que no es una patente. */
+  readonly patentesFallidas?: number;
 }
 
 // ---------------------------------------------------------------------------
-// Textos de respaldo: los usa el bot si el deploy llega antes que la 045.
+// Textos de respaldo: los usa el bot si el deploy llega antes que la migración.
 // ---------------------------------------------------------------------------
 
 const PEDIR_QUIEN = "Contame, ¿quién estaba tirando la basura?";
 const PEDIR_FOTO_VEHICULO =
-  "Mandame una foto del vehículo donde se lea la patente. Si no tenés, escribí «sin foto» y contame la patente o cómo era.";
+  "📸 Mandame una foto del vehículo donde se lea la patente. La necesitamos para poder hacer la multa.";
 const PEDIR_FOTO_PERSONA =
-  "Mandame una foto donde se vea a la persona o de dónde salió (la casa, el negocio). Si no tenés, escribí «sin foto» y lo registro igual.";
+  "📸 Mandame una foto donde se vea a la persona, o la casa o el negocio de donde salió. La necesitamos para poder hacer la multa.";
+const RECORDAR_FOTO = "Me falta la foto 📸 Si la tenés, mandámela. Si no, contame qué viste.";
 const PEDIR_UBICACION =
   "¿Dónde pasó? Una dirección con altura, una esquina o la ubicación de Google Maps.";
-const PEDIR_CUANDO =
-  "¿Qué día y a qué hora pasó? Si sabés algo más —la patente, quién fue, de qué casa salió—, contámelo también.";
 /** Respaldo de `arrojo_pedir_patente`, con el texto del área. */
 const PEDIR_PATENTE =
   "Para poder labrar la multa necesitamos que en la foto se vea la patente del vehículo y que el número se lea con claridad.\n\nEscribinos también la patente. Por ejemplo: AB 123 CD o ABC 123.";
 const CONFIRMACION =
   "✅ Registré tu reclamo en {direccion}. El equipo de Ambiente lo va a revisar. Gracias por avisar.";
+const CONFIRMACION_AVISO = "✅ Registramos tu aviso. Gracias por avisarnos.";
 const FOTO_NO_SIRVE_VEHICULO =
-  "En la foto veo {detalle}, y no llego a leer la patente. ¿Tenés otra donde se lea? Si no, escribí «sin foto».";
+  "En la foto veo {detalle}, y no llego a leer la patente. ¿Tenés otra donde se lea?";
 const FOTO_NO_SIRVE_PERSONA =
-  "En la foto veo {detalle}. ¿Tenés otra donde se vea a la persona o de dónde salió? Si no, escribí «sin foto».";
+  "En la foto veo {detalle}. ¿Tenés otra donde se vea a la persona, o la casa o el negocio de donde salió?";
 
-function texto(ctx: ContextoFlujo, clave: string, respaldo: string): string {
-  return tieneTexto(ctx.catalogo, clave) ? leerTexto(ctx.catalogo, clave) : respaldo;
-}
+/** Las dos claves van escritas enteras: es lo que busca `catalogo.claves.test.ts`. */
+const TEXTOS_DE_LA_FOTO: Readonly<
+  Record<Quien, { pedir: readonly [string, string]; noSirve: readonly [string, string] }>
+> = {
+  vehiculo: {
+    pedir: ["arrojo_pedir_foto_vehiculo", PEDIR_FOTO_VEHICULO],
+    noSirve: ["arrojo_foto_no_sirve_vehiculo", FOTO_NO_SIRVE_VEHICULO],
+  },
+  persona: {
+    pedir: ["arrojo_pedir_foto_persona", PEDIR_FOTO_PERSONA],
+    noSirve: ["arrojo_foto_no_sirve_persona", FOTO_NO_SIRVE_PERSONA],
+  },
+};
+
+const texto = (ctx: ContextoFlujo, clave: string, respaldo: string): string =>
+  textoConRespaldo(ctx.catalogo, clave, respaldo);
+
+/** Cuántas veces se le pide la patente escrita antes de seguir con la de la foto. */
+const INTENTOS_DE_PATENTE = 3;
 
 const OPCIONES_QUIEN = [
   { id: "vehiculo", etiqueta: "Un vehículo" },
@@ -169,13 +207,33 @@ export function quienDe(textoVecino: string): Quien | null {
   return null;
 }
 
+/**
+ * ¿Hay una foto que sirva de prueba? Sólo si la visión lo dijo: «dudosa» es que
+ * se ve el vehículo y no la patente, o la basura y no quién la tiró, y
+ * `no_evaluada`, que nadie la miró. Qué es «válida» en cada caso está en
+ * `instruccionesDeArrojo` (`ia/vision.ts`).
+ */
+function tieneEvidencia(d: DatosArrojo): boolean {
+  return d.fotoReferencia != null && d.fotoVeredicto === "valida";
+}
+
+const mandoFoto = (entrante: MensajeEntrante) => entrante.media?.tipo === "imagen";
+
+/** ¿Mandó una foto y nada más? No contesta lo que se le preguntó, y no es un error suyo. */
+const soloFoto = (entrante: MensajeEntrante) => mandoFoto(entrante) && textoEfectivo(entrante) === "";
+
 function conFoto(d: DatosArrojo, entrante: MensajeEntrante): DatosArrojo {
   if (entrante.media?.tipo !== "imagen") return d;
   const v = entrante.media.veredicto ?? null;
+  const veredicto = v?.veredicto ?? "no_evaluada";
+  // Una que ya sirve no se cambia por otra que no: en un álbum, la segunda
+  // puede ser el montón de basura y la primera la patente.
+  if (tieneEvidencia(d) && veredicto !== "valida") return d;
   return {
     ...d,
     fotoReferencia: entrante.media.referencia,
-    fotoVeredicto: v?.veredicto ?? "no_evaluada",
+    fotoEn: entrante.recibidoEn.toISOString(),
+    fotoVeredicto: veredicto,
     fotoCategoria: v?.categoria ?? null,
     fotoDetalle: v?.detalle ?? null,
   };
@@ -190,11 +248,13 @@ function conRelato(d: DatosArrojo, entrante: MensajeEntrante): DatosArrojo {
 
 const turnoDe = (entrante: MensajeEntrante) => ({ texto: entrante.texto ?? "", media: entrante.media ?? null });
 
-/** Un pin o un enlace de Google Maps, y nada más. */
-function pinOEnlace(entrante: MensajeEntrante): Ubicacion | null {
-  const leida = leerUbicacion(turnoDe(entrante)).ubicacion;
-  return leida !== null && (leida.tipo === "coordenadas" || leida.tipo === "enlace") ? leida : null;
-}
+/**
+ * ¿El mensaje trae algo para el relato, además del lugar? «Lamadrid 550, anoche»
+ * es casi sólo la dirección, pero cuándo pasó no se pregunta en ningún paso: si
+ * no se guarda ahí, se pierde.
+ */
+const traeRelato = (entrante: MensajeEntrante, lugar: Ubicacion): boolean =>
+  cuentaAlgoMas(entrante, lugar) || diceCuando(entrante.texto ?? "");
 
 /**
  * Anota un lugar dicho antes de que se lo pregunte. null si no se acepta: una
@@ -223,7 +283,7 @@ function conLugarYRelato(
   const nombrada = ubicacionNombrada(turnoDe(entrante));
   const anotado = nombrada === null ? null : conLugar(ctx, d, nombrada, entrante);
   if (nombrada === null || anotado === null) return { datos: conRelato(d, entrante), lugar: null };
-  return { datos: cuentaAlgoMas(entrante, nombrada) ? conRelato(anotado, entrante) : anotado, lugar: nombrada };
+  return { datos: traeRelato(entrante, nombrada) ? conRelato(anotado, entrante) : anotado, lugar: nombrada };
 }
 
 /** La dirección que el orquestador busca en el mapa: la que va a leer el paso. */
@@ -233,7 +293,7 @@ function lugarParaElMapa(
   entrante: MensajeEntrante,
 ): LugarParaElMapa | null {
   if (paso === null || paso === "ubicacion") return direccionParaUbicar(datos, entrante);
-  if (paso === "cuando" || entrante.seleccion != null) return null;
+  if (entrante.seleccion != null) return null;
   return paraElMapa(ubicacionNombrada(turnoDe(entrante)));
 }
 
@@ -250,32 +310,95 @@ function diceQueNoTieneFoto(textoTurno: string): boolean {
   );
 }
 
-/**
- * ¿La foto no sirve como prueba? Con un vehículo, también «dudosa»: es lo que
- * dice el modelo cuando ve el auto pero no lee la patente, y sin patente no hay
- * a quién multar. Con una persona, sólo si no tiene nada que ver.
- */
-function fotoNoSirve(quien: Quien, veredicto: EstadoVeredicto | null | undefined): boolean {
-  if (veredicto === "no_corresponde") return true;
-  return quien === "vehiculo" && veredicto === "dudosa";
-}
-
 // ---------------------------------------------------------------------------
 // Cierre
 // ---------------------------------------------------------------------------
 
+/**
+ * La patente para las notas del reclamo. Si el vecino no la pudo escribir, va la
+ * que el modelo dijo que se lee en la foto, y se dice de dónde salió: una multa
+ * no se puede labrar con lo que leyó un modelo sin que alguien lo mire.
+ */
+function notaDePatente(d: DatosArrojo): string | null {
+  if (d.patente) return `Patente: ${d.patente}.`;
+  if (d.quien !== "vehiculo") return null;
+  const enLaFoto = patenteEn(d.fotoDetalle ?? "");
+  return enLaFoto === null
+    ? "El vecino no pudo escribir la patente: mirala en la foto."
+    : `Patente leída de la foto: ${enLaFoto}. El vecino no la pudo escribir: confirmala en la foto.`;
+}
+
+/**
+ * Cierra con un reclamo si hay una foto que sirva, y si no con un aviso. Lo que
+ * se le dice al vecino no nombra la diferencia (ver la cabecera).
+ */
 function cerrar(
   ctx: ContextoFlujo,
   d: DatosArrojo,
   lugar: Lugar | null,
   entrante: MensajeEntrante,
 ): Transicion & { tipo: "terminar" } {
-  const quien = d.quien ?? "persona";
   const fotoReferencia = d.fotoReferencia ?? null;
+  const conMedia: Efecto[] =
+    fotoReferencia === null
+      ? []
+      : [{ tipo: "guardar_media", referencia: fotoReferencia, proposito: "reclamo_arrojo" }];
+  return tieneEvidencia(d)
+    ? cerrarConReclamo(ctx, d, lugar, entrante, conMedia)
+    : cerrarConAviso(ctx, d, lugar, conMedia);
+}
+
+const avisadoEn = (ctx: ContextoFlujo, d: DatosArrojo): Date =>
+  new Date(d.fotoEn ?? d.avisoEn ?? ctx.ahora);
+
+function cerrarConAviso(
+  ctx: ContextoFlujo,
+  d: DatosArrojo,
+  lugar: Lugar | null,
+  conMedia: readonly Efecto[],
+): Transicion & { tipo: "terminar" } {
+  const territorio = territorioDelLugar(ctx, lugar);
+  return {
+    tipo: "terminar",
+    // Sin lugar tampoco se crea un pedido de asesor, como en los demás trámites:
+    // el vecino no espera un servicio, y no hay con qué ir a buscar a nadie.
+    mensajes: [decir(texto(ctx, "arrojo_aviso_confirmacion", CONFIRMACION_AVISO), "nada")],
+    efectos: [
+      {
+        tipo: "crear_aviso",
+        datos: {
+          quien: d.quien ?? "persona",
+          direccion: lugar?.texto ?? null,
+          sinVerificar: lugar?.sinVerificar === true,
+          punto: lugar?.punto ?? null,
+          zona: territorio.zona?.nombre ?? null,
+          barrio: territorio.barrio,
+          distrito: territorio.distrito?.numero ?? null,
+          relato: d.relato ?? null,
+          patente: d.patente ?? patenteNombrada(d.relato ?? ""),
+          nota: lugar === null ? null : notaDeUbicacion(lugar),
+          fotoReferencia: d.fotoReferencia ?? null,
+          fotoVeredicto: d.fotoVeredicto ?? null,
+          fotoCategoria: d.fotoCategoria ?? null,
+          fotoDetalle: d.fotoDetalle ?? null,
+          avisadoEn: avisadoEn(ctx, d),
+        },
+      },
+      ...conMedia,
+    ],
+  };
+}
+
+function cerrarConReclamo(
+  ctx: ContextoFlujo,
+  d: DatosArrojo,
+  lugar: Lugar | null,
+  entrante: MensajeEntrante,
+  conMedia: readonly Efecto[],
+): Transicion & { tipo: "terminar" } {
   const notas = [
     notaDeUbicacion(lugar),
-    fotoReferencia === null ? "Sin foto." : null,
-    d.patente ? `Patente: ${d.patente}.` : null,
+    notaDePatente(d),
     d.relato ? `Lo que contó el vecino: «${recortar(d.relato, 800)}»` : null,
   ].filter((n): n is string => n !== null);
 
@@ -283,30 +406,29 @@ function cerrar(
     {
       tipo: "crear_ticket",
       datos: {
-        tipo: quien === "vehiculo" ? "Vehículo arrojando basura" : "Persona arrojando basura",
+        tipo: d.quien === "vehiculo" ? "Vehículo arrojando basura" : "Persona arrojando basura",
         direccion: lugar?.texto ?? "",
         tipoResiduo: null,
         cantidadValor: null,
         cantidadUnidad: null,
         excedeLimite: false,
         retiroParcial: false,
-        fotoReferencia,
+        fotoReferencia: d.fotoReferencia ?? null,
         diasSinServicio: null,
         vencimiento: calcularVencimiento(ctx.ahora, configSla(ctx.catalogo)),
         derivadoA: null,
-        fotoVeredicto: d.fotoVeredicto ?? (fotoReferencia ? "no_evaluada" : null),
+        fotoVeredicto: d.fotoVeredicto ?? null,
         fotoCategoria: d.fotoCategoria ?? null,
         fotoDetalle: d.fotoDetalle ?? null,
         notas: notas.length > 0 ? notas.join(" ") : null,
         ...territorioParaElTicket(territorioDelLugar(ctx, lugar)),
         punto: lugar?.punto ?? null,
         sinVerificar: lugar?.sinVerificar === true,
+        avisadoEn: avisadoEn(ctx, d),
       },
     },
+    ...conMedia,
   ];
-  if (fotoReferencia !== null) {
-    efectos.push({ tipo: "guardar_media", referencia: fotoReferencia, proposito: "reclamo_arrojo" });
-  }
 
   if (lugar === null) {
     efectos.push(alertaSinUbicacion(entrante, d.memoriaUbicacion ?? {}, "reclamo por arrojo de basura"));
@@ -322,61 +444,62 @@ function cerrar(
   };
 }
 
-/** Qué falta después de la patente: el lugar, o directamente cuándo pasó. */
-function despuesDeLaPatente(d: DatosArrojo): Transicion {
-  return { tipo: "avanzar", a: d.ubicacion ? "cuando" : "ubicacion", datos: d };
-}
-
 /**
- * Qué falta después de la foto. Un vehículo pasa por la patente, salvo que ya
- * la haya escrito diciendo que es la patente («patente AB 123 CD»).
+ * Qué falta, después de la foto o del lugar. La patente sólo si hay una foto que
+ * sirve, no si ya la escribió diciendo que es la patente («patente AB 123 CD»), y
+ * no más de `INTENTOS_DE_PATENTE` veces.
  */
-function despuesDeLaFoto(d: DatosArrojo): Transicion {
-  if (d.quien !== "vehiculo" || d.patente) return despuesDeLaPatente(d);
-  const yaDicha = patenteNombrada(d.relato ?? "");
-  if (yaDicha !== null) return despuesDeLaPatente({ ...d, patente: yaDicha });
-  return { tipo: "avanzar", a: "patente", datos: d };
+function loQueFalta(ctx: ContextoFlujo, d: DatosArrojo, entrante: MensajeEntrante): Transicion {
+  const seAgoto = (d.patentesFallidas ?? 0) >= INTENTOS_DE_PATENTE;
+  if (d.quien === "vehiculo" && tieneEvidencia(d) && !d.patente && !seAgoto) {
+    const yaDicha = patenteNombrada(d.relato ?? "");
+    if (yaDicha === null) return { tipo: "avanzar", a: "patente", datos: d };
+    return loQueFalta(ctx, { ...d, patente: yaDicha }, entrante);
+  }
+  if (!d.ubicacion) return { tipo: "avanzar", a: "ubicacion", datos: d };
+  return cerrar(ctx, d, d.ubicacion, entrante);
 }
 
-/** El paso de la foto, igual para los dos casos salvo el texto y el criterio. */
+/** El paso de la foto, igual para los dos casos salvo los textos. */
 function pasoFoto(quien: Quien) {
-  const clave = quien === "vehiculo" ? "arrojo_pedir_foto_vehiculo" : "arrojo_pedir_foto_persona";
-  const respaldo = quien === "vehiculo" ? PEDIR_FOTO_VEHICULO : PEDIR_FOTO_PERSONA;
+  const { pedir, noSirve } = TEXTOS_DE_LA_FOTO[quien];
   return {
-    abrir: (ctx: ContextoFlujo) => [decir(texto(ctx, clave, respaldo), "imagen")],
+    abrir: (ctx: ContextoFlujo) => [decir(texto(ctx, ...pedir), "imagen")],
     maxIntentos: 4,
     procesar: (ctx: ContextoFlujo, datos: DatosFlujo, entrante: MensajeEntrante): Transicion => {
       const previo = datos as DatosArrojo;
-      const escrito = textoEfectivo(entrante);
 
-      if (entrante.media?.tipo === "imagen") {
+      if (mandoFoto(entrante)) {
         const d = conLugarYRelato(ctx, conFoto(previo, entrante), entrante).datos;
-        const v = entrante.media.veredicto ?? null;
-        if (fotoNoSirve(quien, v?.veredicto) && previo.fotoRepreguntada !== true) {
+        const seVioYNoSirve = !tieneEvidencia(d) && d.fotoVeredicto !== "no_evaluada";
+        if (seVioYNoSirve && previo.fotoRepreguntada !== true) {
           return {
             tipo: "repetir",
             datos: { ...d, fotoRepreguntada: true },
             mensaje: decir(
-              interpolar(quien === "vehiculo" ? FOTO_NO_SIRVE_VEHICULO : FOTO_NO_SIRVE_PERSONA, {
-                detalle: sinPuntoFinal(v?.detalle) ?? "otra cosa",
-              }),
+              interpolar(texto(ctx, ...noSirve), { detalle: sinPuntoFinal(d.fotoDetalle) ?? "otra cosa" }),
               "imagen",
             ),
           };
         }
-        return despuesDeLaFoto(d);
+        return loQueFalta(ctx, d, entrante);
       }
 
-      // Sin foto: si lo dice, o si ya se le recordó una vez, se sigue igual con
-      // lo que haya contado. Si había mandado una que no servía, queda ésa.
+      // Sin foto: si dice que no tiene, o si ya se le recordó una vez, se sigue
+      // con lo que haya contado. Si había mandado una que no servía, queda ésa.
       // Si lo que mandó es el lugar, se anota y se le recuerda la foto: el
       // recordatorio cuenta, así a la próxima se sigue aunque no la tenga.
+      const escrito = textoEfectivo(entrante);
+      const noTiene = diceQueNoTieneFoto(escrito);
+      // «no tengo», solo, no es algo que haya contado.
+      if (noTiene && escrito.trim().split(/\s+/).length <= 4) return loQueFalta(ctx, previo, entrante);
       const { datos: d, lugar } = conLugarYRelato(ctx, previo, entrante);
-      if (diceQueNoTieneFoto(escrito) || previo.fotoRepreguntada === true) return despuesDeLaFoto(d);
+      const yaSeLePidio = previo.fotoRecordada === true || previo.fotoRepreguntada === true;
+      if (noTiene || yaSeLePidio) return loQueFalta(ctx, d, entrante);
       return {
         tipo: "repetir",
-        datos: { ...d, fotoRepreguntada: true, ...(lugar ? { lugarAnunciado: lugar.texto } : {}) },
-        mensaje: decir(conEco(lugar, "¿Me mandás la foto? Si no tenés, escribí «sin foto» y sigo igual."), "imagen"),
+        datos: { ...d, fotoRecordada: true, ...(lugar ? { lugarAnunciado: lugar.texto } : {}) },
+        mensaje: decir(conEco(lugar, texto(ctx, "arrojo_recordar_foto", RECORDAR_FOTO)), "imagen"),
       };
     },
   };
@@ -397,7 +520,10 @@ export const flujoReclamoArrojo: DefinicionFlujo = {
    * lugar se le confirma enseguida, para que sepa que quedó anotado.
    */
   iniciar: (ctx, datos, entrante): Arranque => {
-    let d = datos as DatosArrojo;
+    let d: DatosArrojo = {
+      ...(datos as DatosArrojo),
+      avisoEn: (entrante?.recibidoEn ?? ctx.ahora).toISOString(),
+    };
     const mensajes: MensajeSaliente[] = [];
     if (entrante !== null && entrante.seleccion == null) {
       const escrito = entrante.texto ?? "";
@@ -439,16 +565,25 @@ export const flujoReclamoArrojo: DefinicionFlujo = {
     foto_persona: pasoFoto("persona"),
 
     // Sólo el vehículo. Lo que conteste tiene que ser una patente argentina;
-    // si no, se le pide de nuevo con el mismo texto, que trae los ejemplos.
+    // si no, se le pide de nuevo con el mismo texto, que trae los ejemplos. Los
+    // intentos los cuenta el paso y no el motor, que al agotarlos cierra el
+    // trámite sin registrar nada.
     patente: {
       abrir: (ctx) => [decir(texto(ctx, "arrojo_pedir_patente", PEDIR_PATENTE), "texto")],
-      maxIntentos: 3,
       procesar: (ctx, datos, entrante): Transicion => {
-        const previo = conFoto(datos as DatosArrojo, entrante);
-        const { datos: d } = conLugarYRelato(ctx, previo, entrante);
+        const { datos: previo } = conLugarYRelato(ctx, datos as DatosArrojo, entrante);
         const patente = patenteEn(textoEfectivo(entrante));
-        if (patente !== null) return despuesDeLaPatente({ ...d, patente });
-        return { tipo: "repetir", datos: d, mensaje: decir(texto(ctx, "arrojo_pedir_patente", PEDIR_PATENTE), "texto") };
+        if (patente !== null) return loQueFalta(ctx, { ...previo, patente }, entrante);
+        // Las fotos que siguen de un álbum no son un intento fallido.
+        const patentesFallidas = (previo.patentesFallidas ?? 0) + (soloFoto(entrante) ? 0 : 1);
+        const d = { ...previo, patentesFallidas };
+        if (patentesFallidas >= INTENTOS_DE_PATENTE) return loQueFalta(ctx, d, entrante);
+        return {
+          tipo: "repetir",
+          datos: d,
+          mensaje: decir(texto(ctx, "arrojo_pedir_patente", PEDIR_PATENTE), "texto"),
+          sinContar: true,
+        };
       },
     },
 
@@ -460,10 +595,17 @@ export const flujoReclamoArrojo: DefinicionFlujo = {
       maxIntentos: INTENTOS_DE_UBICACION,
       aceptaUnNo: aceptaUnNoSiFaltaElMapa,
       procesar: (ctx, datos, entrante): Transicion => {
-        const d = datos as DatosArrojo;
-        const paso = resolverUbicacion(ctx, d.memoriaUbicacion, entrante);
+        // La foto que aparece recién acá también cuenta: puede ser la que hace
+        // la diferencia entre un reclamo y un aviso.
+        const d = conFoto(datos as DatosArrojo, entrante);
+        const paso = resolverUbicacion(ctx, d.memoriaUbicacion, entrante, { fotoRecibida: mandoFoto(entrante) });
         if (paso.tipo === "ubicada") {
-          return { tipo: "avanzar", a: "cuando", datos: { ...d, ubicacion: paso.ubicacion, memoriaUbicacion: paso.memoria } };
+          const conTodo = traeRelato(entrante, paso.ubicacion) ? conRelato(d, entrante) : d;
+          return loQueFalta(
+            ctx,
+            { ...conTodo, ubicacion: paso.ubicacion, memoriaUbicacion: paso.memoria },
+            entrante,
+          );
         }
         // Otro municipio: no se carga (punto 13 de las correcciones del área).
         if (paso.tipo === "fuera_de_la_ciudad") {
@@ -471,48 +613,15 @@ export const flujoReclamoArrojo: DefinicionFlujo = {
         }
         // El lugar que se entendió y falta ubicar en el mapa no es relato.
         const esSoloElLugar =
-          paso.tipo === "falta" && paso.leido !== undefined && !cuentaAlgoMas(entrante, paso.leido);
+          paso.tipo === "falta" && paso.leido !== undefined && !traeRelato(entrante, paso.leido);
         const conTodo = { ...(esSoloElLugar ? d : conRelato(d, entrante)), memoriaUbicacion: paso.memoria };
         if (paso.tipo === "sin_salida") return cerrar(ctx, conTodo, null, entrante);
         return {
           tipo: "repetir",
           datos: conTodo,
           mensaje: paso.mensaje,
-          sinContar: paso.sinContar === true,
+          sinContar: paso.sinContar === true || soloFoto(entrante),
         };
-      },
-    },
-
-    cuando: {
-      abrir: (ctx, datos) => {
-        const d = datos as DatosArrojo;
-        const lugar = d.ubicacion;
-        const mensajes: MensajeSaliente[] = [];
-        if (lugar && lugar.texto !== d.lugarAnunciado) mensajes.push(decir(`Anoté el lugar: ${lugar.legible}.`, "nada"));
-        mensajes.push(decir(texto(ctx, "arrojo_pedir_cuando", PEDIR_CUANDO), "texto"));
-        return mensajes;
-      },
-      procesar: (ctx, datos, entrante): Transicion => {
-        const d = conFoto(datos as DatosArrojo, entrante);
-        // Un pin o un enlace acá corrige el lugar; lo que se pregunta sigue
-        // siendo cuándo pasó.
-        const leida = pinOEnlace(entrante);
-        const corregido = leida === null ? null : conLugar(ctx, d, leida, entrante);
-        if (corregido !== null) {
-          return {
-            tipo: "repetir",
-            datos: corregido,
-            mensaje: decir(conEco(leida, "¿Qué día y a qué hora pasó?"), "texto"),
-          };
-        }
-        if (textoEfectivo(entrante) === "") {
-          return {
-            tipo: "repetir",
-            datos: d,
-            mensaje: decir("Contame con palabras qué día y a qué hora pasó, aunque sea aproximado.", "texto"),
-          };
-        }
-        return cerrar(ctx, conRelato(d, entrante), d.ubicacion ?? null, entrante);
       },
     },
   },

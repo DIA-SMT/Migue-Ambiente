@@ -32,6 +32,7 @@ export type {
   DatosTicket,
   DatosSolicitudPrograma,
   DatosAlertaAsesor,
+  DatosAviso,
   DatosRetiroParaAsesor,
   Efecto,
   ContextoFlujo,

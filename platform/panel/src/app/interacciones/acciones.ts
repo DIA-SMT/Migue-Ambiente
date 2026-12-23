@@ -86,8 +86,9 @@ export async function fotosDeLaCharla(conversacionId: string): Promise<Record<st
   const referencias = [...new Set(mensajes.map((m) => m.media_ruta as string))];
 
   // La 012 le puso photo_ref/photo_url a las dos tablas: una foto puede ser de
-  // un pedido o de una solicitud de programa. Y desde la 051, de un retiro que
-  // decide un asesor; sin esa migración la consulta falla y no suma nada.
+  // un pedido o de una solicitud de programa. Desde la 051, también de un retiro
+  // que decide un asesor, y desde la 053 de un aviso sin evidencia clara; sin
+  // esas migraciones la consulta falla y no suma nada.
   const archivadas = new Map<string, string>();
   for (const tabla of ["tickets", "program_requests"] as const) {
     const { data } = await supabase
@@ -97,12 +98,14 @@ export async function fotosDeLaCharla(conversacionId: string): Promise<Record<st
       .not("photo_url", "is", null);
     for (const fila of data ?? []) archivadas.set(fila.photo_ref, fila.photo_url);
   }
-  const { data: deAlertas } = await supabase
-    .from("alertas_asesor")
-    .select("foto_ref, foto_url")
-    .in("foto_ref", referencias)
-    .not("foto_url", "is", null);
-  for (const fila of deAlertas ?? []) archivadas.set(fila.foto_ref, fila.foto_url);
+  for (const tabla of ["alertas_asesor", "avisos_sin_evidencia"] as const) {
+    const { data } = await supabase
+      .from(tabla)
+      .select("foto_ref, foto_url")
+      .in("foto_ref", referencias)
+      .not("foto_url", "is", null);
+    for (const fila of data ?? []) archivadas.set(fila.foto_ref, fila.foto_url);
+  }
 
   const rutaDe = (referencia: string): string | null =>
     archivadas.get(referencia) ??

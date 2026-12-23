@@ -136,6 +136,12 @@ export interface DatosTicket {
    * va como la escribió, y el panel la marca «sin verificar en el mapa» (052).
    */
   readonly sinVerificar?: boolean;
+  /**
+   * Alguien tira basura: cuándo avisó el vecino. Es el momento en que mandó la
+   * foto, que no siempre es el del hecho: los canales le borran a la foto su
+   * fecha original (053).
+   */
+  readonly avisadoEn?: Date | null;
   /** Retiro no habitual: el día (YYYY-MM-DD) en que entra en la orden de su zona. */
   readonly diaCarga?: string | null;
   /**
@@ -145,6 +151,34 @@ export interface DatosTicket {
    */
   readonly barrio?: string | null;
   readonly distrito?: number | null;
+}
+
+/**
+ * Un aviso de alguien que tira basura que no alcanza para un reclamo: sin foto,
+ * con una donde no se ve quién fue, o con una que no se pudo analizar. El área
+ * lo ve aparte, y decide si lo pasa a reclamo o lo descarta (053). NO es un
+ * ticket: no entra en la bandeja, ni en la orden, ni en las métricas.
+ */
+export interface DatosAviso {
+  readonly quien: "vehiculo" | "persona";
+  /** null si el vecino no pudo decir dónde. */
+  readonly direccion: string | null;
+  readonly sinVerificar: boolean;
+  readonly punto: { readonly lat: number; readonly lon: number } | null;
+  readonly zona: string | null;
+  readonly barrio: string | null;
+  readonly distrito: number | null;
+  /** Lo que contó, con sus palabras. Cuándo pasó, si lo dijo, está acá. */
+  readonly relato: string | null;
+  readonly patente: string | null;
+  /** La advertencia sobre el lugar, si es aproximado. */
+  readonly nota: string | null;
+  readonly fotoReferencia: string | null;
+  readonly fotoVeredicto: EstadoVeredicto | null;
+  readonly fotoCategoria: CategoriaFoto | null;
+  readonly fotoDetalle: string | null;
+  /** Cuándo mandó la foto o, si no mandó, cuándo empezó a avisar. */
+  readonly avisadoEn: Date;
 }
 
 /** La dirección nueva de un retiro en curso (ver `corregirDireccion.ts`). */
@@ -234,6 +268,8 @@ export interface DatosRetiroParaAsesor {
 export type Efecto =
   | { readonly tipo: "crear_ticket"; readonly datos: DatosTicket }
   | { readonly tipo: "crear_solicitud_programa"; readonly datos: DatosSolicitudPrograma }
+  /** Alguien tira basura, sin una foto que sirva de prueba. Ver `DatosAviso`. */
+  | { readonly tipo: "crear_aviso"; readonly datos: DatosAviso }
   /**
    * Encola la descarga de una foto. El flujo NO espera: guarda la referencia y
    * sigue, para que un vecino no quede esperando la bajada de 5 MB.

@@ -227,8 +227,22 @@ const PASOS_CON_VISION: ReadonlyMap<FlujoConVision, ReadonlySet<string>> = new M
   ["retiro_no_habitual", new Set(["residuo", "presentacion", "cantidad", "foto"])],
   ["reclamo_recoleccion", new Set(["diagnostico", "ubicacion"])],
   ["reclamo_basural", new Set(["ubicacion", "foto"])],
-  ["reclamo_arrojo", new Set(["foto_vehiculo", "foto_persona"])],
+  // También el lugar: la foto que aparece tarde decide si es un reclamo o un
+  // aviso sin evidencia clara.
+  ["reclamo_arrojo", new Set(["foto_vehiculo", "foto_persona", "ubicacion"])],
 ]);
+
+/**
+ * Con qué paso mirar la foto que llegó, o null si no hay que mirarla. El reclamo
+ * por arrojo juzga distinto un vehículo y una persona, así que en el paso del
+ * lugar se le dice cuál es; y si ya tiene una foto que sirve, otra no agrega.
+ */
+function pasoDeVision(estado: EstadoFlujo): string | null {
+  if (!tieneVision(estado.flujo) || !PASOS_CON_VISION.get(estado.flujo)!.has(estado.paso)) return null;
+  if (estado.flujo !== "reclamo_arrojo" || estado.paso !== "ubicacion") return estado.paso;
+  if (estado.datos["fotoVeredicto"] === "valida") return null;
+  return estado.datos["quien"] === "vehiculo" ? "foto_vehiculo" : "foto_persona";
+}
 
 function tieneVision(flujo: NombreFlujo): flujo is FlujoConVision {
   return PASOS_CON_VISION.has(flujo as FlujoConVision);
@@ -614,9 +628,10 @@ export async function procesarMensaje(
   if (estadoVigente !== null) {
     const definicion = FLUJOS[estadoVigente.flujo];
 
-    // Un flujo guardado que ya no existe en el código —por un renombre entre
-    // deploys— no puede dejar al vecino atascado.
-    if (definicion === undefined) {
+    // Un flujo o un paso guardado que ya no existe en el código —por un cambio
+    // entre deploys— no puede dejar al vecino atascado: el motor lanzaría en
+    // cada mensaje hasta que venza el estado en Redis.
+    if (definicion?.pasos[estadoVigente.paso] === undefined) {
       await puertos.almacen.borrar(clave);
       await puertos.persistencia.actualizarFlujo(conversacion.id, null, null);
     } else {
@@ -626,17 +641,18 @@ export async function procesarMensaje(
       // que el flujo registra como no_evaluada. Nunca bloquea ni lanza.
       const saliendo = quiereSalir(entrante, definicion.pasos[estadoVigente.paso], estadoVigente.datos);
       let paraElFlujo = entrante;
+      const pasoConVision = pasoDeVision(estadoVigente);
       if (
         !saliendo &&
         entrante.media?.tipo === "imagen" &&
         tieneVision(estadoVigente.flujo) &&
-        PASOS_CON_VISION.get(estadoVigente.flujo)?.has(estadoVigente.paso) === true
+        pasoConVision !== null
       ) {
         const veredicto = await puertos
           .analizarFoto(entrante.media.referencia, {
             flujo: estadoVigente.flujo,
             canal: entrante.canal,
-            paso: estadoVigente.paso,
+            paso: pasoConVision,
           })
           .catch(() => null);
         if (veredicto !== null) {
@@ -700,7 +716,12 @@ export async function procesarMensaje(
         avance.estado === null &&
         efectos.some(
           (e) =>
-            e.ok && (e.efecto === "crear_ticket" || e.efecto === "crear_solicitud_programa"),
+            e.ok &&
+            // El aviso también: para el vecino es lo mismo que un reclamo, y
+            // que no le llegue la pregunta sería una forma de decirle que no.
+            (e.efecto === "crear_ticket" ||
+              e.efecto === "crear_solicitud_programa" ||
+              e.efecto === "crear_aviso"),
         );
 
       // Va como mensaje APARTE, igual que la del voto de respuestas: la

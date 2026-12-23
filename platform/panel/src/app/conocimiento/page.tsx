@@ -78,16 +78,20 @@ const GRUPOS: { rotulo: string; explicacion: string; claves: string[] }[] = [
   {
     rotulo: "Alguien tira basura",
     explicacion:
-      "Un vecino o un vehículo tirando basura en la calle. Si es un vehículo, la foto se pide " +
-      "para leer la patente; si no hay foto, el reclamo se registra igual.",
+      "Un vecino o un vehículo tirando basura en la calle. Con una foto donde se vea quién fue, o " +
+      "la patente, se carga el reclamo. Sin ella queda en «Avisos sin evidencia», y al vecino se le " +
+      "agradece sin decirle que falta algo.",
     claves: [
       "arrojo_pedir_tipo",
       "arrojo_pedir_foto_vehiculo",
       "arrojo_pedir_foto_persona",
+      "arrojo_recordar_foto",
+      "arrojo_foto_no_sirve_vehiculo",
+      "arrojo_foto_no_sirve_persona",
       "arrojo_pedir_patente",
       "arrojo_pedir_ubicacion",
-      "arrojo_pedir_cuando",
       "arrojo_confirmacion",
+      "arrojo_aviso_confirmacion",
     ],
   },
   {

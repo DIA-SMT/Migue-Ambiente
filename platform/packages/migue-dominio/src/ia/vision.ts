@@ -80,7 +80,10 @@ const CATEGORIAS: readonly CategoriaFoto[] = [
  * El criterio del reclamo por arrojo, que es otro: no se juzga si hay residuos
  * sino si la foto sirve para identificar a quién los tiró. Es el criterio
  * estricto del bot de WhatsApp del área: un vehículo sin patente legible no
- * alcanza. El veredicto lo lee `reclamoArrojo.ts`, que pide otra foto UNA vez.
+ * alcanza. El veredicto lo lee `reclamoArrojo.ts`, que pide otra foto UNA vez, y
+ * desde la 053 decide si es un reclamo o un «aviso sin evidencia clara»: sólo
+ * «valida» es un reclamo. Por eso la foto de un basural sin nadie, que el área
+ * vio pasar en su prueba, tiene que salir «dudosa» aunque se vea muy bien.
  */
 function instruccionesDeArrojo(paso: string | undefined): string {
   const vehiculo = paso === "foto_vehiculo";
@@ -101,9 +104,11 @@ function instruccionesDeArrojo(paso: string | undefined): string {
           '- "no_corresponde": no hay ningún vehículo en la foto.',
         ]
       : [
-          '- "valida": se ve a una persona tirando o dejando residuos, o el lugar de',
-          "  donde salió (una casa, un negocio, una obra).",
-          '- "dudosa": se ve la basura o el lugar, pero no a quién ni de dónde salió.',
+          '- "valida": se ve a una persona tirando o dejando residuos, o se distingue',
+          "  de qué casa, negocio u obra salieron.",
+          '- "dudosa": se ve basura, un basural o una calle, pero no a quién la tiró ni',
+          "  de dónde salió. Que haya casas de fondo no alcanza: se tiene que notar de",
+          "  cuál salió.",
           '- "no_corresponde": no tiene que ver (pies, el piso, una selfie, una',
           "  captura de pantalla, algo borroso donde no se distingue nada).",
         ]),

@@ -256,7 +256,7 @@ de [`nucleo/_puertos.ts`](../platform/packages/migue-dominio/src/nucleo/_puertos
 | `retiro_no_habitual` | [`retiroNoHabitual.ts`](../platform/packages/migue-dominio/src/flujos/retiroNoHabitual.ts) | ticket «Pedido No Habitual», o un pedido de asesor si no lo carga solo | en cualquiera hasta tener la foto: `residuo`, `presentacion`, `cantidad`, `foto` |
 | `reclamo_recoleccion` | [`reclamoRecoleccion.ts`](../platform/packages/migue-dominio/src/flujos/reclamoRecoleccion.ts) | ticket «Falta de Recolección» | `diagnostico`, `ubicacion` |
 | `reclamo_basural` | [`reclamoBasural.ts`](../platform/packages/migue-dominio/src/flujos/reclamoBasural.ts) | ticket «Basural o Volcadero» | `ubicacion`, `foto` |
-| `reclamo_arrojo` | [`reclamoArrojo.ts`](../platform/packages/migue-dominio/src/flujos/reclamoArrojo.ts) | ticket «Vehículo arrojando basura» o «Persona arrojando basura» | `foto_vehiculo` (la patente), `foto_persona` |
+| `reclamo_arrojo` | [`reclamoArrojo.ts`](../platform/packages/migue-dominio/src/flujos/reclamoArrojo.ts) | ticket «Vehículo arrojando basura» o «Persona arrojando basura»; sin una foto que sirva, un [aviso sin evidencia clara](#los-avisos-sin-evidencia-clara) | `foto_vehiculo` (la patente), `foto_persona`, `ubicacion` (si todavía no hay una que sirva) |
 | `programa_educa`, `programa_transforma`, `programa_separa` | [`programas.ts`](../platform/packages/migue-dominio/src/flujos/programas.ts) | solicitud en `program_requests` | — |
 | `pedido_activo` | [`pedidoActivo.ts`](../platform/packages/migue-dominio/src/flujos/pedidoActivo.ts) | nada: muestra el pedido en curso o pasa al asesor | — |
 | `corregir_direccion` | [`corregirDireccion.ts`](../platform/packages/migue-dominio/src/flujos/corregirDireccion.ts) | nada nuevo: cambia la dirección de un retiro ya cargado | — |
@@ -354,10 +354,11 @@ el paso de la dirección lo pide y, si lo repite, le explica por qué.
 
 En el reclamo por falta de recolección, un reclamo por un domingo no se carga:
 los domingos no hay recolección. Lo que el vecino ya dijo queda, y si nombra
-otro día se registra. En «alguien tira basura», a un vehículo se le pide la
-patente escrita después de la foto, con formato argentino
+otro día se registra. En «alguien tira basura», si la foto sirve, a un vehículo
+se le pide además la patente escrita, con formato argentino
 ([`reglas/patente.ts`](../platform/packages/migue-dominio/src/reglas/patente.ts));
-si no lo tiene, se le pide de nuevo.
+si no lo tiene, se le pide de nuevo. A la tercera, el reclamo se carga igual con la
+que el modelo leyó en la foto, y las notas piden confirmarla.
 
 Las reglas que usan los flujos —cantidades, volumen, plazos, direcciones,
 ubicación de Google Maps, zonas, horario de los asesores— están en
@@ -389,13 +390,47 @@ Hay dos momentos distintos, y conviene no confundirlos:
 2. **Después, el worker la archiva.** El efecto `guardar_media` encola un trabajo
    `descargar_media`, que va antes que los documentos porque hay un vecino del
    otro lado. El worker baja la foto, la guarda en el bucket `media`, en la
-   carpeta del trámite, y la enlaza en el ticket, en la solicitud del programa o
-   en el pedido de asesor: en el que tenga esa referencia.
+   carpeta del trámite, y la enlaza en el ticket, en la solicitud del programa,
+   en el pedido de asesor o en el aviso sin evidencia: en el que tenga esa
+   referencia.
 
 En Telegram y en WhatsApp la foto vive en sus servidores y guardamos una
 referencia. En el chat web el canal somos nosotros: la foto se sube primero a
 `media/entrada-web/`
 ([`canal/web/fotos.ts`](../platform/bots/migue-ambiente/src/canal/web/fotos.ts)).
+
+### Los avisos sin evidencia clara
+
+Sin una foto donde se vea quién tiró la basura no se puede labrar una multa. El
+área pidió no tomar esos reclamos, y tampoco decírselo al vecino (puntos 18 y 19 de
+las correcciones del 21/12/2026, 053). Entonces, en «alguien tira basura», **la foto
+decide qué se crea**:
+
+| La foto | Qué se crea | Qué lee el vecino |
+|---|---|---|
+| Se lee la patente, o se ve a la persona o de qué casa o negocio salió | Un ticket, como siempre | «Registré tu reclamo en…» |
+| No mandó, no se ve quién fue, o no se pudo analizar | Una fila en `avisos_sin_evidencia` | «Registramos tu aviso. Gracias por avisarnos» |
+
+- **Una foto que no sirve se pide de nuevo una sola vez.** Una que no se pudo
+  analizar, no: el problema es nuestro. Por eso, **con la visión apagada o caída,
+  todo entra como aviso** y ninguno como reclamo.
+- **El bot ya no ofrece seguir «sin foto».** La pide y se la recuerda una vez; si el
+  vecino dice que no tiene, sigue. Le pide igual el lugar, que sirve para ver dónde
+  se repite. La patente no, porque no hay multa que labrar.
+- **El vecino no se entera de cuál de las dos fue.** Tampoco por omisión: después del
+  aviso va la misma pregunta de «¿te resultó fácil?» que después de un reclamo.
+- **La fecha y la hora se guardan solas** y ya no se pregunta cuándo pasó. Es el
+  momento en que **mandó** la foto, no el del hecho: Telegram y el chat web le borran
+  a la foto su fecha original. Si el vecino cuenta cuándo fue («Lamadrid 550,
+  anoche»), queda en lo que contó, y no en la dirección
+  ([`reglas/cuando.ts`](../platform/packages/migue-dominio/src/reglas/cuando.ts)).
+- **Los resuelve una persona**, en «Avisos sin evidencia» del panel: lo pasa a
+  reclamo, si el modelo se equivocó, o lo descarta. Pasarlo crea el ticket en la base
+  (`pasar_aviso_a_reclamo()`), con lo que contó el vecino y la hora en que avisó, y no
+  se deshace. Descartar es un estado, y se recupera.
+- **Están en su propia tabla**, y no en `tickets` con otro estado, para que no
+  aparezcan en la bandeja, la orden, el mapa ni las métricas sin que nadie tenga que
+  acordarse de excluirlos.
 
 ### La encuesta de cierre
 
@@ -605,6 +640,7 @@ paquete.
 | | Interacciones | `/interacciones` | Cada consulta, con la charla completa desplegable |
 | | Pedidos de asesor | `/alertas` | Vecinos que pidieron hablar con una persona, y retiros que decide un asesor, con todos los datos. Desde la ficha se le contesta y se ve si la respuesta le llegó |
 | | Pedidos y reclamos | `/casos` | Tickets y solicitudes, con la foto y su veredicto, si la foto no coincide con lo declarado, la zona, el barrio, el distrito, el día de la orden, si la dirección se corrigió o quedó sin verificar en el mapa, y lo que contestó el vecino al vencer el plazo. Se filtra por zona |
+| | Avisos sin evidencia | `/avisos` | Alguien que tira basura, sin una foto que sirva de prueba. Se ve la foto, si hay, y se pasa a reclamo o se descarta |
 | | Orden del día | `/orden` | Los retiros de un día por zona, más los que quedaron sin zona, para bajar en planilla (CSV) o imprimir una hoja por zona |
 | | Mapa de zonas | `/zonas` | Las zonas Norte y Sur con sus días, los barrios y distritos de CIMBA y los pedidos en curso que tienen punto |
 | | Métricas | `/metricas` | A cuánta gente atendió, cómo resolvió, qué documentos usó, costo y velocidad |
@@ -674,10 +710,11 @@ que crea cada tabla. Cómo se aplican y se prueban está en
 | | `mensajes` | Cada mensaje, entrante o saliente, con su traza | bot | 004 |
 | | `sin_respuesta` | Preguntas que no se pudieron contestar, agrupadas | bot (el panel las resuelve) | 004 |
 | | `valoraciones` | Votos y comentarios del vecino | bot | 022 |
-| **Pedidos** | `tickets` | Retiros y reclamos. Desde la 045, también la zona, el punto, el día de la orden y lo que contestó el vecino al vencer el plazo; desde la 047, el barrio y el distrito; desde la 049, lo que la visión estimó de la foto del retiro y si coincide con lo declarado; desde la 052, si la dirección quedó sin verificar en el mapa y, si el vecino la corrigió, la anterior y cuándo | bot (el panel cambia el estado) | 000 |
+| **Pedidos** | `tickets` | Retiros y reclamos. Desde la 045, también la zona, el punto, el día de la orden y lo que contestó el vecino al vencer el plazo; desde la 047, el barrio y el distrito; desde la 049, lo que la visión estimó de la foto del retiro y si coincide con lo declarado; desde la 052, si la dirección quedó sin verificar en el mapa y, si el vecino la corrigió, la anterior y cuándo; desde la 053, cuándo mandó la foto quien denuncia que alguien tira basura | bot (el panel cambia el estado) | 000 |
 | | `program_requests` | Solicitudes de programas (Educa, Transforma, Separa) | bot | 000 |
 | | `alertas_asesor` | Pedidos de hablar con una persona y, desde la 051, retiros que decide un asesor, con sus datos | bot (el panel los atiende) | 037 |
 | | `respuestas_asesor` | Lo que el asesor le contestó al vecino y si le llegó | panel, con `responder_alerta()` (el bot anota la entrega) | 051 |
+| | `avisos_sin_evidencia` | Alguien que tira basura, sin una foto que sirva de prueba. No son reclamos | bot (el panel los resuelve, con `pasar_aviso_a_reclamo()` y `resolver_aviso()`) | 053 |
 | **Operación** | `trabajos` | La cola del worker | panel y bot | 006 |
 | | `personal_panel` | Quién puede entrar al panel y con qué rol | panel (sólo admins) | 017 |
 
@@ -719,7 +756,7 @@ Claves de `configuracion` que conviene conocer:
 | **Puertos** | Las dependencias con efectos —base, Redis, modelos— que entran por parámetro al orquestador. En los tests son falsas |
 | **Catálogo** | Lo que el bot consulta en cada mensaje —configuración, textos, reglas, Puntos Verdes, zonas y respuestas fijas—, cargado junto y cacheado 60 s |
 | **Flujo / trámite** | Una conversación con pasos que termina en un pedido: retiro, reclamo o programa |
-| **Efecto** | Lo que un flujo pide hacer en el mundo, devuelto como dato: `crear_ticket`, `crear_solicitud_programa`, `guardar_media`, `crear_alerta_asesor`, `registrar_cumplimiento`, `corregir_direccion`, `cerrar_conversacion` |
+| **Efecto** | Lo que un flujo pide hacer en el mundo, devuelto como dato: `crear_ticket`, `crear_solicitud_programa`, `crear_aviso`, `guardar_media`, `crear_alerta_asesor`, `registrar_cumplimiento`, `corregir_direccion`, `cerrar_conversacion` |
 | **Procedencia** | Canal, usuario y conversación de un efecto: de quién es el ticket |
 | **Exclusión** | Un tema con dueño conocido fuera de Ambiente (gas, agua, alumbrado…). Se deriva antes que cualquier otra cosa |
 | **Derivar** | Mandar al vecino a otro lado. A otro organismo, por una exclusión; a Migue, por estar fuera de alcance |
@@ -744,6 +781,7 @@ Claves de `configuracion` que conviene conocer:
 | **Cumplimiento** | Lo que contestó el vecino a esa pregunta: `cumplido` o `incumplido` |
 | **Geocodificar** | Buscar el punto de una dirección escrita, para saber su zona |
 | **Sin verificar en el mapa** | La dirección que el mapa no encontró, o una esquina, de un vecino que no pudo mandar la ubicación. El pedido se cargó con lo que escribió y alguien del área la tiene que mirar |
+| **Aviso sin evidencia clara** | Alguien que tira basura, sin una foto donde se vea quién fue o se lea la patente. No es un reclamo, y al vecino no se le dice. No confundir con el *aviso del pedido en curso* ni con el de un basural, que sí es un ticket |
 | **Aviso del pedido en curso** | La línea que va detrás de cada respuesta a quien tiene un pedido En Proceso |
 | **Altura redonda** | Una altura que termina en 00 («Jujuy al 4000»): una cuadra, no una casa. No se acepta sin decir entre qué calles está |
 | **Barrio / distrito** | Las divisiones de la ciudad del GIS municipal, las mismas que usa CIMBA. Se guardan en cada pedido; un barrio que cae entero en una zona dice la zona |
