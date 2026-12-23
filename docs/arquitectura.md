@@ -12,9 +12,12 @@ en el código. No reemplaza a los README de cada carpeta: les dice dónde entrar
 > de la 049 —la foto del retiro contra lo declarado— se verificaron el
 > 21/12/2026 con las pruebas y el panel contra datos inventados, no en
 > producción; lo de la 050 —la dirección exacta, sólo la ciudad, los domingos
-> y las patentes—, el mismo día y sólo con las pruebas. Si cambiás algo de lo que se
-> cuenta acá —un proceso, un canal, una tabla, el orden de resolución—,
-> actualizá esta página en el mismo PR.
+> y las patentes—, el mismo día y sólo con las pruebas. Lo de la 051 —los
+> retiros que decide un asesor y la respuesta desde el panel— se verificó el
+> 23/12/2026 con las pruebas, y con el chat web y el panel en un navegador
+> contra datos inventados; la entrega por Telegram, sólo con las pruebas. Si
+> cambiás algo de lo que se cuenta acá —un proceso, un canal, una tabla, el
+> orden de resolución—, actualizá esta página en el mismo PR.
 
 ---
 
@@ -84,7 +87,7 @@ genera la configuración de PM2. Todos con `instances: 1`; más abajo está por 
 
 | Proceso PM2 | Código | Qué hace | Escucha en | Credenciales |
 |---|---|---|---|---|
-| `migue-ambiente` | [`bots/migue-ambiente/src/index.ts`](../platform/bots/migue-ambiente/src/index.ts) | Atiende los tres canales y corre los barridos de la encuesta de cierre y del seguimiento del plazo | `:3033` API del chat (si `CHAT_URL`) · `:3002` webhook de WhatsApp (si está encendido) | `service_role`, Telegram, OpenRouter, WhatsApp |
+| `migue-ambiente` | [`bots/migue-ambiente/src/index.ts`](../platform/bots/migue-ambiente/src/index.ts) | Atiende los tres canales y corre los barridos de la encuesta de cierre, del seguimiento del plazo y de las respuestas de los asesores | `:3033` API del chat (si `CHAT_URL`) · `:3002` webhook de WhatsApp (si está encendido) | `service_role`, Telegram, OpenRouter, WhatsApp |
 | `migue-worker` | [`bots/migue-ambiente/src/worker/index.ts`](../platform/bots/migue-ambiente/src/worker/index.ts) | Indexa documentos y archiva fotos | nada: consulta la cola | `service_role`, tokens de canal para bajar fotos |
 | `migue-panel` | [`platform/panel`](../platform/panel) | El panel de gestión del área | `:3001` | clave anónima + Supabase Auth |
 | `migue-chat` | [`platform/chat`](../platform/chat) | La página pública del chat | `:3034` | ninguna |
@@ -238,12 +241,31 @@ de [`nucleo/_puertos.ts`](../platform/packages/migue-dominio/src/nucleo/_puertos
 
 | Flujo | Archivo | Genera | Mira la foto en el paso |
 |---|---|---|---|
-| `retiro_no_habitual` | [`retiroNoHabitual.ts`](../platform/packages/migue-dominio/src/flujos/retiroNoHabitual.ts) | ticket «Pedido No Habitual» | `foto` |
+| `retiro_no_habitual` | [`retiroNoHabitual.ts`](../platform/packages/migue-dominio/src/flujos/retiroNoHabitual.ts) | ticket «Pedido No Habitual», o un pedido de asesor si no lo carga solo | en cualquiera hasta tener la foto: `residuo`, `presentacion`, `cantidad`, `foto` |
 | `reclamo_recoleccion` | [`reclamoRecoleccion.ts`](../platform/packages/migue-dominio/src/flujos/reclamoRecoleccion.ts) | ticket «Falta de Recolección» | `diagnostico`, `ubicacion` |
 | `reclamo_basural` | [`reclamoBasural.ts`](../platform/packages/migue-dominio/src/flujos/reclamoBasural.ts) | ticket «Basural o Volcadero» | `ubicacion`, `foto` |
 | `reclamo_arrojo` | [`reclamoArrojo.ts`](../platform/packages/migue-dominio/src/flujos/reclamoArrojo.ts) | ticket «Vehículo arrojando basura» o «Persona arrojando basura» | `foto_vehiculo` (la patente), `foto_persona` |
 | `programa_educa`, `programa_transforma`, `programa_separa` | [`programas.ts`](../platform/packages/migue-dominio/src/flujos/programas.ts) | solicitud en `program_requests` | — |
 | `pedido_activo` | [`pedidoActivo.ts`](../platform/packages/migue-dominio/src/flujos/pedidoActivo.ts) | nada: muestra el pedido en curso o pasa al asesor | — |
+
+**El retiro: qué carga Migue y qué decide un asesor.** Lo definió el área el
+23/12/2026. Pregunta en este orden: qué es, si está embolsado o suelto
+(escombros y poda), cuánto, la foto y la dirección. Lo que el vecino ya dijo no se
+vuelve a preguntar.
+
+| Tipo | Se carga | Lo decide un asesor |
+|---|---|---|
+| Escombros | Embolsados y hasta el límite | Sueltos, por encima del límite, o si la foto no coincide con lo declarado |
+| Poda | Embolsada y hasta el límite | Suelta o con troncos, o por encima del límite |
+| Muebles y artefactos | Hasta el límite, contados de a uno | Por encima del límite, o si la foto no se puede analizar |
+| Otro | Hasta el límite | Por encima del límite |
+
+Los límites, su unidad y qué hacer al pasarse salen de Reglas. Cuando lo decide
+un asesor **no se carga ningún ticket**: Migue le avisa al vecino, le pide igual la
+foto y la dirección y crea un pedido de asesor con todo eso (ver
+[el pedido de asesor](#el-pedido-de-asesor-y-su-respuesta)). Al vecino no se le
+promete día ni plazo, y si la foto no coincidió no se le dice, porque es la
+estimación de un modelo.
 
 **La zona y el día de la orden.** Con un pin, o con una dirección que el
 geocodificador ubicó, el trámite sabe en qué zona cae el lugar: lo compara con
@@ -330,18 +352,20 @@ Hay dos momentos distintos, y conviene no confundirlos:
    En el retiro, la misma llamada estima además cuánto se ve (bolsas, metros
    cúbicos o unidades) y si está embolsado, suelto o mixto. Al cerrar el
    trámite, [`reglas/fotoYDeclarado.ts`](../platform/packages/migue-dominio/src/reglas/fotoYDeclarado.ts)
-   lo compara con lo declarado y, si no coincide —la foto pasa el límite y lo
-   declarado no, muestra el triple o más de lo declarado, o el escombro se ve
-   suelto—, el ticket sale marcado con el motivo (`photo_mismatch`, de la
-   049). **Marca, no rechaza**: al vecino no se le dice nada distinto, porque
-   es la estimación de un modelo y qué hacer con un pedido que no coincide lo
-   tiene que decidir el área. La marca se ve en la bandeja, en la ficha y en la
-   orden del día. Se sumó el 21/12/2026, cuando el área mostró «bolsitas» que
-   en la foto eran cincuenta.
+   lo compara con lo declarado. No coincide si la foto pasa el límite y lo
+   declarado no, si muestra el triple o más de lo declarado, o si algo que el
+   vecino dijo embolsado se ve suelto. **En escombros, eso lo decide un asesor**
+   (051). **En el resto, marca y no frena**: el ticket sale con el motivo
+   (`photo_mismatch`, de la 049), que se ve en la bandeja, en la ficha y en la
+   orden del día. En muebles, además, una foto que no se pudo analizar pasa al
+   asesor; por eso, **con la visión apagada o caída, todos los retiros de muebles
+   pasan por una persona**. Al vecino no se le dice nada de esto. Se sumó el
+   21/12/2026, cuando el área mostró «bolsitas» que en la foto eran cincuenta.
 2. **Después, el worker la archiva.** El efecto `guardar_media` encola un trabajo
    `descargar_media`, que va antes que los documentos porque hay un vecino del
    otro lado. El worker baja la foto, la guarda en el bucket `media`, en la
-   carpeta del trámite, y la enlaza en el ticket.
+   carpeta del trámite, y la enlaza en el ticket, en la solicitud del programa o
+   en el pedido de asesor: en el que tenga esa referencia.
 
 En Telegram y en WhatsApp la foto vive en sus servidores y guardamos una
 referencia. En el chat web el canal somos nosotros: la foto se sube primero a
@@ -395,6 +419,51 @@ Recolección», mientras siguen En Proceso.
 
 ---
 
+### El pedido de asesor y su respuesta
+
+Un pedido de asesor es una fila de `alertas_asesor`: el vecino pidió hablar con
+una persona, o su retiro no lo carga Migue solo. El segundo trae por qué llegó, el
+tipo, la cantidad, la foto, la dirección y, en el chat web, el mail si el vecino
+quiso dejarlo.
+
+```mermaid
+sequenceDiagram
+  participant V as Vecino
+  participant B as Bot
+  participant DB as Postgres
+  participant P as Panel
+  V->>B: retiro suelto, foto y dirección
+  B->>DB: alertas_asesor
+  B-->>V: «Un asesor se va a comunicar con vos»
+  P->>DB: responder_alerta()
+  loop cada veinte segundos
+    B->>DB: ¿hay respuestas pendientes?
+  end
+  B->>V: la respuesta, por el mismo canal
+  B->>DB: entregada, o por qué no
+```
+
+- **El panel no le escribe a nadie.** No tiene las credenciales de los canales.
+  La respuesta queda en `respuestas_asesor` y la entrega el bot
+  ([`respuestasAsesor.ts`](../platform/bots/migue-ambiente/src/respuestasAsesor.ts)
+  para la entrega,
+  [`datos/respuestasAsesor.ts`](../platform/packages/migue-dominio/src/datos/respuestasAsesor.ts)
+  para la base). La toma antes de mandarla, así dos barridos no la mandan dos
+  veces; si el bot se reinicia en el medio queda como fallida, y el asesor decide
+  si la vuelve a mandar.
+- **En el chat web no hay a quién mandarle.** La respuesta queda en el buzón de
+  novedades 30 días, que es lo que dura la sesión del navegador, y el vecino la ve
+  al volver a entrar desde el mismo navegador. Por eso ahí se le ofrece dejar un
+  mail: el bot no manda mails, le escribe el asesor.
+- **WhatsApp, todavía no.** La base rechaza la respuesta. Ahí el asesor tiene el
+  número.
+- **No es una charla con el asesor.** Si el vecino contesta, le responde Migue
+  como a cualquier mensaje, y lo que dijo queda en Interacciones.
+- **Contestar no cierra el pedido.** Son dos cosas distintas: se puede pedir un
+  dato y seguir esperando.
+
+---
+
 ## Documentos: del panel al buscador
 
 ```mermaid
@@ -437,7 +506,12 @@ navegador ──► migue-chat (:3034) ──/api/chat/*──► migue-ambiente
   así la cookie es de un solo sitio y el puerto del bot no sale de la máquina.
 - **Cuatro rutas**, en [`canal/web/adaptador.ts`](../platform/bots/migue-ambiente/src/canal/web/adaptador.ts):
   `sesion` (abre la charla), `mensaje` (un turno), `foto` (sube una imagen) y
-  `novedades` (lo que Migue dijo sin que le preguntaran, como la encuesta).
+  `novedades` (lo que Migue dijo sin que le preguntaran: la encuesta, la
+  pregunta del plazo, la respuesta de un asesor).
+- **El buzón de novedades vive en Redis y cada mensaje vence por su cuenta**: un
+  día la encuesta y la pregunta del plazo, 30 días la respuesta de un asesor. La
+  página lo consulta al abrirse, al volver a la pestaña y cada 30 segundos
+  mientras hay actividad.
 - **Enlace no es sesión** ([`canal/web/sesiones.ts`](../platform/bots/migue-ambiente/src/canal/web/sesiones.ts)).
   El *enlace* es el código al azar que viaja en el botón de invitación: le
   presta al chat el nombre y el teléfono del vecino, que quedan en Redis y nunca
@@ -465,7 +539,7 @@ paquete.
 | | Reglas | `/reglas` | Configuración, exclusiones, límites, Puntos Verdes y zonas |
 | El día a día | Clima | `/clima` | Los votos del vecino, con la respuesta que valoró al lado |
 | | Interacciones | `/interacciones` | Cada consulta, con la charla completa desplegable |
-| | Pedidos de asesor | `/alertas` | Vecinos que pidieron hablar con una persona |
+| | Pedidos de asesor | `/alertas` | Vecinos que pidieron hablar con una persona, y retiros que decide un asesor, con todos los datos. Desde la ficha se le contesta y se ve si la respuesta le llegó |
 | | Pedidos y reclamos | `/casos` | Tickets y solicitudes, con la foto y su veredicto, si la foto no coincide con lo declarado, la zona, el barrio, el distrito, el día de la orden y lo que contestó el vecino al vencer el plazo. Se filtra por zona |
 | | Orden del día | `/orden` | Los retiros de un día por zona, más los que quedaron sin zona, para bajar en planilla (CSV) o imprimir una hoja por zona |
 | | Mapa de zonas | `/zonas` | Las zonas Norte y Sur con sus días, los barrios y distritos de CIMBA y los pedidos en curso que tienen punto |
@@ -526,7 +600,7 @@ que crea cada tabla. Cómo se aplican y se prueban está en
 | **Catálogo**: lo edita el panel, el bot lo lee cada 60 s | `configuracion` | Parámetros sueltos: modelos, plazos, enlaces, interruptores | panel | 001 |
 | | `textos_bot` | Cada frase que Migue le dice al vecino | panel | 001 |
 | | `reglas_exclusion` | Palabras que derivan a otro organismo (gas, agua, alumbrado…) | panel | 003 |
-| | `limites_volumen` | Cuánto entra en el retiro gratuito | panel | 003 |
+| | `limites_volumen` | Hasta cuánto carga Migue un retiro, en qué unidad y qué hace si se pasa | panel | 003 |
 | | `puntos_verdes`, `zonas_recoleccion` | Lugares y recorridos. Desde la 045 cada zona tiene su forma (`poligono`, GeoJSON) | panel | 003 |
 | **Conocimiento** | `documentos` | Los documentos subidos y su estado de indexado | panel | 002 |
 | | `fragmentos` | El texto de cada documento, partido para buscar | worker | 002 |
@@ -538,7 +612,8 @@ que crea cada tabla. Cómo se aplican y se prueban está en
 | | `valoraciones` | Votos y comentarios del vecino | bot | 022 |
 | **Pedidos** | `tickets` | Retiros y reclamos. Desde la 045, también la zona, el punto, el día de la orden y lo que contestó el vecino al vencer el plazo; desde la 047, el barrio y el distrito; desde la 049, lo que la visión estimó de la foto del retiro y si coincide con lo declarado | bot (el panel cambia el estado) | 000 |
 | | `program_requests` | Solicitudes de programas (Educa, Transforma, Separa) | bot | 000 |
-| | `alertas_asesor` | Pedidos de hablar con una persona | bot (el panel los atiende) | 037 |
+| | `alertas_asesor` | Pedidos de hablar con una persona y, desde la 051, retiros que decide un asesor, con sus datos | bot (el panel los atiende) | 037 |
+| | `respuestas_asesor` | Lo que el asesor le contestó al vecino y si le llegó | panel, con `responder_alerta()` (el bot anota la entrega) | 051 |
 | **Operación** | `trabajos` | La cola del worker | panel y bot | 006 |
 | | `personal_panel` | Quién puede entrar al panel y con qué rol | panel (sólo admins) | 017 |
 
@@ -584,7 +659,9 @@ Claves de `configuracion` que conviene conocer:
 | **Procedencia** | Canal, usuario y conversación de un efecto: de quién es el ticket |
 | **Exclusión** | Un tema con dueño conocido fuera de Ambiente (gas, agua, alumbrado…). Se deriva antes que cualquier otra cosa |
 | **Derivar** | Mandar al vecino a otro lado. A otro organismo, por una exclusión; a Migue, por estar fuera de alcance |
-| **Pedido de asesor** | El vecino pidió hablar con una persona. Crea una alerta, que el panel muestra hasta que alguien la atiende |
+| **Pedido de asesor** | El vecino pidió hablar con una persona, o su retiro no lo carga Migue solo. Crea una alerta, que el panel muestra hasta que alguien la atiende |
+| **Respuesta del asesor** | Lo que alguien del área le escribe al vecino desde un pedido de asesor. La entrega el bot. No confundir con la *respuesta fija* |
+| **Buzón de novedades** | En el chat web, lo que Migue le dejó al vecino mientras no estaba: lo ve al volver a entrar |
 | **Respuesta fija** | Texto del área que se envía tal cual, sin modelo |
 | **FAQ** | Pregunta y respuesta del área que el modelo lee para redactar |
 | **Fragmento** | Un pedazo de un documento indexado |
@@ -592,8 +669,8 @@ Claves de `configuracion` que conviene conocer:
 | **Voto / valoración** | El pulgar del vecino sobre una respuesta o un trámite |
 | **Encuesta de cierre** | La pregunta única, al final de la charla, de si le sirvió |
 | **Veredicto de foto** | Lo que dijo el modelo de visión sobre la foto: si corresponde, de qué categoría es, o `no_evaluada`. En el retiro, también cuánto se ve y si está embolsado |
-| **Embolsado** | En la foto de un retiro: si los residuos están `embolsado`, `suelto` o `mixto`. No confundir con la *presentación*, que es cómo saluda Migue |
-| **La foto no coincide** | La marca de un retiro cuya foto muestra otra cosa que lo declarado: más que el límite, el triple o más, o escombro suelto. Marca, no rechaza |
+| **Embolsado / suelto** | Cómo están los residuos de un retiro. Lo dice el vecino en escombros y en poda (`Presentacion` en `reglas/presentacion.ts`), y lo estima la visión de la foto, que además puede ver `mixto`. No confundir con `nucleo/presentacion.ts`, que es cómo saluda Migue |
+| **La foto no coincide** | La foto de un retiro muestra otra cosa que lo declarado: más que el límite, el triple o más, o suelto lo que se dijo embolsado. En escombros lo decide un asesor; en el resto marca el pedido y no lo frena |
 | **Trabajo** | Una tarea en la cola del worker |
 | **Ticket** | Un retiro o reclamo registrado, con el plazo que se le prometió al vecino |
 | **Zona** | Norte o Sur: el recorrido de recolección que pasa por un lugar. Se sabe por el punto, contra la forma de la zona |

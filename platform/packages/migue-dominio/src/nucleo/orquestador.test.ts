@@ -89,7 +89,7 @@ describe("arranque de flujo", () => {
     assert.equal(ultimo.flujoActivo, "retiro_no_habitual");
     assert.equal(ultimo.origenRespuesta, "flujo");
     assert.ok(await puertos.almacen.leer(CLAVE), "el estado quedó guardado");
-    // La apertura del flujo A manda dos mensajes: requisitos y pedido de foto.
+    // La apertura del flujo A manda dos mensajes: los requisitos y el primer dato que falta.
     assert.equal(puertos.registro.salientes.length, 2);
     assert.match(dicho(puertos), /Regla de Oro/);
   });
@@ -100,7 +100,8 @@ describe("arranque de flujo", () => {
       confianza: 0.95,
     });
     assert.deepEqual(puertos.registro.flujosGuardados, [
-      { flujo: "retiro_no_habitual", paso: "foto" },
+      // Ya dijo que son escombros: el primer dato que falta es si están en bolsas.
+      { flujo: "retiro_no_habitual", paso: "presentacion" },
     ]);
   });
 
@@ -253,8 +254,8 @@ describe("continuidad del flujo", () => {
     const { puertos } = await conversar(
       [
         { texto: "necesito que retiren escombros" },
-        { media: { tipo: "imagen", referencia: "foto-abc" } },
         { texto: "4 bolsas de escombros" },
+        { media: { tipo: "imagen", referencia: "foto-abc" } },
         { texto: "Lamadrid 50" },
       ],
       {
@@ -302,12 +303,17 @@ describe("continuidad del flujo", () => {
       [
         { texto: "necesito que retiren escombros" },
         { media: { tipo: "imagen", referencia: "foto-1" } },
-        // El paso residuo no espera fotos: una segunda imagen no se analiza.
+        { texto: "3 bolsas" },
+        // La foto ya está y el paso de la dirección no espera otra.
         { media: { tipo: "imagen", referencia: "foto-2" } },
       ],
       arranque,
     );
-    assert.equal(puertos.registro.fotosAnalizadas.length, 1, "sólo la del paso foto");
+    assert.deepEqual(
+      puertos.registro.fotosAnalizadas.map((f) => f.referencia),
+      ["foto-1"],
+      "la que mandó antes de que se la pidan se mira; la que sobra, no",
+    );
   });
 
   it("el clasificador NO se llama mientras hay un flujo activo", async () => {

@@ -39,7 +39,7 @@ describe("catálogo contra Supabase real", { skip: !hayCredenciales ? "sin crede
     assert.ok(c.configuracion.size >= 10, `configuración: ${c.configuracion.size}`);
     assert.ok(c.textos.size >= 16, `textos: ${c.textos.size}`);
     assert.equal(c.reglasExclusion.length, 7);
-    assert.equal(c.limitesVolumen.length, 3);
+    assert.equal(c.limitesVolumen.length, 4, "los tres de la spec y «otro», de la 045");
     assert.equal(c.puntosVerdes.length, 3, "si son 9, volvió el bug de duplicación");
     assert.equal(c.zonas.length, 2);
   });
@@ -54,16 +54,16 @@ describe("catálogo contra Supabase real", { skip: !hayCredenciales ? "sin crede
     }
     const poda = limiteDe("poda", c.limitesVolumen)!;
     const escombros = limiteDe("escombros", c.limitesVolumen)!;
-    assert.ok(poda.limiteValor > escombros.limiteValor, "10 debe ser mayor que 5");
+    assert.ok(poda.limiteValor > escombros.limiteValor, "10 debe ser mayor que 7");
   });
 
-  it("los límites coinciden con el anexo de la spec", async () => {
+  it("los límites son los que definió el área el 21/12/2026 (051)", async () => {
     const c = await obtenerCatalogo();
-    assert.equal(limiteDe("escombros", c.limitesVolumen)?.limiteValor, 5);
+    assert.equal(limiteDe("escombros", c.limitesVolumen)?.limiteValor, 7);
     assert.equal(limiteDe("escombros", c.limitesVolumen)?.pesoMaxBolsaKg, 15);
     assert.equal(limiteDe("poda", c.limitesVolumen)?.limiteValor, 10);
-    assert.equal(limiteDe("voluminosos", c.limitesVolumen)?.limiteValor, 1);
-    assert.equal(limiteDe("voluminosos", c.limitesVolumen)?.limiteUnidad, "m3");
+    assert.equal(limiteDe("voluminosos", c.limitesVolumen)?.limiteValor, 2);
+    assert.equal(limiteDe("voluminosos", c.limitesVolumen)?.limiteUnidad, "unidades");
   });
 
   it("las reglas de exclusión vienen ordenadas y gas va primero", async () => {

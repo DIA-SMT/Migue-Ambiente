@@ -32,7 +32,7 @@ import {
 import {
   esUtilizable,
   evaluarTodasLasExclusiones,
-  interpretarCantidad,
+  interpretarPara,
   limiteDe,
   validarVolumen,
   type Categoria,
@@ -160,6 +160,7 @@ export async function guardarLimite(entrada: {
   // «no encontré ese límite» para todos.
   categoria: Categoria;
   limiteValor: string;
+  limiteUnidad: string;
   accionAlExceder: string;
   textoExceso: string;
   activo: boolean;
@@ -173,7 +174,10 @@ export async function guardarLimite(entrada: {
   const valor = Number(entrada.limiteValor.replace(",", "."));
   if (valor <= 0) return { ok: false, mensaje: "El límite tiene que ser mayor que cero." };
 
-  if (!["parcial_con_ticket", "derivar_sin_ticket"].includes(entrada.accionAlExceder)) {
+  if (!["bolsas", "unidades", "m3", "kg"].includes(entrada.limiteUnidad)) {
+    return { ok: false, mensaje: "Esa unidad no existe." };
+  }
+  if (!["derivar_a_asesor", "parcial_con_ticket", "derivar_sin_ticket"].includes(entrada.accionAlExceder)) {
     return { ok: false, mensaje: "Esa acción no existe." };
   }
 
@@ -181,6 +185,7 @@ export async function guardarLimite(entrada: {
     .from("limites_volumen")
     .update({
       limite_valor: valor,
+      limite_unidad: entrada.limiteUnidad,
       accion_al_exceder: entrada.accionAlExceder,
       texto_exceso: entrada.textoExceso.trim() || null,
       activo: entrada.activo,
@@ -358,18 +363,19 @@ export async function simularVolumen(
     };
   }
 
-  const cantidad = interpretarCantidad(frase);
+  const cantidad = interpretarPara(limite, frase);
   if (!esUtilizable(cantidad)) {
     return {
       ok: true,
       tono: "curso",
       resumen: "Migue no entendería esa cantidad",
       detalle:
-        cantidad.vaga !== null
-          ? `Interpretaría «${cantidad.vaga}» como algo impreciso y volvería a preguntar cuánto ` +
-            `es. Probá con un número y una unidad: «3 bolsas», «2 metros cúbicos».`
-          : "Le volvería a preguntar cuánto es. Probá con algo como «3 bolsas», " +
-            "«media camionada» o «2 metros cúbicos».",
+        (cantidad.vaga !== null
+          ? `Interpretaría «${cantidad.vaga}» como algo impreciso y volvería a preguntar cuánto es. `
+          : "Le volvería a preguntar cuánto es. ") +
+        (limite.limiteUnidad === "unidades"
+          ? "Probá con algo como «una heladera y un colchón» o «3»."
+          : "Probá con un número y una unidad, como «3 bolsas»."),
     };
   }
 
@@ -393,12 +399,14 @@ export async function simularVolumen(
       tono: "alerta",
       resumen: `Se pasa: ${resultado.valorEvaluado} ${resultado.unidadEvaluada} contra un límite de ${limite.limiteValor} ${limite.limiteUnidad}`,
       detalle:
-        (resultado.accion === "derivar_sin_ticket"
-          ? "Migue NO toma el pedido: le explica al vecino y lo deriva. Es el único caso en que " +
-            "le muestra los Puntos Verdes. "
-          : "Migue toma el pedido igual, marcado como que excede el límite, y le avisa al vecino " +
-            "que el retiro puede ser parcial. ") +
-        `Le va a decir: «${resultado.texto}»`,
+        resultado.accion === "derivar_a_asesor"
+          ? "Migue NO carga el pedido: le pide la foto y la dirección igual, y lo deja en «Pedidos " +
+            "de asesor» para que decida una persona."
+          : (resultado.accion === "derivar_sin_ticket"
+              ? "Migue NO toma el pedido: le explica al vecino y lo deriva. Es el único caso en que " +
+                "le muestra los Puntos Verdes. "
+              : "Migue toma el pedido igual, marcado como que excede el límite, y le avisa al vecino " +
+                "que el retiro puede ser parcial. ") + `Le va a decir: «${resultado.texto}»`,
     };
   }
 

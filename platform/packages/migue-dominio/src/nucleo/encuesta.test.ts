@@ -36,19 +36,18 @@ function msg(parcial: Partial<MensajeEntrante> = {}): MensajeEntrante {
 }
 
 /**
- * Un retiro completo, en el orden REAL del flujo: la foto primero, después el
- * tipo y la cantidad en un mismo mensaje, y al final la dirección.
+ * Un retiro completo, en el orden del flujo: el tipo con la cantidad, la foto y
+ * al final la dirección.
  *
- * Mi primera versión ponía el tipo antes de la foto y separaba la cantidad, y el
- * trámite no llegaba a crear el ticket. Lo detectó la propia aserción de la
- * prueba —«el trámite no llegó a crear el ticket: la prueba no está midiendo lo
- * que dice»— que está ahí justamente para eso: sin ella, la encuesta no habría
- * aparecido y yo habría concluido que el código estaba mal.
+ * Si el recorrido cambia y esto deja de llegar al ticket, lo detecta la propia
+ * aserción de la prueba —«el trámite no llegó a crear el ticket: la prueba no
+ * está midiendo lo que dice»—. Sin ella, la encuesta no aparecería y parecería
+ * que el código está mal. Ya pasó una vez.
  */
 const RETIRO_COMPLETO: readonly Partial<MensajeEntrante>[] = [
   { texto: "necesito que retiren escombros" },
-  { media: { tipo: "imagen", referencia: "foto-1" } },
   { texto: "3 bolsas de escombros" },
+  { media: { tipo: "imagen", referencia: "foto-1" } },
   { texto: "Av. Sarmiento 1200 entre Muñecas y Laprida" },
 ];
 

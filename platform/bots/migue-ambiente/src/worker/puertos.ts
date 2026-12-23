@@ -209,9 +209,9 @@ export function crearPuertos(): PuertosIngesta {
     },
 
     async registrarMediaGuardada(referencia: string, ruta: string): Promise<number> {
-      // La foto puede corresponder a un ticket o a una solicitud de programa: la
-      // 012 agregó photo_ref/photo_url a las dos tablas. Se actualizan ambas y
-      // se suman las filas afectadas.
+      // La foto puede corresponder a un ticket o a una solicitud de programa (la
+      // 012 agregó photo_ref/photo_url a las dos tablas), o a un retiro que
+      // decide un asesor (051). Se actualizan todas y se suman las filas.
       let total = 0;
 
       for (const tabla of ["tickets", "program_requests"] as const) {
@@ -225,6 +225,20 @@ export function crearPuertos(): PuertosIngesta {
         if (error) throw new Error(`no pude anotar la foto en ${tabla}: ${error.message}`);
         total += data?.length ?? 0;
       }
+
+      const alertas = await supabase
+        .from("alertas_asesor")
+        .update({ foto_url: ruta })
+        .eq("foto_ref", referencia)
+        .is("foto_url", null)
+        .select("id");
+      // Sin la 051 la columna no existe, y la foto de un ticket no puede fallar
+      // por eso: la base del deploy anterior tiene que seguir andando.
+      const sinMigracion = alertas.error?.code === "42703" || alertas.error?.code === "PGRST204";
+      if (alertas.error && !sinMigracion) {
+        throw new Error(`no pude anotar la foto en alertas_asesor: ${alertas.error.message}`);
+      }
+      total += alertas.data?.length ?? 0;
 
       return total;
     },

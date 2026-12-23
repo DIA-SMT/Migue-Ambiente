@@ -147,9 +147,10 @@ Dos cosas que hace y conviene saber:
 - **Remapea los uid de las personas.** Los `auth.users` del proyecto nuevo
   tienen ids distintos, así que busca cada cuenta por correo y cambia
   `personal_panel.usuario_id`, `personal_panel.creado_por`,
-  `alertas_asesor.atendida_por`, `sin_respuesta.revisada_por` y
-  `documentos.subido_por`. Un uid sin equivalente queda en `null`: un dato que
-  miente sobre quién hizo algo es peor que un dato ausente.
+  `alertas_asesor.atendida_por`, `respuestas_asesor.escrita_por`,
+  `sin_respuesta.revisada_por` y `documentos.subido_por`. Un uid sin
+  equivalente queda en `null`: un dato que miente sobre quién hizo algo es peor
+  que un dato ausente.
 
 Lo que **no** hace, a propósito: crear las cuentas del panel. Las contraseñas no
 se exportan, así que las cuentas se crean en el tablero del proyecto nuevo y

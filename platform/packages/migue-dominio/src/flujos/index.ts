@@ -17,7 +17,7 @@ export { flujoReclamoRecoleccion } from "./reclamoRecoleccion.ts";
 export { flujoReclamoBasural } from "./reclamoBasural.ts";
 export { flujoReclamoArrojo } from "./reclamoArrojo.ts";
 export { flujoPedidoActivo, OPCIONES_PEDIDO_ACTIVO, type ResumenPedido } from "./pedidoActivo.ts";
-export { mensajeDeAsesor } from "./asesor.ts";
+export { mensajeDeAsesor, mensajeDeRespuesta } from "./asesor.ts";
 export {
   flujoProgramaEduca,
   flujoProgramaTransforma,
@@ -32,6 +32,7 @@ export type {
   DatosTicket,
   DatosSolicitudPrograma,
   DatosAlertaAsesor,
+  DatosRetiroParaAsesor,
   Efecto,
   ContextoFlujo,
   Transicion,

@@ -992,6 +992,20 @@ select.chico {
   flex: 1;
 }
 
+/* Lo que el área ya le contestó al vecino, en la ficha de un pedido de asesor.
+   Los renglones se respetan: es el mensaje tal como le llega. */
+.respuesta-asesor {
+  padding: 11px 13px;
+  margin: 8px 0 12px;
+  background: var(--hundida);
+  border-radius: 9px;
+}
+.respuesta-asesor > p:first-child {
+  margin: 0 0 8px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 .cajon-pie {
   padding: 16px 24px;
   border-top: 1px solid var(--linea);

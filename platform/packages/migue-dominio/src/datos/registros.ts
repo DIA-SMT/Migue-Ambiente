@@ -10,7 +10,12 @@ import { obtenerCliente } from "./cliente.ts";
 import { ErrorDeEscritura } from "./conversaciones.ts";
 import { recortar } from "../texto.ts";
 import type { Canal } from "../mensajeria.ts";
-import type { DatosAlertaAsesor, DatosSolicitudPrograma, DatosTicket } from "../flujos/tipos.ts";
+import type {
+  DatosAlertaAsesor,
+  DatosRetiroParaAsesor,
+  DatosSolicitudPrograma,
+  DatosTicket,
+} from "../flujos/tipos.ts";
 import type { ResumenPedido } from "../flujos/pedidoActivo.ts";
 
 /** Datos del canal que acompañan a todo registro. */
@@ -314,33 +319,77 @@ export async function crearSolicitudPrograma(
 }
 
 /**
- * Registra que un vecino pidió hablar con una persona.
+ * Registra que un vecino tiene que hablar con una persona: porque lo pidió, o
+ * porque su retiro no lo puede cargar el bot.
  *
- * La fila es lo que el panel muestra hasta que alguien lo llama. Contiene sólo
- * lo necesario para devolver el llamado: nombre, canal, el teléfono que el
- * vecino dictó (o null) y sus palabras. La lee únicamente el padrón, por RLS.
+ * La fila es lo que el panel muestra hasta que alguien lo atiende. En el primer
+ * caso lleva sólo lo necesario para devolver el llamado: nombre, canal, el
+ * teléfono que el vecino dictó (o null) y sus palabras. En el segundo lleva
+ * además todo el pedido, porque no hay ticket que lo guarde. La lee únicamente
+ * el padrón, por RLS.
+ *
+ * SIN LA MIGRACIÓN 051 las columnas del pedido no existen. Se guarda igual, con
+ * el resumen en `motivo`: al vecino ya se le dijo que lo van a contactar, y
+ * perder la fila por un deploy adelantado sería no contactarlo nunca.
  */
 export async function crearAlertaAsesor(
   datos: DatosAlertaAsesor,
   procedencia: Procedencia,
 ): Promise<string> {
-  const { data, error } = await obtenerCliente()
-    .from("alertas_asesor")
-    .insert({
-      conversacion_id: procedencia.conversacionId,
-      canal: procedencia.canal,
-      nombre_usuario: procedencia.nombreUsuario,
-      telefono: datos.telefono,
-      motivo: datos.motivo ? recortar(datos.motivo, 500) : null,
-      // `estado` lo pone el default de la tabla: 'pendiente'.
-    })
-    .select("id")
-    .single();
+  const r = datos.retiro;
+  const insertar = (motivo: string | null, mas: Record<string, unknown>) =>
+    obtenerCliente()
+      .from("alertas_asesor")
+      .insert({
+        conversacion_id: procedencia.conversacionId,
+        canal: procedencia.canal,
+        nombre_usuario: procedencia.nombreUsuario,
+        telefono: datos.telefono,
+        motivo: motivo ? recortar(motivo, 500) : null,
+        ...mas,
+        // `estado` lo pone el default de la tabla: 'pendiente'.
+      })
+      .select("id")
+      .single();
+
+  let { data, error } = await insertar(datos.motivo, r ? columnasDelRetiro(r) : {});
+  if (r && faltaLaMigracion(error)) {
+    ({ data, error } = await insertar(resumenDelRetiro(r), {}));
+  }
 
   if (error || !data) {
     throw new ErrorDeEscritura("alertas_asesor", error?.message ?? "sin datos");
   }
   return data.id as string;
+}
+
+function columnasDelRetiro(r: DatosRetiroParaAsesor): Record<string, unknown> {
+  // La base pide la cantidad y su unidad juntas, o ninguna.
+  const conCantidad = r.cantidadValor !== null && r.cantidadUnidad !== null;
+  return {
+    origen: "retiro",
+    razon: r.razon,
+    tipo_residuo: r.tipoResiduo,
+    presentacion: r.presentacion,
+    cantidad_valor: conCantidad ? r.cantidadValor : null,
+    cantidad_unidad: conCantidad ? r.cantidadUnidad : null,
+    cantidad_dicha: r.cantidadDicha,
+    foto_ref: r.fotoReferencia,
+    foto_detalle: r.fotoDetalle,
+    direccion: r.direccion,
+    zona: r.zona,
+    barrio: r.barrio,
+    distrito: r.distrito,
+    latitud: r.punto?.lat ?? null,
+    longitud: r.punto?.lon ?? null,
+    email: r.email,
+  };
+}
+
+/** El pedido en una línea, para cuando no hay columnas donde ponerlo. */
+function resumenDelRetiro(r: DatosRetiroParaAsesor): string {
+  const cantidad = r.cantidadDicha ?? (r.cantidadValor !== null ? `${r.cantidadValor} ${r.cantidadUnidad ?? ""}`.trim() : null);
+  return ["Retiro", r.tipoResiduo, cantidad, r.direccion, r.email, r.razon].filter(Boolean).join(" · ");
 }
 
 // ---------------------------------------------------------------------------

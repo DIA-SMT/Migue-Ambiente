@@ -11,6 +11,7 @@ import type {
   ContextoFlujo,
   DatosFlujo,
   DefinicionFlujo,
+  DefinicionPaso,
   EstadoFlujo,
   ResultadoAvance,
 } from "./tipos.ts";
@@ -250,7 +251,14 @@ const PALABRAS_DE_SALIDA = [
   "no quiero",
 ];
 
-export function quiereSalir(entrante: MensajeEntrante): boolean {
+/** Las que, donde se pide algo opcional, contestan la pregunta. */
+const SON_UN_NO: ReadonlySet<string> = new Set(["nada", "no quiero"]);
+
+export function quiereSalir(
+  entrante: MensajeEntrante,
+  /** El paso en curso, si lo hay: en algunos, un «no» es la respuesta. */
+  paso?: Pick<DefinicionPaso, "aceptaUnNo">,
+): boolean {
   const texto = (entrante.seleccion ?? entrante.texto ?? "").trim();
   if (texto === "") return false;
   // Sólo si el mensaje es CORTO: "cancelar" es salida, pero "no quiero que
@@ -260,7 +268,9 @@ export function quiereSalir(entrante: MensajeEntrante): boolean {
     .normalize("NFD")
     .replace(/\p{M}+/gu, "")
     .toLowerCase();
-  return PALABRAS_DE_SALIDA.some(
+  const palabras =
+    paso?.aceptaUnNo === true ? PALABRAS_DE_SALIDA.filter((p) => !SON_UN_NO.has(p)) : PALABRAS_DE_SALIDA;
+  return palabras.some(
     (p) => norm === p || norm.startsWith(`${p} `) || norm.endsWith(` ${p}`),
   );
 }

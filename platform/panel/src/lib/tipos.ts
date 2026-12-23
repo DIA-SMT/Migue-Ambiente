@@ -400,13 +400,16 @@ export interface Ticket {
 
 /* ---------------------------------------------------- pedidos de asesor --- */
 
-/** Espejo de `alertas_asesor` (037): un vecino esperando que lo llamen. */
+/**
+ * Espejo de `alertas_asesor` (037 y 051): un vecino esperando que le conteste
+ * una persona, porque lo pidió o porque su retiro no lo carga Migue solo.
+ */
 export interface AlertaAsesor {
   id: string;
   conversacion_id: string | null;
   canal: string;
   nombre_usuario: string | null;
-  /** El número que el vecino dictó. En Telegram es el ÚNICO dato de contacto. */
+  /** El número que el vecino dictó, si dictó uno. Se le contesta por el canal. */
   telefono: string | null;
   motivo: string | null;
   estado: "pendiente" | "atendida" | "descartada";
@@ -415,6 +418,42 @@ export interface AlertaAsesor {
   notas: string | null;
   creado_en: string;
   actualizado_en: string;
+  // Desde la 051. Opcionales: el panel puede llegar antes que la migración.
+  origen?: "pedido" | "retiro";
+  /** Por qué el retiro no lo carga Migue. Es para el área, al vecino no se le dice. */
+  razon?: string | null;
+  tipo_residuo?: string | null;
+  presentacion?: "embolsado" | "suelto" | null;
+  cantidad_valor?: number | null;
+  cantidad_unidad?: string | null;
+  /** Con las palabras del vecino, cuando está suelto: «media camioneta». */
+  cantidad_dicha?: string | null;
+  foto_ref?: string | null;
+  foto_url?: string | null;
+  foto_detalle?: string | null;
+  direccion?: string | null;
+  zona?: string | null;
+  barrio?: string | null;
+  distrito?: number | null;
+  /** Sólo en el chat web, y sólo si el vecino quiso darlo. */
+  email?: string | null;
+}
+
+/**
+ * Espejo de `respuestas_asesor` (051): lo que alguien del área le contestó al
+ * vecino. La escribe `responder_alerta()` y la entrega el bot, que anota acá
+ * cómo le fue.
+ */
+export interface RespuestaAsesor {
+  id: string;
+  alerta_id: string;
+  texto: string;
+  /** null sólo en una base restaurada donde esa cuenta no se volvió a crear. */
+  escrita_por: string | null;
+  creada_en: string;
+  entrega: "pendiente" | "enviando" | "entregada" | "fallida";
+  entregada_en: string | null;
+  error_entrega: string | null;
 }
 
 /**
@@ -981,7 +1020,7 @@ export interface FilaLimite {
   limite_valor: number;
   limite_unidad: string;
   peso_max_bolsa_kg: number | null;
-  accion_al_exceder: "parcial_con_ticket" | "derivar_sin_ticket";
+  accion_al_exceder: "parcial_con_ticket" | "derivar_sin_ticket" | "derivar_a_asesor";
   texto_exceso: string | null;
   activo: boolean;
   palabras: string[];

@@ -81,7 +81,19 @@ export function renderizar(salientes: readonly MensajeSaliente[]): MensajeWeb[] 
 const VIDA_TURNO_SEGUNDOS = 10 * 60;
 
 /** Un día, igual que la ventana de la encuesta de cierre. */
-const VIDA_BUZON_SEGUNDOS = 24 * 60 * 60;
+const VIDA_EN_EL_BUZON_SEGUNDOS = 24 * 60 * 60;
+
+/**
+ * Un mensaje esperando a que el vecino vuelva a entrar, con su vencimiento.
+ *
+ * El vencimiento es de CADA mensaje y no del buzón entero: la respuesta de un
+ * asesor espera un mes y la encuesta un día. Con uno solo, o la encuesta que
+ * llega después le acorta la vida a la respuesta, o aparece un «¿te sirvió?» de
+ * hace tres semanas. Sin `vence`: lo dejó la versión anterior, y vale.
+ */
+interface EnElBuzon extends MensajeWeb {
+  readonly vence?: number;
+}
 
 export interface OpcionesCanalWeb {
   /** La dirección pública de la página, la que viaja en el enlace. */
@@ -98,8 +110,15 @@ export interface CanalWeb {
   readonly rutas: Record<string, ManejadorHttp>;
   /** El enlace personal que se le manda a este vecino por WhatsApp. */
   readonly enlacePara: (perfil: Perfil) => Promise<string>;
-  /** Le deja un mensaje que no es respuesta a nada: hoy, la encuesta. */
-  readonly dejarEnBuzon: (usuario: string, saliente: MensajeSaliente) => Promise<void>;
+  /**
+   * Le deja un mensaje que no es respuesta a nada: la encuesta, la pregunta del
+   * plazo, lo que contestó un asesor. Espera un día si no se dice otra cosa.
+   */
+  readonly dejarEnBuzon: (
+    usuario: string,
+    saliente: MensajeSaliente,
+    vidaSegundos?: number,
+  ) => Promise<void>;
   readonly detener: () => void;
 }
 
@@ -174,9 +193,11 @@ export function crearCanalWeb(opciones: OpcionesCanalWeb): CanalWeb {
   const claveTurno = (usuario: string, id: string) => `web:turno:${usuario}:${id}`;
   const claveBuzon = (usuario: string) => `web:buzon:${usuario}`;
 
-  async function leerBuzon(usuario: string): Promise<MensajeWeb[]> {
+  async function leerBuzon(usuario: string): Promise<EnElBuzon[]> {
     const crudo = await redis.get(claveBuzon(usuario));
-    return crudo === null ? [] : (JSON.parse(crudo) as MensajeWeb[]);
+    if (crudo === null) return [];
+    const ahora = puertos.ahora().getTime();
+    return (JSON.parse(crudo) as EnElBuzon[]).filter((m) => m.vence === undefined || m.vence > ahora);
   }
 
   const decirSolo = (texto: string): TurnoWeb => ({
@@ -286,7 +307,7 @@ export function crearCanalWeb(opciones: OpcionesCanalWeb): CanalWeb {
       const mensajes = await enFila(sesion.usuario, async () => {
         const pendientes = await leerBuzon(sesion.usuario);
         if (pendientes.length > 0) await redis.del(claveBuzon(sesion.usuario));
-        return pendientes;
+        return pendientes.map(({ vence: _, ...mensaje }) => mensaje);
       });
       responder(respuesta, 200, { mensajes });
     },
@@ -302,10 +323,17 @@ export function crearCanalWeb(opciones: OpcionesCanalWeb): CanalWeb {
       return url.toString();
     },
 
-    dejarEnBuzon: (usuario, saliente) =>
+    dejarEnBuzon: (usuario, saliente, vidaSegundos = VIDA_EN_EL_BUZON_SEGUNDOS) =>
       enFila(usuario, async () => {
-        const mensajes = [...(await leerBuzon(usuario)), ...renderizar([saliente])];
-        await redis.set(claveBuzon(usuario), JSON.stringify(mensajes), "EX", VIDA_BUZON_SEGUNDOS);
+        const ahora = puertos.ahora().getTime();
+        const mensajes: EnElBuzon[] = [
+          ...(await leerBuzon(usuario)),
+          ...renderizar([saliente]).map((m) => ({ ...m, vence: ahora + vidaSegundos * 1000 })),
+        ];
+        // El buzón dura lo que el mensaje que más dura.
+        const vence = Math.max(...mensajes.map((m) => m.vence ?? ahora + VIDA_EN_EL_BUZON_SEGUNDOS * 1000));
+        const segundos = Math.max(1, Math.ceil((vence - ahora) / 1000));
+        await redis.set(claveBuzon(usuario), JSON.stringify(mensajes), "EX", segundos);
       }),
 
     detener() {

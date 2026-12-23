@@ -26,11 +26,23 @@ const SIN_RESOLVER = /\{[a-zA-Z_]+\}/g;
 
 describe("ningún mensaje del bot sale con un marcador sin resolver", () => {
   it("el flujo de retiro no habitual", () => {
-    const { dichos } = simular(flujoRetiroNoHabitual, [
-      { texto: "escombros" },
+    // Los dos finales: el pedido cargado y el que pasa a un asesor.
+    const { dichos: cargado } = simular(flujoRetiroNoHabitual, [
+      { seleccion: "otro" },
+      { texto: "3 bolsas" },
       { imagen: "foto-1" },
       { texto: "Lamadrid 550" },
     ]);
+    const { dichos: alAsesor } = simular(flujoRetiroNoHabitual, [
+      { texto: "escombros sueltos", canal: "web" },
+      { texto: "una camioneta", canal: "web" },
+      { imagen: "foto-1", canal: "web" },
+      { texto: "Lamadrid 550", canal: "web" },
+      { texto: "no", canal: "web" },
+    ]);
+    assert.match(cargado.at(-1)!, /Solicitud registrada/, "llegó al final");
+    assert.match(alAsesor.join(" "), /le pasé tu pedido a un asesor/, "llegó al final");
+    const dichos = [...cargado, ...alAsesor];
 
     for (const dicho of dichos) {
       const restos = dicho.match(SIN_RESOLVER);

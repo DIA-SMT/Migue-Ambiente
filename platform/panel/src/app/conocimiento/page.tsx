@@ -26,16 +26,34 @@ const GRUPOS: { rotulo: string; explicacion: string; claves: string[] }[] = [
   },
   {
     rotulo: "Retiro de residuos no habituales",
-    explicacion: "Escombros, poda, muebles. El flujo con foto obligatoria.",
+    explicacion:
+      "Escombros, poda, muebles. El flujo con foto obligatoria. Los límites y lo que hace Migue " +
+      "cuando alguien se pasa están en Reglas.",
     claves: [
       "retiro_requisitos",
       "retiro_pedir_tipo",
+      "retiro_pedir_presentacion",
+      "retiro_pedir_cantidad_suelto",
       "retiro_pedir_foto",
       "retiro_foto_faltante",
       "retiro_pedir_direccion",
       "retiro_otro_aviso",
       "retiro_confirmacion",
       "retiro_confirmacion_zona",
+    ],
+  },
+  {
+    rotulo: "Retiro que decide un asesor",
+    explicacion:
+      "Cuando está suelto, se pasa del límite o la foto no coincide, Migue junta los datos y lo " +
+      "deja en «Pedidos de asesor» en vez de cargarlo. El mail se pide sólo en el chat web, y " +
+      "vaciar esa pregunta la apaga.",
+    claves: [
+      "retiro_pasa_al_asesor",
+      "retiro_pedir_mail",
+      "retiro_mail_no_valido",
+      "retiro_asesor_confirmacion",
+      "retiro_asesor_volver_al_chat",
     ],
   },
   {
@@ -89,8 +107,9 @@ const GRUPOS: { rotulo: string; explicacion: string; claves: string[] }[] = [
     rotulo: "Hablar con una persona",
     explicacion:
       "Cuando el vecino pide un asesor. Fuera del horario de atención se le avisa que quedó " +
-      "registrado; vaciar ese texto hace que se confirme igual a cualquier hora.",
-    claves: ["asesor_confirmacion", "asesor_fuera_de_horario"],
+      "registrado; vaciar ese texto hace que se confirme igual a cualquier hora. El último es " +
+      "cómo le llega lo que ustedes le contestan desde «Pedidos de asesor».",
+    claves: ["asesor_confirmacion", "asesor_fuera_de_horario", "asesor_respuesta"],
   },
   {
     rotulo: "Dónde es",

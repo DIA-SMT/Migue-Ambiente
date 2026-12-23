@@ -10,7 +10,13 @@
  * Fuera, se dice la verdad: el pedido quedó registrado y lo atienden cuando
  * vuelvan, con el horario a la vista. Ver `reglas/horario.ts`.
  */
-import { horarioDeAsesores, leerTexto, tieneTexto, type Catalogo } from "../datos/catalogo.ts";
+import {
+  horarioDeAsesores,
+  leerTexto,
+  textoConRespaldo,
+  tieneTexto,
+  type Catalogo,
+} from "../datos/catalogo.ts";
 import { describirHorario, estaEnHorario } from "../reglas/horario.ts";
 import { interpolar } from "../texto.ts";
 import { decir, type MensajeSaliente } from "../mensajeria.ts";
@@ -38,4 +44,23 @@ export function mensajeDeAsesor(catalogo: Catalogo, ahora: Date): MensajeSalient
     ? leerTexto(catalogo, "asesor_fuera_de_horario")
     : FUERA_DE_HORARIO;
   return decir(interpolar(texto, { horario: describirHorario(horario) }), "nada");
+}
+
+/** Respaldo de `asesor_respuesta`, por si el deploy llega antes que la 051. */
+const RESPUESTA_DEL_EQUIPO = "👤 Te responde el equipo de Ambiente:\n\n{respuesta}";
+
+/**
+ * Lo que escribió el asesor en el panel, como le llega al vecino.
+ *
+ * Con un encabezado, porque llega solo y quizás horas después: sin él, «pasamos
+ * el martes» parece algo que contesta el bot. Si el área borró el marcador del
+ * texto, la respuesta va igual, abajo: perder lo que escribió una persona por un
+ * texto mal editado sería peor que una redacción fea.
+ */
+export function mensajeDeRespuesta(catalogo: Catalogo, respuesta: string): MensajeSaliente {
+  const texto = textoConRespaldo(catalogo, "asesor_respuesta", RESPUESTA_DEL_EQUIPO);
+  return decir(
+    texto.includes("{respuesta}") ? interpolar(texto, { respuesta }) : `${texto}\n\n${respuesta}`,
+    "nada",
+  );
 }

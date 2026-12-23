@@ -16,8 +16,13 @@ export {
   type CantidadDeclarada,
 } from "./cantidad.ts";
 
+export { interpretarMuebles, nombraUnMueble } from "./muebles.ts";
+
+export { llevaPresentacion, presentacionDicha, type Presentacion } from "./presentacion.ts";
+
 export {
   validarVolumen,
+  interpretarPara,
   preguntaParaPrecisar,
   limiteDe,
   enUnidadDelLimite,

@@ -372,3 +372,17 @@ export function tieneTexto(catalogo: Catalogo, clave: string): boolean {
   const texto = catalogo.textos.get(clave);
   return typeof texto === "string" && texto.trim() !== "";
 }
+
+/** El texto del panel, o el de respaldo si el deploy llegó antes que su migración. */
+export function textoConRespaldo(catalogo: Catalogo, clave: string, respaldo: string): string {
+  return tieneTexto(catalogo, clave) ? leerTexto(catalogo, clave) : respaldo;
+}
+
+/**
+ * Un texto que el área puede APAGAR vaciándolo: null si lo vació. Que la clave
+ * no exista es otra cosa —falta la migración— y ahí vale el de respaldo.
+ */
+export function textoOpcional(catalogo: Catalogo, clave: string, respaldo: string): string | null {
+  if (!catalogo.textos.has(clave)) return respaldo;
+  return tieneTexto(catalogo, clave) ? leerTexto(catalogo, clave) : null;
+}

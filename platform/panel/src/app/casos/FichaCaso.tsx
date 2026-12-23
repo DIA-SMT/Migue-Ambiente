@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import {
   CATEGORIA_FOTO_LEGIBLE,
   datosFaltantes,
@@ -12,8 +12,9 @@ import {
   type Ticket,
 } from "@/lib/tipos";
 import { diaCorto } from "@/lib/orden";
-import { guardarNota, urlDeFoto, type Resultado } from "./acciones";
+import { guardarNota, type Resultado } from "./acciones";
 import { Direccion } from "@/componentes/Direccion";
+import { FotoDelVecino } from "@/componentes/FotoDelVecino";
 
 function esTicket(c: Ticket | SolicitudPrograma): c is Ticket {
   return "ticket_type" in c;
@@ -72,16 +73,6 @@ export function FichaCaso({
   const solicitud = esTicket(caso) ? null : caso;
   const [nota, setNota] = useState(ticket?.notes ?? "");
   const [guardando, setGuardando] = useState(false);
-  const [foto, setFoto] = useState<string | null>(null);
-  const [fotoPedida, setFotoPedida] = useState(false);
-
-  // La URL se pide firmada y sólo cuando hay algo que mostrar. El bucket es
-  // privado: son fotos de la propiedad de un vecino.
-  useEffect(() => {
-    if (fotoPedida || !caso.photo_url) return;
-    setFotoPedida(true);
-    void urlDeFoto(caso.photo_url).then(setFoto);
-  }, [caso.photo_url, fotoPedida]);
 
   const s = ticket ? situacionSla(ticket) : null;
   const faltan = ticket ? datosFaltantes(ticket) : [];
@@ -202,23 +193,7 @@ export function FichaCaso({
               modelo; mirá la foto antes de decidir.
             </div>
           )}
-          {foto ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img
-              src={foto}
-              alt="Foto que mandó el vecino"
-              style={{ maxWidth: "100%", borderRadius: 10, marginTop: 8 }}
-            />
-          ) : caso.photo_url ? (
-            <p className="ayuda">Cargando la foto…</p>
-          ) : caso.photo_ref ? (
-            <p className="ayuda">
-              El vecino mandó una foto y el worker todavía no la guardó. Si pasaron más de unos
-              minutos, es probable que el canal ya no la tenga.
-            </p>
-          ) : (
-            <p className="ayuda">Sin foto.</p>
-          )}
+          <FotoDelVecino ruta={caso.photo_url} referencia={caso.photo_ref} />
 
           {ticket && (
             <>

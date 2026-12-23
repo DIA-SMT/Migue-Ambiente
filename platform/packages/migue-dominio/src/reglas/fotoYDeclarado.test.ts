@@ -43,12 +43,12 @@ describe("diferenciaConLaFoto", () => {
   // El caso del área: «unas bolsitas» que en la foto son cincuenta.
   it("la foto pasa el límite y lo declarado no: marca, con los números", () => {
     const m = comparar({ vista: { valor: 50, unidad: "bolsas" } });
-    assert.equal(m, "en la foto se ven unas 50 bolsas, más que el límite de 5 bolsas (el vecino declaró 4 bolsas)");
+    assert.equal(m, "en la foto se ven unas 50 bolsas, más que el límite de 7 bolsas (el vecino declaró 4 bolsas)");
   });
 
-  it("compara en la unidad del límite: un montón de 1,5 m³ son más de 5 bolsas", () => {
+  it("compara en la unidad del límite: un montón de 1,5 m³ son más de 7 bolsas", () => {
     const m = comparar({ vista: { valor: 1.5, unidad: "m3" } });
-    assert.match(m ?? "", /unas 1,5 m³, más que el límite de 5 bolsas/);
+    assert.match(m ?? "", /unas 1,5 m³, más que el límite de 7 bolsas/);
   });
 
   // Ya se sabía que excedía —es un retiro parcial—, pero la foto muestra mucho
@@ -72,10 +72,19 @@ describe("diferenciaConLaFoto", () => {
     assert.match(m ?? "", /suelto, sin bolsas; en la foto se ven unas 2 m³/);
   });
 
-  // De la poda suelta y de los voluminosos el área no dijo nada: no se inventa.
-  it("lo suelto sólo cuenta en escombros", () => {
+  // Las dos categorías en que se pregunta si está embolsado. Un sillón no va en
+  // bolsa, y verlo «suelto» no contradice nada.
+  it("la poda suelta también se marca, y los muebles no", () => {
     assert.equal(
       comparar({ categoria: "poda", limite: limiteDe("poda", LIMITES_PRUEBA), embolsado: "suelto" }),
+      "en la foto la poda se ve suelta, sin bolsas",
+    );
+    assert.equal(comparar({ categoria: "voluminosos", limite: VOLUMINOSOS, embolsado: "suelto" }), null);
+  });
+
+  it("si el vecino ya dijo que está suelto, no hay nada que contradecir", () => {
+    assert.equal(
+      comparar({ presentacion: "suelto", embolsado: "suelto", vista: { valor: 3, unidad: "m3" } }),
       null,
     );
   });
@@ -86,9 +95,9 @@ describe("diferenciaConLaFoto", () => {
       comparar({
         categoria: "voluminosos",
         limite: VOLUMINOSOS,
-        declaradoValor: 0.5,
-        declaradoUnidad: "m3",
-        vista: { valor: 6, unidad: "unidades" },
+        declaradoValor: 2,
+        declaradoUnidad: "unidades",
+        vista: { valor: 6, unidad: "m3" },
       }),
       null,
     );

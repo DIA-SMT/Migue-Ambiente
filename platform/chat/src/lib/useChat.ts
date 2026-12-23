@@ -11,7 +11,7 @@ export type Conexion = "conectando" | "en línea" | "sin conexión";
 
 const esperar = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-/** Cada cuánto se pregunta si Migue dijo algo por su cuenta (la encuesta). */
+/** Cada cuánto se pregunta si Migue dijo algo por su cuenta (la encuesta, la respuesta de un asesor). */
 const CADA_NOVEDAD_MS = 30_000;
 /** Y hasta cuándo: pasado esto, sólo al volver a mirar la página. */
 const VENTANA_NOVEDADES_MS = 10 * 60_000;
@@ -70,6 +70,18 @@ export function useChat() {
     return fila.current;
   }, []);
 
+  /** Pregunta si Migue dijo algo mientras la página no miraba, y lo muestra. */
+  const mirar = useCallback(async () => {
+    if (!cargado.current || document.hidden) return;
+    try {
+      const { mensajes: nuevos } = await pedirNovedades();
+      setConexion("en línea");
+      if (nuevos.length > 0) void mostrar(nuevos);
+    } catch {
+      /* El aviso de «sin conexión» lo da un mensaje que no sale, no esto. */
+    }
+  }, [mostrar]);
+
   // -------------------------------------------------------------------------
   // Abrir
   // -------------------------------------------------------------------------
@@ -94,6 +106,10 @@ export function useChat() {
           cargado.current = true;
           setMensajes(previos);
           if (previos.length === 0) void mostrar(saludo);
+          // Quien vuelve días después abre la página de cero, y no hay ningún
+          // «volver a mirar la pestaña» que pregunte por él. Es justo el que
+          // espera la respuesta de un asesor.
+          if (!nueva) void mirar();
         }
         setConexion("en línea");
         return true;
@@ -102,7 +118,7 @@ export function useChat() {
         return false;
       }
     },
-    [mostrar],
+    [mirar, mostrar],
   );
 
   const yaAbrio = useRef(false);
@@ -215,16 +231,6 @@ export function useChat() {
   // Volver: la señal, la pestaña y lo que Migue dijo mientras tanto
   // -------------------------------------------------------------------------
   useEffect(() => {
-    const mirar = async () => {
-      if (!cargado.current || document.hidden) return;
-      try {
-        const { mensajes: nuevos } = await pedirNovedades();
-        setConexion("en línea");
-        if (nuevos.length > 0) void mostrar(nuevos);
-      } catch {
-        /* El aviso de «sin conexión» lo da un mensaje que no sale, no esto. */
-      }
-    };
     const volver = () => {
       if (cargado.current) void mirar();
       else void abrir();
@@ -246,7 +252,7 @@ export function useChat() {
       window.removeEventListener("offline", sinRed);
       document.removeEventListener("visibilitychange", alVerse);
     };
-  }, [abrir, mostrar]);
+  }, [abrir, mirar]);
 
   return {
     mensajes,
