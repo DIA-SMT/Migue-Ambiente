@@ -7,20 +7,28 @@
  * niega un servicio al que tiene derecho. Una pregunta más cuesta mucho menos
  * que cualquiera de las dos.
  *
- * Los límites viven en `limites_volumen` y los edita el panel. La spec fija
- * 5 bolsas de escombros, 10 de poda y 1 m³ de voluminosos, pero un borrador
- * los contradice, así que nada de esto está en el código.
+ * Los límites viven en `limites_volumen` y los edita el panel: cuánto, en qué
+ * unidad y qué pasa con lo que se pasa. Ya cambiaron más de una vez —los de hoy
+ * los definió el área el 21/12/2026 (migración 051)—, así que nada de esto está
+ * en el código.
  */
-import type { CantidadDeclarada, Unidad } from "./cantidad.ts";
+import { interpretarCantidad, type CantidadDeclarada, type Unidad } from "./cantidad.ts";
+import { interpretarMuebles } from "./muebles.ts";
 import { contienePalabra } from "../texto.ts";
 
 /**
  * «otro» llegó con la 045, del bot de WhatsApp del área: lo que no es escombro,
- * poda ni mueble, hasta 1 m³. No tiene palabras propias —«otro» no se detecta
+ * poda ni mueble. No tiene palabras propias —«otro» no se detecta
  * en un texto—, así que sólo entra por el botón.
  */
 export type Categoria = "escombros" | "poda" | "voluminosos" | "otro";
-export type AccionExceso = "parcial_con_ticket" | "derivar_sin_ticket";
+
+/**
+ * Qué hacer con lo que se pasa. `derivar_a_asesor` es lo que definió el área:
+ * no se carga ningún pedido y lo decide una persona. Las otras dos siguen
+ * porque el área puede volver a elegirlas desde Reglas.
+ */
+export type AccionExceso = "parcial_con_ticket" | "derivar_sin_ticket" | "derivar_a_asesor";
 
 export interface LimiteVolumen {
   readonly categoria: Categoria;
@@ -131,6 +139,17 @@ export function enUnidadDelLimite(valor: number, unidad: Unidad, limite: LimiteV
 }
 
 /**
+ * Lee la cantidad que dijo el vecino como la mide el límite: contando muebles
+ * si es en unidades, y una sola cantidad con su unidad en el resto. La usan el
+ * retiro y el simulador de Reglas, para que el panel muestre lo que el bot hace.
+ */
+export function interpretarPara(limite: LimiteVolumen, texto: string): CantidadDeclarada {
+  return limite.limiteUnidad === "unidades"
+    ? interpretarMuebles(texto, limite.palabras)
+    : interpretarCantidad(texto);
+}
+
+/**
  * Decide si el pedido entra en el servicio gratuito.
  */
 export function validarVolumen(
@@ -148,7 +167,10 @@ export function validarVolumen(
   // la segunda mitad no se validaba: «5 bolsas de 30 kilos» son 150 kg y
   // entraban como si estuvieran dentro del servicio gratuito. Se mira antes de
   // convertir, porque acá la cuenta de bolsas no es lo que decide.
+  // Con `derivar_a_asesor` no se controla: el área definió el 21/12/2026 que el
+  // peso lo ve ella en la foto.
   if (
+    limite.accionAlExceder !== "derivar_a_asesor" &&
     cantidad.pesoPorUnidadKg !== null &&
     limite.pesoMaxBolsaKg !== null &&
     cantidad.pesoPorUnidadKg > limite.pesoMaxBolsaKg
@@ -251,6 +273,26 @@ export function preguntaParaPrecisar(resultado: {
   const { limite, motivo } = resultado;
   const unidad = limite.limiteUnidad === "m3" ? "m³" : limite.limiteUnidad;
   const tope = `${limite.limiteValor} ${unidad}`;
+
+  // Con el límite en unidades, la pregunta es siempre la misma: contarlos.
+  // Nada de metros cúbicos, que el vecino no sabe cuánto son (punto 7).
+  if (limite.limiteUnidad === "unidades") {
+    const cuantos = "¿Cuántos son en total? Nombrámelos, por ejemplo: «una heladera y un colchón».";
+    return limite.accionAlExceder === "derivar_a_asesor"
+      ? `${cuantos} Si son más de ${limite.limiteValor}, te contacta un asesor.`
+      : `${cuantos} El límite del servicio gratuito es de ${limite.limiteValor}.`;
+  }
+  if (limite.accionAlExceder === "derivar_a_asesor") {
+    const cuanto =
+      limite.limiteUnidad === "bolsas"
+        ? "¿Cuántas bolsas son?"
+        : limite.limiteUnidad === "m3"
+          ? "¿Cuánto es, en metros cúbicos?"
+          : "¿Cuántos kilos son?";
+    const duda =
+      motivo === "sin_cantidad" ? cuanto : `Necesito el número, aunque sea aproximado: ${cuanto.toLowerCase()}`;
+    return `${duda} Si pasa de ${tope}, te contacta un asesor.`;
+  }
 
   if (motivo === "unidad_no_convertible") {
     return (

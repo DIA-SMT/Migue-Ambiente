@@ -7,20 +7,19 @@
  * residuos. Ahora también estima cuánto se ve y si está embolsado o suelto
  * (`ia/vision.ts`), y esta función lo compara con lo declarado.
  *
- * MARCA, NO RECHAZA. El resultado es una frase para el panel, que sale en la
- * ficha y en la orden del día; la conversación con el vecino no cambia. La
- * estimación es de un modelo mirando una foto: una bolsa tapada por otra, un
- * montón de lejos, y la cuenta sale distinta. Equivocarse marcando le suma a
- * alguien del área una mirada a la foto; equivocarse rechazando le niega el
- * retiro a un vecino que lo pidió bien. Qué hacer con un pedido marcado —si el
- * bot le avisa al vecino, si se deriva— lo tiene que decidir el área.
+ * QUÉ SE HACE CON ESO lo decide quien llama, no esta función. Con escombros, el
+ * área definió el 21/12/2026 que una foto que no coincide la ve un asesor y no
+ * se carga el pedido (`retiroNoHabitual.ts`). En el resto marca y no rechaza:
+ * el pedido se carga igual y la frase sale en la ficha y en la orden del día.
+ * La estimación es de un modelo mirando una foto —una bolsa tapada por otra, un
+ * montón de lejos, y la cuenta sale distinta—, así que en ningún caso el bot le
+ * dice al vecino que su foto no coincide.
  *
  * Tres motivos, y alcanza con uno:
  *
- *   1. El escombro se ve suelto. El límite de escombros está en bolsas, y el
- *      área ya dijo que el escombro suelto es otra cosa (lo quiere derivar a un
- *      asesor, pendiente de su texto). Sólo escombros: de la poda suelta y de
- *      los voluminosos el área no dijo nada, y no se inventa.
+ *   1. Dijo que estaba embolsado y se ve suelto. Escombros y poda, que son los
+ *      que se preguntan (`presentacion.ts`): lo suelto no lo carga el bot solo.
+ *      Si el vecino ya dijo que está suelto, no hay nada que contradecir.
  *   2. La foto pasa el límite y lo declarado no. Es lo que le cambia el día a
  *      la cuadrilla: va a buscar lo que entra en el camión y encuentra más.
  *   3. La foto muestra `VECES_DE_MAS` veces lo declarado o más, aunque ya se
@@ -33,6 +32,7 @@
  */
 import type { CantidadVista, Embolsado } from "../mensajeria.ts";
 import type { Unidad } from "./cantidad.ts";
+import { llevaPresentacion, type Presentacion } from "./presentacion.ts";
 import { enUnidadDelLimite, type Categoria, type LimiteVolumen } from "./volumen.ts";
 
 /**
@@ -51,6 +51,8 @@ export interface ComparacionFoto {
   readonly excedeLimite: boolean;
   readonly vista: CantidadVista | null;
   readonly embolsado: Embolsado | null;
+  /** Lo que dijo el vecino. null en un pedido de antes de que se preguntara. */
+  readonly presentacion?: Presentacion | null;
   readonly limite: LimiteVolumen | null;
 }
 
@@ -70,14 +72,21 @@ export function cantidadLegible(valor: number, unidad: string): string {
 export function diferenciaConLaFoto(c: ComparacionFoto): string | null {
   const motivos: string[] = [];
 
-  if (c.categoria === "escombros" && c.embolsado === "suelto") {
-    motivos.push("en la foto el escombro se ve suelto, sin bolsas");
-  } else if (c.categoria === "escombros" && c.embolsado === "mixto") {
-    motivos.push("en la foto parte del escombro se ve suelto, sin bolsas");
+  // Con lo suelto declarado, la cantidad tampoco se compara: el vecino dijo
+  // «media camioneta» y el límite está en bolsas.
+  const dijoSuelto = c.presentacion === "suelto";
+
+  if (!dijoSuelto && c.categoria !== null && llevaPresentacion(c.categoria)) {
+    const [todo, parte] =
+      c.categoria === "poda"
+        ? ["la poda se ve suelta", "parte de la poda se ve suelta"]
+        : ["el escombro se ve suelto", "parte del escombro se ve suelto"];
+    if (c.embolsado === "suelto") motivos.push(`en la foto ${todo}, sin bolsas`);
+    else if (c.embolsado === "mixto") motivos.push(`en la foto ${parte}, sin bolsas`);
   }
 
   const vistaEnLimite =
-    c.vista !== null && c.limite !== null
+    !dijoSuelto && c.vista !== null && c.limite !== null
       ? enUnidadDelLimite(c.vista.valor, c.vista.unidad as Unidad, c.limite)
       : null;
 

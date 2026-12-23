@@ -47,6 +47,7 @@ import { crearSesiones } from "./canal/web/sesiones.ts";
 import { fotosEnStorage, MAXIMO_BYTES_FOTO } from "./canal/web/fotos.ts";
 import { arrancarEncuestas } from "./encuestaFinal.ts";
 import { crearGeocodificador } from "./geocodificador.ts";
+import { arrancarRespuestas } from "./respuestasAsesor.ts";
 import { arrancarSeguimientos } from "./seguimientoPlazo.ts";
 import { crearAnalizadorDeFotos } from "./vision.ts";
 
@@ -238,6 +239,9 @@ async function main(): Promise<void> {
   // Sin WhatsApp: ver `seguimientoPlazo.ts`.
   const detenerSeguimientos = arrancarSeguimientos(bot, canalWeb);
   onShutdown("seguimientos", () => detenerSeguimientos());
+  // Y el que entrega lo que el asesor contesta desde el panel.
+  const detenerRespuestas = arrancarRespuestas(bot, canalWeb);
+  onShutdown("respuestas", () => detenerRespuestas());
 
   onShutdown("telegram", () => bot.stop());
   installShutdownHandlers();

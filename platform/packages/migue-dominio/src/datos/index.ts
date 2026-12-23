@@ -59,6 +59,14 @@ export {
   type ResultadoEfecto,
 } from "./efectos.ts";
 
+export {
+  respuestasPorEntregar,
+  tomarRespuesta,
+  anotarEntrega,
+  cerrarRespuestasHuerfanas,
+  type RespuestaPorEntregar,
+} from "./respuestasAsesor.ts";
+
 export { registrarVoto, comentarVoto } from "./valoraciones.ts";
 
 export {

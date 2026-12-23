@@ -1,16 +1,17 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { interpretarCantidad } from "./cantidad.ts";
-import { LIMITES_PRUEBA } from "../flujos/_fixtures.ts";
+import { LIMITES_CON_RETIRO_PARCIAL, LIMITES_PRUEBA } from "../flujos/_fixtures.ts";
 import {
   detectarCategoria,
+  interpretarPara,
   limiteDe,
   preguntaParaPrecisar,
   validarVolumen,
   type LimiteVolumen,
 } from "./volumen.ts";
 
-/** Los límites tal como los siembra la migración 008, desde la spec. */
+/** Los límites como los sembraba la migración 008, con las acciones de antes de la 051. */
 const LIMITES: LimiteVolumen[] = [
   {
     categoria: "escombros",
@@ -260,7 +261,13 @@ describe("detectarCategoria", () => {
 });
 
 describe("el peso por bolsa, la mitad del límite que no se validaba", () => {
-  const escombros = LIMITES_PRUEBA.find((l) => l.categoria === "escombros")!;
+  const escombros = LIMITES_CON_RETIRO_PARCIAL.find((l) => l.categoria === "escombros")!;
+
+  it("si lo que se pasa va a un asesor, el peso no se controla: lo ve en la foto (051)", () => {
+    const conAsesor = LIMITES_PRUEBA.find((l) => l.categoria === "escombros")!;
+    assert.equal(conAsesor.accionAlExceder, "derivar_a_asesor");
+    assert.equal(validarVolumen(interpretarCantidad("5 bolsas de 30 kilos"), conAsesor).tipo, "dentro");
+  });
 
   it("REGRESIÓN · «5 bolsas de 30 kilos» no entra en el servicio gratuito", () => {
     // La spec pone DOS condiciones: «> 5 bolsas O > 15 kg c/u». Sólo se validaba
@@ -334,5 +341,29 @@ describe("las ramas enfardadas van con los voluminosos", () => {
       detectarCategoria("saque los muebles y quedaron ladrillos y cascotes de la obra", LIMITES_PRUEBA),
       "escombros",
     );
+  });
+});
+
+describe("cómo se pregunta la cantidad con las reglas de la 051", () => {
+  const de = (c: "escombros" | "voluminosos") => limiteDe(c, LIMITES_PRUEBA)!;
+
+  it("en bolsas: el número y que lo que se pasa lo ve un asesor", () => {
+    const p = preguntaParaPrecisar({ limite: de("escombros"), motivo: "sin_cantidad" });
+    assert.match(p, /¿Cuántas bolsas son\?/);
+    assert.match(p, /más de 7 bolsas|pasa de 7 bolsas/);
+    assert.match(p, /asesor/);
+  });
+
+  it("en muebles pregunta cuántos, nunca metros cúbicos", () => {
+    for (const motivo of ["sin_cantidad", "cantidad_vaga", "rango_ambiguo", "unidad_no_convertible"] as const) {
+      const p = preguntaParaPrecisar({ limite: de("voluminosos"), motivo });
+      assert.match(p, /¿Cuántos son en total\?/);
+      assert.doesNotMatch(p, /m³|metros/);
+    }
+  });
+
+  it("`interpretarPara` cuenta muebles sólo si el límite es en unidades", () => {
+    assert.equal(interpretarPara(de("voluminosos"), "un sillón y dos sillas").valor, 3);
+    assert.equal(interpretarPara(de("escombros"), "4 bolsas de ladrillos").valor, 4);
   });
 });

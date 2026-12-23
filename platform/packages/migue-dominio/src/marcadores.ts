@@ -54,6 +54,11 @@ export const MARCADORES_POR_TEXTO: Readonly<Record<string, readonly string[]>> =
   // `retiroNoHabitual.ts`, la repregunta cuando la foto no corresponde.
   // `{detalle}` es la explicación del modelo de visión.
   retiro_foto_no_corresponde: ["{detalle}"],
+  // `retiroNoHabitual.ts`, al elegir «Otro tipo de residuo»: el límite cargado
+  // en Reglas, con su unidad (051).
+  retiro_otro_aviso: ["{limite}"],
+  // `flujos/asesor.ts`: lo que el asesor escribió en el panel (051).
+  asesor_respuesta: ["{respuesta}"],
   // `reclamoBasural.ts`, paso de confirmación: los mismos cuatro que los otros.
   basural_confirmacion: MARCADORES_DE_CONFIRMACION,
   // `reclamoRecoleccion.ts`, la pregunta cuando la foto muestra un volcadero.

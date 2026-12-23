@@ -191,7 +191,9 @@ export interface Puertos {
  * la ignora pagaría descarga y modelo para que nadie lea el veredicto.
  */
 const PASOS_CON_VISION: ReadonlyMap<FlujoConVision, ReadonlySet<string>> = new Map([
-  ["retiro_no_habitual", new Set(["foto"])],
+  // Todos los pasos hasta la foto: ahora se pide después del tipo y la
+  // cantidad, y quien la manda antes no la tiene que mandar de nuevo.
+  ["retiro_no_habitual", new Set(["residuo", "presentacion", "cantidad", "foto"])],
   ["reclamo_recoleccion", new Set(["diagnostico", "ubicacion"])],
   ["reclamo_basural", new Set(["ubicacion", "foto"])],
   ["reclamo_arrojo", new Set(["foto_vehiculo", "foto_persona"])],
@@ -522,7 +524,7 @@ export async function procesarMensaje(
       // ANTES de avanzar, y el veredicto viaja pegado a la media: el reductor
       // sigue puro —lo lee como dato— y el fallo degrada a «sin veredicto»,
       // que el flujo registra como no_evaluada. Nunca bloquea ni lanza.
-      const saliendo = quiereSalir(entrante);
+      const saliendo = quiereSalir(entrante, definicion.pasos[estadoVigente.paso]);
       let paraElFlujo = entrante;
       if (
         !saliendo &&

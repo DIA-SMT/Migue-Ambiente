@@ -68,7 +68,7 @@ const NUMEROS_PALABRA = new Map<string, number>([
 // Sinónimos por unidad. Se comparan sobre tokens normalizados.
 const UNIDADES: ReadonlyArray<readonly [Unidad, readonly string[]]> = [
   ["m3", ["m3", "metro", "metros", "cubico", "cubicos", "metro3"]],
-  ["bolsas", ["bolsa", "bolsas", "bolson", "bolsones", "changuito", "changuitos"]],
+  ["bolsas", ["bolsa", "bolsas", "bolsita", "bolsitas", "bolson", "bolsones", "changuito", "changuitos"]],
   ["kg", ["kg", "kilo", "kilos", "kilogramo", "kilogramos"]],
   [
     "unidades",
@@ -145,7 +145,7 @@ function unidadDeToken(token: string): Unidad | null {
  * leerse como la cantidad de bolsas.
  */
 /** Tokens con los que el vecino nombra una bolsa. */
-const ES_BOLSA = new Set(["bolsa", "bolsas", "bolson", "bolsones"]);
+const ES_BOLSA = new Set(["bolsa", "bolsas", "bolsita", "bolsitas", "bolson", "bolsones"]);
 const ES_KILO = new Set(["kg", "kilo", "kilos", "kilogramo", "kilogramos"]);
 
 /**

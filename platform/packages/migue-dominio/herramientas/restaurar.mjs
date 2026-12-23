@@ -58,6 +58,8 @@ const ORDEN = [
   "documentos", "fragmentos",
   // La charla antes que todo lo que cuelga de ella.
   "conversaciones", "mensajes", "valoraciones", "alertas_asesor", "tickets",
+  // Lo que se le contestó al vecino cuelga de su pedido de asesor.
+  "respuestas_asesor",
   // Apunta a faqs y a respuestas_fijas, que ya están arriba.
   "sin_respuesta",
   "program_requests", "trabajos",
@@ -159,6 +161,7 @@ function sinGeneradas(tabla, filas, extra = []) {
 const COLUMNAS_UID = {
   personal_panel: ["usuario_id", "creado_por"],
   alertas_asesor: ["atendida_por"],
+  respuestas_asesor: ["escrita_por"],
   sin_respuesta: ["revisada_por"],
   documentos: ["subido_por"],
 };

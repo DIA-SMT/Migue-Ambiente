@@ -315,6 +315,40 @@ describe("el canal web por HTTP", () => {
     assert.deepEqual((await pedir()).mensajes, []);
   });
 
+  it("cada mensaje del buzón vence por su cuenta: la respuesta de un asesor espera un mes", async () => {
+    const DIA = 24 * 60 * 60;
+    const guardados = new Map<string, { valor: string; segundos: number }>();
+    const redis: ClienteRedis = {
+      get: async (c) => guardados.get(c)?.valor ?? null,
+      set: async (c, valor, _modo, segundos) => void guardados.set(c, { valor, segundos }),
+      del: async (c) => void guardados.delete(c),
+    };
+    let ahora = new Date("2026-12-23T12:00:00Z");
+    const sesiones = crearSesiones(redis);
+    const suyo = crearCanalWeb({
+      url: "http://localhost",
+      puertos: { ...puertosDemo(() => undefined), ahora: () => ahora },
+      redis,
+      sesiones,
+      fotos: { guardar: async () => undefined } as never,
+    });
+    try {
+      const { usuario } = await sesiones.crear();
+      const clave = `web:buzon:${usuario}`;
+      await suyo.dejarEnBuzon(usuario, { texto: "Te responde el equipo" }, 30 * DIA);
+      ahora = new Date(ahora.getTime() + DIA * 1000);
+      await suyo.dejarEnBuzon(usuario, { texto: "¿Te sirvió?" });
+      assert.equal(guardados.get(clave)!.segundos, 29 * DIA, "la encuesta no le acorta la vida a la respuesta");
+
+      ahora = new Date(ahora.getTime() + 5 * DIA * 1000);
+      await suyo.dejarEnBuzon(usuario, { texto: "otra" });
+      const textos = (JSON.parse(guardados.get(clave)!.valor) as { texto: string }[]).map((m) => m.texto);
+      assert.deepEqual(textos, ["Te responde el equipo", "otra"], "y la encuesta vieja ya no aparece");
+    } finally {
+      suyo.detener();
+    }
+  });
+
   it("sin cookie no se atiende, y un archivo que no es foto no entra", async () => {
     assert.equal((await mandar("", { id: "sin-cookie", texto: "hola" })).status, 401);
     const { cookie } = await entrar();

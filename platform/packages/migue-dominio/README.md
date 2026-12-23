@@ -42,13 +42,15 @@ falló.
 | `flujos/motor.ts` | Aplica una transición de un flujo y devuelve el estado nuevo; no conoce ningún flujo en particular |
 | `flujos/retiroNoHabitual.ts`, `reclamoRecoleccion.ts`, `reclamoBasural.ts`, `reclamoArrojo.ts`, `programas.ts` | Los trámites |
 | `flujos/pedidoActivo.ts` | El menú de quien saluda con un pedido en curso: verlo, hacer otro o hablar con una persona |
-| `flujos/asesor.ts` | Lo que se le contesta a quien pide una persona, según esté o no en el horario de los asesores |
+| `flujos/asesor.ts` | Lo que se le contesta a quien pide una persona, según esté o no en el horario de los asesores, y cómo le llega lo que el asesor le responde desde el panel |
 | `flujos/ubicacionEnFlujo.ts` | El paso «¿dónde es?», compartido por todos los trámites, y la zona, el barrio y el distrito del lugar (`territorioDelLugar`). Decide qué lugar no se acepta (`problemaDelLugar`): una altura redonda o un lugar fuera de la ciudad |
 | `flujos/opciones.ts` | Relaciona lo que el vecino escribe («1», «la primera») con las opciones ofrecidas |
 | `reglas/exclusiones.ts` | Derivaciones: gas, SAT, alumbrado, arbolado, neumáticos |
 | `reglas/cantidad.ts` | Interpreta la cantidad declarada en texto libre |
-| `reglas/volumen.ts` | Decide si el pedido entra en el servicio gratuito |
-| `reglas/fotoYDeclarado.ts` | Si lo que la visión estima que se ve en la foto del retiro —cuánto, y si está embolsado o suelto— coincide con lo que declaró el vecino. Devuelve el motivo para marcar el pedido en el panel; no rechaza ni cambia la conversación |
+| `reglas/muebles.ts` | Cuenta los muebles y artefactos que nombra el vecino: «un sillón y dos sillas» son tres. Lo usa el límite que va en unidades |
+| `reglas/presentacion.ts` | Si el vecino dijo que los escombros o la poda están embolsados o sueltos. Poda con troncos cuenta como suelta |
+| `reglas/volumen.ts` | Decide si el pedido entra en el límite, y qué hacer si se pasa: un asesor, un retiro parcial o derivar. `interpretarPara` lee la cantidad en la unidad del límite, igual en el bot y en el simulador de Reglas |
+| `reglas/fotoYDeclarado.ts` | Si lo que la visión estima que se ve en la foto del retiro —cuánto, y si está embolsado o suelto— coincide con lo que declaró el vecino. Devuelve el motivo. Qué hacer con él lo decide el retiro: en escombros pasa a un asesor, en el resto marca el pedido |
 | `reglas/sla.ts` | Calcula el plazo que el bot le promete al vecino |
 | `reglas/zonas.ts` | En qué zona cae un punto, qué día entra un retiro en la orden de su zona y desde cuándo corre el plazo |
 | `reglas/territorio.ts` | En qué barrio o distrito cae un punto (con 50 m de tolerancia en el borde, la regla de CIMBA), qué barrio nombra el vecino, en qué zona cae entero un barrio y si nombra otro municipio como su localidad (`otroMunicipioNombrado`) |
@@ -67,6 +69,7 @@ falló.
 | `datos/cache.ts` | Caché con vencimiento y coalescencia de cargas |
 | `datos/catalogo.ts` | Todo lo administrable, cargado y cacheado junto |
 | `datos/conversaciones.ts`, `registros.ts`, `valoraciones.ts`, `encuesta.ts` | Escritura de la bitácora, los pedidos, los votos y la encuesta de cierre |
+| `datos/respuestasAsesor.ts` | Las respuestas de los asesores que esperan salir, y cómo le fue a cada una. Cuándo y por dónde se mandan lo decide el barrido del bot |
 | `datos/efectos.ts` | Aplica los efectos que devuelven los flujos: la única frontera donde la lógica pura se vuelve escritura |
 | `texto.ts` | Normalización y coincidencia por palabra completa |
 | `seguimientoPlazo.ts` | La pregunta que se le hace al vecino al vencer el plazo, con los botones que llevan el id del pedido. Cuándo y por dónde se manda lo decide el barrido del bot |
@@ -107,6 +110,9 @@ Tres decisiones del caché que vale conocer:
 
 Un texto que falta devuelve `[falta texto: clave]` y no cadena vacía: un mensaje
 vacío al vecino es un error silencioso, el marcador se ve en la primera prueba.
+Un texto nuevo se lee con `textoConRespaldo`, que usa el del código si el deploy
+llegó antes que la migración. Si el área lo puede apagar vaciándolo, con
+`textoOpcional`: vacío devuelve null, y sólo si la clave no existe va el respaldo.
 
 Las zonas viajan con su forma (`poligono`, desde la 045), ya leída por
 `leerGeometria`: así cada mensaje no vuelve a interpretar el GeoJSON. Una forma
@@ -156,8 +162,26 @@ cae a menos de 25% del límite —ahí el factor aproximado no alcanza para deci
 La conversión bolsa↔m³ usa **0,04 m³ por bolsa**, que es una aproximación
 operativa, no una medida. Por eso existe el margen de duda.
 
-Los muebles y objetos contados por unidad **nunca deciden solos**: no hay factor
-honesto entre «tres sillas» y un metro cúbico. Siempre se pregunta.
+Entre «tres sillas» y un metro cúbico **no hay factor honesto**, así que no se
+convierte. Por eso, desde la 051, los muebles tienen su límite en unidades y se
+cuentan: «una heladera, un sillón y dos sillas» son cuatro. Con un límite en m³,
+que Reglas todavía admite si una fila ya lo tiene, se vuelve a preguntar siempre.
+
+### Qué retiro carga el bot y cuál decide una persona
+
+Está en `razonesDelAsesor` (`flujos/retiroNoHabitual.ts`), que devuelve la lista
+de motivos: vacía, se carga. Es una lista y no un sí o no porque el asesor lee
+**por qué** le llegó, y puede haber más de uno: suelto y además con una foto que
+no coincide.
+
+- **El motivo no se le dice al vecino.** Que la foto no coincide es la estimación
+  de un modelo, y acusarlo sería peor que equivocarse.
+- **Se le avisa apenas se sabe**, antes de pedirle la foto y la dirección, para que
+  no crea que ya tiene día de retiro.
+- **No se le pregunta si el trámite le resultó fácil.** Esa pregunta va cuando se
+  creó un pedido, y acá todavía no hay ninguno.
+- **El mail se pide sólo en el chat web**, que es donde puede cerrar la página y no
+  enterarse. Es opcional, y con dos respuestas que no son un mail se sigue sin él.
 
 Y una pregunta, no un cuestionario: `preguntaParaPrecisar()` devuelve una sola,
 con el límite mencionado para que el vecino sepa contra qué se mide. La crítica

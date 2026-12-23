@@ -2381,9 +2381,9 @@ begin
      and jsonb_array_length(poligono->'coordinates') > 0;
   if n <> 2 then raise exception 'las zonas no tienen su poligono sembrado (%)', n; end if;
 
-  -- 2 - «otro» es una categoria valida, con su limite de 1 m3.
+  -- 2 - «otro» es una categoria valida, con su limite (desde la 051, en bolsas).
   if not exists (select 1 from public.limites_volumen
-                  where categoria = 'otro' and limite_valor = 1 and limite_unidad = 'm3') then
+                  where categoria = 'otro' and limite_valor = 5 and limite_unidad = 'bolsas') then
     raise exception 'falta el limite de «otro tipo de residuo»';
   end if;
   begin
@@ -2597,6 +2597,224 @@ begin
   delete from auth.users where id = v_oper;
 end $$;
 \echo '   OK: la cantidad y la presentacion tienen su lista, y el panel ve la marca de la foto sin reescribirla'
+
+\echo '== V · los retiros que decide un asesor, y su respuesta (051) =='
+-- ===========================================================================
+-- Dos cosas con riesgo. Una: los limites se cambian UNA vez; aplicar_todo se
+-- pega entero en cada actualizacion, y un limite que el area corrigio no puede
+-- volver solo al valor de la migracion. La otra: la respuesta le llega a un
+-- vecino firmada por el municipio, asi que nadie fuera del padron la escribe,
+-- y nadie elige quien la firmo ni si ya se entrego. Se asume el rol.
+do $$
+declare
+  v_intruso uuid := '77777777-7777-7777-7777-777777777751';
+  v_oper    uuid := '88888888-8888-8888-8888-888888888851';
+  v_alerta  uuid;
+  v_wa      uuid;
+  v_resp    uuid;
+  n int;
+  r record;
+begin
+  -- 1 - Los limites que definio el area, y la accion en las cuatro categorias.
+  select count(*) into n from public.limites_volumen
+   where accion_al_exceder = 'derivar_a_asesor'
+     and (categoria, limite_valor, limite_unidad) in
+         (('escombros', 7, 'bolsas'), ('poda', 10, 'bolsas'),
+          ('voluminosos', 2, 'unidades'), ('otro', 5, 'bolsas'));
+  if n <> 4 then raise exception 'los limites de la 051 no quedaron como los definio el area (% de 4)', n; end if;
+  begin
+    update public.limites_volumen set accion_al_exceder = 'cualquiera' where categoria = 'poda';
+    raise exception 'accion_al_exceder acepto un valor fuera de la lista';
+  exception when check_violation then null;
+  end;
+
+  insert into auth.users (id, email, email_confirmed_at) values
+    (v_intruso, 'intruso.v@gmail.com',   now()),
+    (v_oper,    'operador.v@smt.gob.ar', now())
+  on conflict (id) do nothing;
+  insert into public.personal_panel (usuario_id, correo, nombre, rol)
+  values (v_oper, 'operador.v@smt.gob.ar', 'Operador V', 'operador')
+  on conflict (usuario_id) do update set activo = true;
+
+  insert into public.alertas_asesor (canal, nombre_usuario, origen, razon, tipo_residuo,
+                                     presentacion, cantidad_dicha, foto_ref, direccion, email)
+  values ('web', 'Vecino V', 'retiro', 'el escombro esta suelto', 'escombros',
+          'suelto', 'media camioneta', 'ref-prueba-v', 'Direccion de prueba V', 'vecino.v@example.com')
+  returning id into v_alerta;
+  insert into public.alertas_asesor (canal, nombre_usuario, telefono)
+  values ('whatsapp', 'Vecino V2', '5493810000001') returning id into v_wa;
+
+  -- 2 - Una alerta de siempre sigue naciendo sin nada de esto.
+  if (select origen from public.alertas_asesor where id = v_wa) <> 'pedido' then
+    raise exception 'una alerta comun no quedo con origen pedido';
+  end if;
+
+  -- 3 - Las listas, y la cantidad con su unidad.
+  begin
+    update public.alertas_asesor set presentacion = 'mixto' where id = v_alerta;
+    raise exception 'presentacion acepto un valor fuera de la lista';
+  exception when check_violation then null;
+  end;
+  begin
+    update public.alertas_asesor set cantidad_valor = 12 where id = v_alerta;
+    raise exception 'quedo una cantidad sin unidad en la alerta';
+  exception when check_violation then null;
+  end;
+  update public.alertas_asesor set cantidad_valor = 12, cantidad_unidad = 'bolsas' where id = v_alerta;
+
+  -- 4 - anon no lee respuestas ni contesta.
+  set local role anon;
+  begin
+    select count(*) into n from public.respuestas_asesor;
+    reset role;
+    raise exception 'anon pudo consultar las respuestas del asesor';
+  exception when insufficient_privilege then null;
+  end;
+  begin
+    perform public.responder_alerta(v_alerta, 'hola');
+    reset role;
+    raise exception 'anon pudo contestarle a un vecino';
+  exception when insufficient_privilege then null;
+  end;
+  reset role;
+
+  -- 5 - Una cuenta fuera del padron tampoco.
+  perform set_config('request.jwt.claim.sub', v_intruso::text, true);
+  set local role authenticated;
+  begin
+    perform public.responder_alerta(v_alerta, 'hola');
+    reset role;
+    raise exception 'una cuenta fuera del padron pudo contestarle a un vecino';
+  exception when insufficient_privilege then null;
+  end;
+  reset role;
+
+  -- 6 - El padron contesta: queda firmada, pendiente y sin los espacios de mas.
+  perform set_config('request.jwt.claim.sub', v_oper::text, true);
+  set local role authenticated;
+  v_resp := public.responder_alerta(v_alerta, '  Pasamos el martes a la tarde.  ');
+  reset role;
+  select * into r from public.respuestas_asesor where id = v_resp;
+  if r.texto <> 'Pasamos el martes a la tarde.' then raise exception 'la respuesta no quedo como se escribio'; end if;
+  if r.escrita_por is distinct from v_oper then raise exception 'la respuesta quedo firmada por %', r.escrita_por; end if;
+  if r.entrega <> 'pendiente' or r.entregada_en is not null then
+    raise exception 'la respuesta nacio en % y no pendiente', r.entrega;
+  end if;
+  if (select estado from public.alertas_asesor where id = v_alerta) <> 'pendiente' then
+    raise exception 'contestar cerro la alerta sola';
+  end if;
+
+  -- 7 - El intruso no ve lo que se contesto; el padron si.
+  perform set_config('request.jwt.claim.sub', v_intruso::text, true);
+  set local role authenticated;
+  select count(*) into n from public.respuestas_asesor;
+  reset role;
+  if n <> 0 then raise exception 'una cuenta fuera del padron leyo % respuesta(s)', n; end if;
+  perform set_config('request.jwt.claim.sub', v_oper::text, true);
+  set local role authenticated;
+  select count(*) into n from public.respuestas_asesor where alerta_id = v_alerta;
+  reset role;
+  if n <> 1 then raise exception 'el padron no ve la respuesta (leyo %)', n; end if;
+
+  -- 8 - Sin escritura directa: ni a nombre de otro, ni ya entregada, ni editarla.
+  perform set_config('request.jwt.claim.sub', v_oper::text, true);
+  set local role authenticated;
+  begin
+    insert into public.respuestas_asesor (alerta_id, texto, escrita_por, entrega)
+    values (v_alerta, 'falsa', v_intruso, 'entregada');
+    reset role;
+    raise exception 'el panel pudo insertar una respuesta firmada por otro';
+  exception when insufficient_privilege then null;
+  end;
+  begin
+    update public.respuestas_asesor set entrega = 'entregada' where id = v_resp;
+    reset role;
+    raise exception 'el panel pudo dar por entregada una respuesta';
+  exception when insufficient_privilege then null;
+  end;
+  begin
+    delete from public.respuestas_asesor where id = v_resp;
+    reset role;
+    raise exception 'el panel pudo borrar lo que se le contesto a un vecino';
+  exception when insufficient_privilege then null;
+  end;
+  -- Y los datos del retiro que conto el vecino, tampoco.
+  begin
+    update public.alertas_asesor set direccion = 'otra' where id = v_alerta;
+    if found then
+      reset role;
+      raise exception 'el panel pudo reescribir la direccion que dio el vecino';
+    end if;
+  exception when insufficient_privilege then null;
+  end;
+
+  -- 9 - Vacia, larguisima, por WhatsApp o a nadie: excepcion, no silencio.
+  begin
+    perform public.responder_alerta(v_alerta, '   ');
+    reset role; raise exception 'acepto una respuesta en blanco';
+  exception when others then
+    if sqlerrm not like '%vac_a%' then reset role; raise; end if;
+  end;
+  begin
+    perform public.responder_alerta(v_alerta, repeat('a', 2001));
+    reset role; raise exception 'acepto una respuesta sin techo';
+  exception when others then
+    if sqlerrm not like '%2000 caracteres%' then reset role; raise; end if;
+  end;
+  begin
+    perform public.responder_alerta(v_wa, 'hola');
+    reset role; raise exception 'acepto contestar por WhatsApp';
+  exception when others then
+    if sqlerrm not like '%WhatsApp%no se puede%' then reset role; raise; end if;
+  end;
+  begin
+    perform public.responder_alerta('00000000-0000-0000-0000-000000000000', 'hola');
+    reset role; raise exception 'acepto contestar una alerta que no existe';
+  exception when others then
+    if sqlerrm not like '%no existe%' then reset role; raise; end if;
+  end;
+  reset role;
+
+  -- 10 - El bot, con su rol de verdad, la toma y anota como le fue.
+  set local role service_role;
+  update public.respuestas_asesor set entrega = 'enviando', tomada_en = now()
+   where id = v_resp and entrega = 'pendiente';
+  get diagnostics n = row_count;
+  if n <> 1 then reset role; raise exception 'el bot no pudo tomar la respuesta'; end if;
+  update public.respuestas_asesor set entrega = 'entregada', entregada_en = now() where id = v_resp;
+  update public.alertas_asesor set foto_url = 'retiro_no_habitual/prueba.jpg' where foto_ref = 'ref-prueba-v';
+  get diagnostics n = row_count;
+  reset role;
+  if n <> 1 then raise exception 'el worker no pudo anotar la foto de la alerta'; end if;
+
+  -- 11 - El texto de «otro» lleva el limite como marcador.
+  if not exists (select 1 from public.textos_bot where clave = 'retiro_otro_aviso' and texto like '%{limite}%') then
+    raise exception 'el aviso de otro residuo sigue con el limite escrito a mano';
+  end if;
+
+  perform set_config('request.jwt.claim.sub', '', true);
+  delete from public.alertas_asesor where id in (v_alerta, v_wa);
+  select count(*) into n from public.respuestas_asesor where id = v_resp;
+  if n <> 0 then raise exception 'borrar la alerta dejo la respuesta huerfana'; end if;
+  delete from public.personal_panel where usuario_id = v_oper;
+  delete from auth.users where id in (v_intruso, v_oper);
+end $$;
+
+-- Un limite que corrige el area sobrevive a que se vuelva a pegar todo: el
+-- cambio de la 051 esta atado a que el CHECK todavia no tenga la accion nueva.
+begin;
+update public.limites_volumen
+   set limite_valor = 5, accion_al_exceder = 'parcial_con_ticket' where categoria = 'escombros';
+\ir ../migraciones/051_retiros_al_asesor_y_su_respuesta.sql
+do $$
+begin
+  if not exists (select 1 from public.limites_volumen where categoria = 'escombros'
+                  and limite_valor = 5 and accion_al_exceder = 'parcial_con_ticket') then
+    raise exception 'volver a pegar la 051 piso un limite que habia cambiado el area';
+  end if;
+end $$;
+rollback;
+\echo '   OK: solo el padron contesta, la firma la pone la base, el panel no toca la entrega y los limites se cambian una vez'
 
 \echo '=============================================='
 \echo ' TODAS LAS PRUEBAS FUNCIONALES PASARON'

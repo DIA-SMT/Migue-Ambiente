@@ -11,6 +11,8 @@
  * flujo con efectos secundarios adentro sólo se puede probar levantando todo.
  */
 import type { Catalogo } from "../datos/catalogo.ts";
+import type { Presentacion } from "../reglas/presentacion.ts";
+import type { Categoria } from "../reglas/volumen.ts";
 import type {
   CantidadVista,
   CategoriaFoto,
@@ -164,6 +166,33 @@ export interface DatosAlertaAsesor {
   readonly telefono: string | null;
   /** Con qué palabras pidió el asesor, para dar contexto al responder. */
   readonly motivo: string | null;
+  /** Sólo si es un retiro que el bot no carga solo. Ver `retiroNoHabitual.ts`. */
+  readonly retiro?: DatosRetiroParaAsesor;
+}
+
+/**
+ * Un retiro que decide un asesor: todo lo que el vecino ya contó, para que
+ * quien lo atienda no tenga que preguntárselo de nuevo. NO hay ticket: lo que
+ * se junta va acá o se pierde.
+ */
+export interface DatosRetiroParaAsesor {
+  /** Por qué no se cargó solo. Es para el área: al vecino no se le dice. */
+  readonly razon: string;
+  readonly tipoResiduo: Categoria | null;
+  readonly presentacion: Presentacion | null;
+  readonly cantidadValor: number | null;
+  readonly cantidadUnidad: string | null;
+  /** Lo suelto no se cuenta en bolsas: «media camioneta», con sus palabras. */
+  readonly cantidadDicha: string | null;
+  readonly fotoReferencia: string | null;
+  readonly fotoDetalle: string | null;
+  readonly direccion: string | null;
+  readonly punto: { readonly lat: number; readonly lon: number } | null;
+  readonly zona: string | null;
+  readonly barrio: string | null;
+  readonly distrito: number | null;
+  /** Sólo en el chat web, y sólo si lo quiso dejar. */
+  readonly email: string | null;
 }
 
 export type Efecto =
@@ -289,6 +318,15 @@ export interface DefinicionPaso {
    * le ofrece una alternativa.
    */
   readonly maxIntentos?: number;
+  /**
+   * En este paso decir que no es una respuesta, no una salida.
+   *
+   * «No quiero» y «nada» cancelan el trámite (`quiereSalir`), y está bien
+   * mientras el bot pide algo que hace falta. Cuando lo que pide es opcional,
+   * como el mail, «no quiero» contesta la pregunta: tirar un pedido con la foto
+   * y la dirección ya cargadas por eso sería al revés de lo que el vecino dijo.
+   */
+  readonly aceptaUnNo?: boolean;
 }
 
 export interface DefinicionFlujo {

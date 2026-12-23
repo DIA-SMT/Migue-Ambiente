@@ -112,7 +112,7 @@ function fechaYHora(iso: string | null): string {
   return `${local.slice(8, 10)}/${local.slice(5, 7)} ${local.slice(11, 16)}`;
 }
 
-const RESIDUO_LEGIBLE: Record<string, string> = {
+export const RESIDUO_LEGIBLE: Record<string, string> = {
   escombros: "Escombros",
   poda: "Poda",
   voluminosos: "Voluminosos",

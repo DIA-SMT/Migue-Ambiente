@@ -19,14 +19,15 @@ import type { MensajeEntrante, MediaEntrante, VeredictoFoto } from "../mensajeri
 import { avanzarFlujo, iniciarFlujo } from "./motor.ts";
 import type { ContextoFlujo, DatosFlujo, DefinicionFlujo, Efecto, EstadoFlujo } from "./tipos.ts";
 
+/** Como quedaron con la 051: todo lo que se pasa lo ve un asesor. */
 export const LIMITES_PRUEBA: LimiteVolumen[] = [
   {
     categoria: "escombros",
     etiqueta: "Escombros / Material de construcción",
-    limiteValor: 5,
+    limiteValor: 7,
     limiteUnidad: "bolsas",
     pesoMaxBolsaKg: 15,
-    accionAlExceder: "parcial_con_ticket",
+    accionAlExceder: "derivar_a_asesor",
     textoExceso:
       "Tu pedido excede el límite del servicio gratuito. Retiraremos hasta el máximo permitido.",
     palabras: ["escombro", "escombros", "ladrillo", "cascote", "cemento", "obra"],
@@ -38,7 +39,7 @@ export const LIMITES_PRUEBA: LimiteVolumen[] = [
     limiteValor: 10,
     limiteUnidad: "bolsas",
     pesoMaxBolsaKg: null,
-    accionAlExceder: "parcial_con_ticket",
+    accionAlExceder: "derivar_a_asesor",
     textoExceso: null,
     palabras: ["poda", "rama", "ramas", "pasto", "hoja", "hojas"],
     activo: true,
@@ -46,14 +47,14 @@ export const LIMITES_PRUEBA: LimiteVolumen[] = [
   {
     categoria: "voluminosos",
     etiqueta: "Voluminosos",
-    limiteValor: 1,
-    limiteUnidad: "m3",
+    limiteValor: 2,
+    limiteUnidad: "unidades",
     pesoMaxBolsaKg: null,
-    accionAlExceder: "parcial_con_ticket",
+    accionAlExceder: "derivar_a_asesor",
     textoExceso: null,
     // «ramas enfardadas» va acá y no en poda: la spec pone «Otros (Muebles,
-    // chatarra, ramas enfardadas)» con límite de 1 m³. Un fardo no se mide en
-    // bolsas. Ver la migración 034.
+    // chatarra, ramas enfardadas)». Un fardo no se mide en bolsas. Ver la
+    // migración 034.
     palabras: [
       "mueble",
       "muebles",
@@ -74,15 +75,26 @@ export const LIMITES_PRUEBA: LimiteVolumen[] = [
     // La 045: del bot de WhatsApp del área. Sin palabras, sólo por el botón.
     categoria: "otro",
     etiqueta: "Otro tipo de residuo",
-    limiteValor: 1,
-    limiteUnidad: "m3",
+    limiteValor: 5,
+    limiteUnidad: "bolsas",
     pesoMaxBolsaKg: null,
-    accionAlExceder: "parcial_con_ticket",
+    accionAlExceder: "derivar_a_asesor",
     textoExceso: null,
     palabras: [],
     activo: true,
   },
 ];
+
+/**
+ * Los mismos, con las reglas de antes de la 051: el área puede volver a ellas
+ * desde Reglas, así que el código que las atiende tiene que seguir andando.
+ */
+export const LIMITES_CON_RETIRO_PARCIAL: LimiteVolumen[] = LIMITES_PRUEBA.map((l) => ({
+  ...l,
+  limiteValor: l.categoria === "escombros" ? 5 : l.categoria === "poda" ? 10 : 1,
+  limiteUnidad: l.categoria === "voluminosos" || l.categoria === "otro" ? "m3" : "bolsas",
+  accionAlExceder: "parcial_con_ticket",
+}));
 
 const PUNTOS: PuntoVerde[] = [
   { id: "1", nombre: "PV Lamadrid", direccion: "Lamadrid 3700", tipo: "contenedor", horario: "24 hs", materiales: ["reciclables"], observaciones: null, orden: 10 },
@@ -323,7 +335,40 @@ const TEXTOS = new Map<string, string>([
   ],
   [
     "retiro_otro_aviso",
-    "Para «otro tipo de residuo» el retiro gratuito es de hasta 1 m³, y no incluye lo que necesite equipamiento especial para cargarlo.",
+    "Para «otro tipo de residuo», el retiro es de hasta {limite}. Si es más, te contacta un asesor. No incluye lo que necesite equipamiento especial para cargarlo.",
+  ],
+  // Los de la 051: el retiro que pasa a un asesor, y su respuesta.
+  [
+    "retiro_pedir_presentacion",
+    "¿Está en bolsas o suelto?",
+  ],
+  [
+    "retiro_pedir_cantidad_suelto",
+    "¿Cuánto es, más o menos? Decilo como te salga: por ejemplo «una carretilla» o «media camioneta».",
+  ],
+  [
+    "retiro_pasa_al_asesor",
+    "Este retiro lo tiene que ver un asesor del área. Te pido un par de datos más, así le llega completo.",
+  ],
+  [
+    "retiro_asesor_confirmacion",
+    "✅ Listo, le pasé tu pedido a un asesor.\n\n👤 Un asesor se va a comunicar con vos.\n\n⚠️ Mientras tanto, NO saques los residuos a la vereda.",
+  ],
+  [
+    "retiro_asesor_volver_al_chat",
+    "💬 Si te contesta por acá, vas a ver la respuesta cuando vuelvas a entrar a este chat desde el mismo navegador, dentro de los próximos 30 días.",
+  ],
+  [
+    "retiro_pedir_mail",
+    "Si querés, dejame un mail para que el asesor también te pueda escribir ahí. Si preferís no darlo, tocá «Seguir sin mail».",
+  ],
+  [
+    "retiro_mail_no_valido",
+    "No me quedó claro el mail. Escribilo así: nombre@ejemplo.com. O tocá «Seguir sin mail».",
+  ],
+  [
+    "asesor_respuesta",
+    "👤 Te responde el equipo de Ambiente:\n\n{respuesta}",
   ],
   [
     "asesor_fuera_de_horario",
