@@ -160,7 +160,7 @@ export function avanzarFlujo(
     }
 
     case "repetir": {
-      const intentos = estado.intentos + 1;
+      const intentos = estado.intentos + (transicion.sinContar === true ? 0 : 1);
       const techo = paso.maxIntentos ?? MAX_INTENTOS_POR_DEFECTO;
       // Se conserva lo aprendido incluso sin poder avanzar.
       const datos = { ...estado.datos, ...(transicion.datos ?? {}) };
@@ -172,7 +172,7 @@ export function avanzarFlujo(
         return {
           estado: null,
           salientes: [
-            decir(
+            definicion.siNoSeCompleta?.(ctx, datos) ?? decir(
               "Veo que no logramos avanzar con este dato. Dejo el pedido sin registrar " +
                 "para no cargarlo incompleto. Podés volver a empezar cuando quieras, o " +
                 `acercarte a la ${nombreDelArea(ctx.catalogo)} si preferís hacerlo por otra vía.`,
@@ -258,6 +258,8 @@ export function quiereSalir(
   entrante: MensajeEntrante,
   /** El paso en curso, si lo hay: en algunos, un «no» es la respuesta. */
   paso?: Pick<DefinicionPaso, "aceptaUnNo">,
+  /** Lo que el trámite ya sabe: de eso puede depender que un «no» conteste. */
+  datos: DatosFlujo = {},
 ): boolean {
   const texto = (entrante.seleccion ?? entrante.texto ?? "").trim();
   if (texto === "") return false;
@@ -268,8 +270,12 @@ export function quiereSalir(
     .normalize("NFD")
     .replace(/\p{M}+/gu, "")
     .toLowerCase();
+  const aceptaUnNo =
+    typeof paso?.aceptaUnNo === "function" ? paso.aceptaUnNo(datos) : paso?.aceptaUnNo === true;
+  // «Dejalo así», donde se le pide algo que puede no dar, es que siga sin eso.
+  if (aceptaUnNo && /^dejal[oa] asi\b/.test(norm)) return false;
   const palabras =
-    paso?.aceptaUnNo === true ? PALABRAS_DE_SALIDA.filter((p) => !SON_UN_NO.has(p)) : PALABRAS_DE_SALIDA;
+    aceptaUnNo ? PALABRAS_DE_SALIDA.filter((p) => !SON_UN_NO.has(p)) : PALABRAS_DE_SALIDA;
   return palabras.some(
     (p) => norm === p || norm.startsWith(`${p} `) || norm.endsWith(` ${p}`),
   );

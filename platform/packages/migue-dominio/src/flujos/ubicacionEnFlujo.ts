@@ -12,12 +12,30 @@
  * 21/12/2026, puntos 11 y 13): una altura redonda («Jujuy al 4000»), que es
  * una cuadra y no una casa, y un lugar fuera de San Miguel de Tucumán, que no
  * es de esta Municipalidad. Ver `problemaDelLugar`.
+ *
+ * Y qué hacer cuando EL MAPA NO ENCUENTRA el lugar (punto 12 de las mismas
+ * correcciones): se le pide la ubicación, con un botón «No puedo». Si la manda,
+ * el pedido lleva la dirección escrita y el punto; si no puede, la dirección
+ * como la escribió, marcada «sin verificar en el mapa» en el panel. En ningún
+ * caso se pierde el pedido: la dirección ya la dijo. Cuatro cosas que no se ven
+ * en el código:
+ *
+ *   · El mapa conoce muchas calles sin la altura de cada casa, así que «no la
+ *     encontré» no quiere decir que la dirección esté mal. Por eso la pregunta
+ *     nunca dice que lo esté.
+ *   · Las esquinas y «manzana B casa 12» el buscador no las resuelve: a quien
+ *     da una, siempre se le pide la ubicación.
+ *   · Si el buscador no contestó, no se le pide nada: `entrante.geo` viene
+ *     ausente y no con `punto: null`.
+ *   · A quien ya se le explicó cómo mandar la ubicación —dijo que no tenía
+ *     dirección— no se le vuelve a pedir: contestó con palabras porque no puede.
  */
 import {
   configSla,
   leerConfig,
   leerTexto,
   reglasDeCarga,
+  textoOpcional,
   tieneTexto,
   type ZonaRecoleccion,
 } from "../datos/catalogo.ts";
@@ -28,19 +46,31 @@ import {
   lugarQueContieneATodos,
   otroMunicipioNombrado,
 } from "../reglas/territorio.ts";
+import { calleYAltura } from "../reglas/calles.ts";
 import { esAlturaRedonda, interpretarDireccion } from "../reglas/direccion.ts";
 import { BARRIOS, DISTRITOS, type Distrito } from "../territorio/capas.ts";
-import { decir, textoEfectivo, type MensajeEntrante, type MensajeSaliente } from "../mensajeria.ts";
 import {
+  decir,
+  preguntar,
+  textoEfectivo,
+  type Canal,
+  type MensajeEntrante,
+  type MensajeSaliente,
+} from "../mensajeria.ts";
+import {
+  comoMandarLaUbicacion,
+  conUbicacionCompartida,
   leerUbicacion,
   pedirUbicacion,
   SIN_DIRECCION_POR_DEFECTO,
+  type LecturaUbicacion,
+  type LugarSinMapa,
   type MemoriaUbicacion,
   type TipoUbicacion,
   type Ubicacion,
 } from "../reglas/ubicacion.ts";
-import { recortar } from "../texto.ts";
-import type { ContextoFlujo, Efecto } from "./tipos.ts";
+import { interpolar, normalizar, recortar } from "../texto.ts";
+import type { ContextoFlujo, DatosFlujo, Efecto, LugarParaElMapa } from "./tipos.ts";
 
 /**
  * Cuántas veces puede decir el vecino que no tiene dirección —o preguntar cómo
@@ -61,7 +91,18 @@ export const INTENTOS_DE_UBICACION = 5;
 
 export type PasoUbicacion =
   | { readonly tipo: "ubicada"; readonly ubicacion: Ubicacion; readonly memoria: MemoriaUbicacion }
-  | { readonly tipo: "falta"; readonly mensaje: MensajeSaliente; readonly memoria: MemoriaUbicacion }
+  | {
+      readonly tipo: "falta";
+      readonly mensaje: MensajeSaliente;
+      readonly memoria: MemoriaUbicacion;
+      /** La pregunta es por el mapa: no suma un intento (ver `Transicion`). */
+      readonly sinContar?: boolean;
+      /**
+       * El lugar que se entendió en este turno y el mapa no tiene. Es para el
+       * trámite que guarda lo que el vecino cuenta: esto es el lugar, no relato.
+       */
+      readonly leido?: Ubicacion;
+    }
   /** Dijo varias veces que no puede: se registra igual y se avisa a una persona. */
   | { readonly tipo: "sin_salida"; readonly memoria: MemoriaUbicacion }
   /**
@@ -132,6 +173,183 @@ export function lugarAceptable<L extends Parameters<typeof problemaDelLugar>[0]>
   return lugar !== null && problemaDelLugar(lugar, dichoPorElVecino) === null ? lugar : null;
 }
 
+// ---------------------------------------------------------------------------
+// El mapa no lo encontró
+// ---------------------------------------------------------------------------
+
+/** El botón de quien no puede mandar la ubicación. */
+export const SIN_UBICACION = { id: "sin_ubicacion", etiqueta: "No puedo" } as const;
+
+/**
+ * Cuántas direcciones distintas se prueban en el mapa antes de cargar la que
+ * escribió. Dos: la primera puede tener un error de tipeo, y corregirlo vale la
+ * pena. A la tercera ya no es un error.
+ */
+const PEDIDOS_DEL_MAPA = 2;
+
+/** Respaldo de `ubicacion_no_encontrada` (052). */
+const NO_ENCONTRADA_POR_DEFECTO =
+  "No encontré esa dirección en el mapa: {direccion}.\n\n📍 ¿Me mandás tu ubicación? Para mandarla, {como}\n\n✏️ Si la escribiste mal, mandámela de nuevo.";
+
+/** La pregunta por la ubicación, o null si el área la apagó vaciando el texto. */
+function preguntaDelMapa(ctx: ContextoFlujo, lugar: LugarSinMapa): MensajeSaliente | null {
+  const plantilla = textoOpcional(ctx.catalogo, "ubicacion_no_encontrada", NO_ENCONTRADA_POR_DEFECTO);
+  if (plantilla === null) return null;
+  return preguntar(
+    interpolar(plantilla, { direccion: lugar.legible, como: comoMandarLaUbicacion(lugar.canal) }),
+    [SIN_UBICACION],
+  );
+}
+
+/** ¿El mapa contestó que este lugar no está? Si no contestó, no se sabe: false. */
+function faltaEnElMapa(ubicacion: Ubicacion, entrante: MensajeEntrante): boolean {
+  const geo = entrante.geo;
+  return !ubicacion.punto && geo != null && geo.punto === null && geo.consulta === ubicacion.texto;
+}
+
+function esperandoLaUbicacion(memoria: MemoriaUbicacion, lugar: Ubicacion, canal: Canal): MemoriaUbicacion {
+  const { redonda: _redonda, ...resto } = memoria;
+  const { tipo, texto, legible, aproximada } = lugar;
+  return {
+    ...resto,
+    // La calle queda, así «no, es el 532» completa «Lavalle 532».
+    calle: tipo === "direccion" ? interpretarDireccion(texto).calle : null,
+    numero: null,
+    sinMapa: { tipo, texto, legible, aproximada, canal },
+    pedidosDelMapa: (memoria.pedidosDelMapa ?? 0) + 1,
+  };
+}
+
+/** Sin lo que se guardó para esperar la ubicación: ya se resolvió. */
+function sinPendiente(memoria: MemoriaUbicacion): MemoriaUbicacion {
+  const { sinMapa: _sinMapa, ...resto } = memoria;
+  return resto;
+}
+
+/** El lugar como lo escribió, con la marca. */
+function comoLoEscribio(lugar: LugarSinMapa): Ubicacion {
+  const { tipo, texto, legible, aproximada } = lugar;
+  return { tipo, texto, legible, aproximada, sinVerificar: true };
+}
+
+/**
+ * «No puedo», «no», «no quiero», «no sé cómo», «cargalo así». Sólo un mensaje
+ * corto: «no, es Lavalle 532» trae otra dirección y se lee antes que esto.
+ */
+function diceQueNoPuede(texto: string): boolean {
+  const norm = normalizar(texto);
+  if (norm === "" || norm.split(/\s+/).length > 8) return false;
+  return (
+    norm === "paso" ||
+    /^(?:no|nop|nope|nada|tampoco|imposible|ni idea)\b/.test(norm) ||
+    /\b(?:asi nomas|asi esta bien|dejal[oa] asi|cargal[oa]|registral[oa])\b/.test(norm)
+  );
+}
+
+/** ¿Repite el lugar que el mapa no encontró, quizás con más detalle? */
+function esElMismo(lugar: Ubicacion, pendiente: LugarSinMapa): boolean {
+  if (normalizar(lugar.texto) === normalizar(pendiente.texto)) return true;
+  if (lugar.tipo !== "direccion" || pendiente.tipo !== "direccion") return false;
+  const a = calleYAltura(lugar.texto);
+  const b = calleYAltura(pendiente.texto);
+  return a !== null && b !== null && a.altura === b.altura && normalizar(a.calle) === normalizar(b.calle);
+}
+
+/**
+ * En el paso de la dirección, «no quiero» cancela el trámite; si lo que se le
+ * pidió es la ubicación de un lugar que ya escribió, contesta que no puede.
+ */
+export function aceptaUnNoSiFaltaElMapa(datos: DatosFlujo): boolean {
+  return (datos["memoriaUbicacion"] as MemoriaUbicacion | undefined)?.sinMapa != null;
+}
+
+/** La apertura del paso si el lugar ya lo dijo y falta la ubicación, o null. */
+export function aperturaPorElMapa(
+  ctx: ContextoFlujo,
+  memoria: MemoriaUbicacion | undefined,
+): MensajeSaliente[] | null {
+  const pregunta = memoria?.sinMapa ? preguntaDelMapa(ctx, memoria.sinMapa) : null;
+  return pregunta === null ? null : [pregunta];
+}
+
+/**
+ * La lectura de un turno en el paso de la dirección. La usan el paso y
+ * `direccionParaUbicar`: si leyeran distinto, el mapa buscaría un texto y el
+ * trámite guardaría otro.
+ */
+function leerTurno(
+  memoria: MemoriaUbicacion | undefined,
+  texto: string,
+  media: MensajeEntrante["media"],
+): LecturaUbicacion {
+  // Si se le rechazó una altura redonda y contesta «entre X y Y», se lee junto
+  // con aquella dirección: «Jujuy 4000 entre X y Y». Sin esto la calle se
+  // perdía y quedaba una esquina sin calle. Lo mismo si le agrega el «entre» a
+  // la que el mapa no encontró.
+  const pendiente = memoria?.sinMapa;
+  const antes = memoria?.redonda ?? (pendiente?.tipo === "direccion" ? pendiente.texto : undefined);
+  const leido = antes && /^\s*entre\b/i.test(texto) ? `${antes} ${texto.trim()}` : texto;
+  return leerUbicacion({ texto: leido, media: media ?? null }, memoria ?? {});
+}
+
+/**
+ * El turno de quien tiene pendiente la ubicación de un lugar que el mapa no
+ * encontró. null si lo que mandó es OTRO lugar: ése se procesa como el primero.
+ */
+function conLaUbicacionPendiente(
+  ctx: ContextoFlujo,
+  memoria: MemoriaUbicacion,
+  pendiente: LugarSinMapa,
+  lectura: LecturaUbicacion,
+  entrante: MensajeEntrante,
+): PasoUbicacion | null {
+  const texto = textoEfectivo(entrante);
+  const nueva = lectura.ubicacion;
+  const listo = (ubicacion: Ubicacion): PasoUbicacion => ({
+    tipo: "ubicada",
+    ubicacion,
+    memoria: sinPendiente(lectura.memoria),
+  });
+
+  if (nueva !== null && (nueva.tipo === "coordenadas" || nueva.tipo === "enlace")) {
+    if (problemaDelLugar(nueva, texto) === "fuera_de_la_ciudad") {
+      return { tipo: "fuera_de_la_ciudad", mensaje: mensajeFueraDeLaCiudad(ctx) };
+    }
+    // La dirección que escribió y la ubicación que mandó, juntas: la cuadrilla
+    // necesita la primera para tocar el timbre y la segunda para llegar.
+    return listo({
+      tipo: pendiente.tipo,
+      texto: conUbicacionCompartida(pendiente.texto, nueva.texto),
+      legible: pendiente.legible,
+      aproximada: nueva.aproximada,
+      punto: nueva.punto ?? null,
+    });
+  }
+
+  // La repite: está segura de que es ésa. Volver a preguntar sería no creerle.
+  if (nueva !== null && esElMismo(nueva, pendiente)) {
+    return listo({ ...comoLoEscribio(pendiente), texto: nueva.texto, legible: nueva.legible });
+  }
+  if (nueva !== null) return null;
+
+  const pregunta = preguntaDelMapa(ctx, pendiente);
+  const insiste = pendiente.insistida === true && (texto !== "" || entrante.media != null);
+  if (entrante.seleccion === SIN_UBICACION.id || diceQueNoPuede(texto) || insiste || pregunta === null) {
+    return listo(comoLoEscribio(pendiente));
+  }
+  // «¿Cómo hago?», «ahí te la mando»: se le explica una vez más. Se vuelve a la
+  // memoria de antes para que esto no cuente como que no tiene dirección.
+  return {
+    tipo: "falta",
+    mensaje: pregunta,
+    memoria: {
+      ...memoria,
+      sinMapa: { ...pendiente, insistida: texto !== "" || entrante.media != null },
+    },
+    sinContar: true,
+  };
+}
+
 /** Lee dónde es con este turno y lo que quedó del anterior. */
 export function resolverUbicacion(
   ctx: ContextoFlujo,
@@ -140,12 +358,12 @@ export function resolverUbicacion(
   opciones: { readonly fotoRecibida?: boolean } = {},
 ): PasoUbicacion {
   const texto = textoEfectivo(entrante);
-  // Si se le rechazó una altura redonda y contesta «entre X y Y», se lee junto
-  // con aquella dirección: «Jujuy 4000 entre X y Y». Sin esto la calle se
-  // perdía y quedaba una esquina sin calle.
-  const redonda = memoria?.redonda;
-  const leido = redonda && /^\s*entre\b/i.test(texto) ? `${redonda} ${texto.trim()}` : texto;
-  const lectura = leerUbicacion({ texto: leido, media: entrante.media ?? null }, memoria ?? {});
+  const lectura = leerTurno(memoria, texto, entrante.media);
+
+  if (memoria?.sinMapa) {
+    const paso = conLaUbicacionPendiente(ctx, memoria, memoria.sinMapa, lectura, entrante);
+    if (paso !== null) return paso;
+  }
 
   if (lectura.ubicacion !== null) {
     const ubicacion = conPunto(lectura.ubicacion, entrante);
@@ -164,11 +382,20 @@ export function resolverUbicacion(
             : ALTURA_EXACTA_POR_DEFECTO,
           "texto",
         ),
-        memoria: { ...lectura.memoria, calle, numero: null, redonda: ubicacion.texto },
+        memoria: { ...sinPendiente(lectura.memoria), calle, numero: null, redonda: ubicacion.texto },
       };
     }
-    const { redonda: _redonda, ...memoriaLimpia } = lectura.memoria;
-    return { tipo: "ubicada", ubicacion, memoria: memoriaLimpia };
+    const { redonda: _redonda, ...memoriaLimpia } = sinPendiente(lectura.memoria);
+    if (!faltaEnElMapa(ubicacion, entrante)) return { tipo: "ubicada", ubicacion, memoria: memoriaLimpia };
+
+    const esperando = esperandoLaUbicacion(memoriaLimpia, ubicacion, entrante.canal);
+    const pregunta =
+      memoria?.pidioReferencia === true || (memoria?.pedidosDelMapa ?? 0) >= PEDIDOS_DEL_MAPA
+        ? null
+        : preguntaDelMapa(ctx, esperando.sinMapa!);
+    return pregunta === null
+      ? { tipo: "ubicada", ubicacion: { ...ubicacion, sinVerificar: true }, memoria: memoriaLimpia }
+      : { tipo: "falta", mensaje: pregunta, memoria: esperando, sinContar: true, leido: ubicacion };
   }
   if ((lectura.memoria.ayudas ?? 0) >= AYUDAS_ANTES_DE_UNA_PERSONA) {
     return { tipo: "sin_salida", memoria: lectura.memoria };
@@ -227,12 +454,21 @@ export function alertaSinUbicacion(
   };
 }
 
+const NOTA_SIN_UBICACION = "Sin ubicación: el vecino no pudo indicarla. Hay una alerta para contactarlo.";
+const NOTA_APROXIMADA = "Ubicación aproximada: confirmar con el vecino antes de salir.";
+
 /** La nota para la cuadrilla cuando la ubicación no es una dirección firme. */
 export function notaDeUbicacion(ubicacion: Pick<Ubicacion, "aproximada"> | null): string | null {
-  if (ubicacion === null) {
-    return "Sin ubicación: el vecino no pudo indicarla. Hay una alerta para contactarlo.";
-  }
-  return ubicacion.aproximada ? "Ubicación aproximada: confirmar con el vecino antes de salir." : null;
+  if (ubicacion === null) return NOTA_SIN_UBICACION;
+  return ubicacion.aproximada ? NOTA_APROXIMADA : null;
+}
+
+/**
+ * Las notas de un ticket sin la advertencia sobre su ubicación, para cuando el
+ * vecino la corrige: hablaba de la dirección anterior.
+ */
+export function sinNotaDeUbicacion(notas: string): string {
+  return notas.replace(NOTA_SIN_UBICACION, "").replace(NOTA_APROXIMADA, "").replace(/ {2,}/g, " ").trim();
 }
 
 // ---------------------------------------------------------------------------
@@ -240,28 +476,36 @@ export function notaDeUbicacion(ubicacion: Pick<Ubicacion, "aproximada"> | null)
 // ---------------------------------------------------------------------------
 
 /**
- * La dirección que conviene ubicar en el mapa con este turno, o null.
+ * El lugar de una lectura, para preguntarle al mapa. null si no hay lugar o si
+ * ya es una ubicación: un pin trae su punto, y un enlace lo abre una persona.
+ */
+export function paraElMapa(ubicacion: Ubicacion | null): LugarParaElMapa | null {
+  if (ubicacion === null || ubicacion.tipo === "coordenadas" || ubicacion.tipo === "enlace") return null;
+  return { texto: ubicacion.texto, buscable: ubicacion.tipo === "direccion" };
+}
+
+/**
+ * El lugar que conviene ubicar en el mapa con este turno, o null.
  *
  * La llama el orquestador ANTES del reductor, que es puro y no puede salir a
- * internet: así el punto llega pegado al mensaje (`entrante.geo`), como el
- * veredicto de la foto. Repite la lectura que va a hacer el paso —la misma
- * función, con la misma memoria— para buscar exactamente el texto que el
+ * internet: así lo que diga el mapa llega pegado al mensaje (`entrante.geo`),
+ * como el veredicto de la foto. Repite la lectura que va a hacer el paso —la
+ * misma función, con la misma memoria— para buscar exactamente el texto que el
  * flujo va a guardar como dirección.
  *
- * Sólo calle y altura. Una esquina el geocodificador no la resuelve, y una
- * referencia («frente a la escuela») ubicaría cualquier cosa; un pin ya trae
- * su punto.
+ * Al buscador sale sólo calle y altura (`buscable`). Una esquina no la
+ * resuelve, y una referencia («frente a la escuela») ubicaría cualquier cosa:
+ * de ésas se sabe de entrada que no están en el mapa.
  */
 export function direccionParaUbicar(
   datos: Readonly<Record<string, unknown>> | null,
   entrante: MensajeEntrante,
-): string | null {
-  if (entrante.seleccion != null) return null;
+): LugarParaElMapa | null {
+  if (entrante.seleccion != null || entrante.media?.tipo === "ubicacion") return null;
   const texto = (entrante.texto ?? "").trim();
   if (texto === "") return null;
   const memoria = (datos?.["memoriaUbicacion"] ?? {}) as MemoriaUbicacion;
-  const leida = leerUbicacion({ texto, media: null }, memoria).ubicacion;
-  return leida?.tipo === "direccion" ? leida.texto : null;
+  return paraElMapa(leerTurno(memoria, texto, null).ubicacion);
 }
 
 /**
@@ -272,7 +516,7 @@ export function lugarParaElMapa(
   _paso: string | null,
   datos: Readonly<Record<string, unknown>> | null,
   entrante: MensajeEntrante,
-): string | null {
+): LugarParaElMapa | null {
   return direccionParaUbicar(datos, entrante);
 }
 
@@ -296,17 +540,36 @@ export function conPunto<U extends Pick<Ubicacion, "texto"> & { readonly punto?:
 ): U {
   if (ubicacion.punto) return ubicacion;
   const geo = entrante?.geo;
-  if (!geo || geo.consulta !== ubicacion.texto) return ubicacion;
-  return { ...ubicacion, punto: { lat: geo.lat, lon: geo.lon } };
+  if (!geo?.punto || geo.consulta !== ubicacion.texto) return ubicacion;
+  return { ...ubicacion, punto: geo.punto };
 }
 
+/** Un lugar dicho antes de que se le pregunte dónde. */
+export type LugarAnotado =
+  | { readonly tipo: "lugar"; readonly lugar: Ubicacion }
+  /**
+   * El mapa no lo encontró: se guarda la memoria, y el paso de la dirección
+   * abre pidiendo la ubicación (`aperturaPorElMapa`) en vez de preguntar dónde.
+   */
+  | { readonly tipo: "falta_el_mapa"; readonly lugar: Ubicacion; readonly memoria: MemoriaUbicacion };
+
 /**
- * `conPunto` para un lugar dicho ANTES de que se le pregunte dónde: el mismo
- * lugar con su punto, o null si no se acepta (ver `lugarAceptable`). Es lo que
- * usan los trámites para anotar el lugar del primer mensaje o del epígrafe.
+ * Anota un lugar dicho ANTES de que se le pregunte dónde: en el primer mensaje
+ * o en el epígrafe de la foto. null si no se acepta (ver `lugarAceptable`).
  */
-export function conPuntoSiSirve(ubicacion: Ubicacion, entrante: MensajeEntrante): Ubicacion | null {
-  return lugarAceptable(conPunto(ubicacion, entrante), entrante.texto ?? "");
+export function anotarLugar(
+  ctx: ContextoFlujo,
+  ubicacion: Ubicacion,
+  entrante: MensajeEntrante,
+  memoria: MemoriaUbicacion | undefined,
+): LugarAnotado | null {
+  const lugar = lugarAceptable(conPunto(ubicacion, entrante), entrante.texto ?? "");
+  if (lugar === null) return null;
+  if (!faltaEnElMapa(lugar, entrante)) return { tipo: "lugar", lugar };
+  const esperando = esperandoLaUbicacion(memoria ?? {}, lugar, entrante.canal);
+  return preguntaDelMapa(ctx, esperando.sinMapa!) === null
+    ? { tipo: "lugar", lugar: { ...lugar, sinVerificar: true } }
+    : { tipo: "falta_el_mapa", lugar, memoria: esperando };
 }
 
 /** Lo que hace falta de un lugar para saber dónde cae. */

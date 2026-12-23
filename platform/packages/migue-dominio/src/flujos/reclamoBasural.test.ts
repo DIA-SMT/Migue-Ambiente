@@ -184,3 +184,41 @@ describe("la zona del aviso (045)", () => {
     assert.equal(t.distrito, 10);
   });
 });
+
+describe("el mapa no encuentra el lugar (correcciones del área, punto 12)", () => {
+  const noEsta = (consulta: string) => ({ geo: { noEsta: true, consulta } }) as const;
+
+  it("pide la ubicación, y «No puedo» no termina en el relato", () => {
+    const s = simular(flujo, [
+      { texto: "Lavalle 523", ...noEsta("Lavalle 523") },
+      { texto: "no puedo" },
+      { texto: "sin foto" },
+    ]);
+    const t = efectoDe(s.efectos, "crear_ticket")!.datos;
+    assert.equal(t.direccion, "Lavalle 523");
+    assert.equal(t.sinVerificar, true);
+    assert.doesNotMatch(t.notas ?? "", /no puedo|Lavalle/);
+  });
+
+  it("dicho en el primer mensaje, abre pidiendo la ubicación y no el lugar de nuevo", () => {
+    const s = simular(flujo, [], contextoPrueba(), {
+      texto: "hay un basural en Viamonte e Italia",
+      ...noEsta("Esquina Viamonte e Italia"),
+    });
+    assert.equal(s.estado?.paso, "ubicacion");
+    assert.ok(dijo(s.dichos, "No encontré esa dirección en el mapa: Viamonte e Italia"));
+    assert.ok(!dijo(s.dichos, "necesito saber dónde"));
+  });
+
+  it("al corregir el lugar mientras pide la foto, también, y después vuelve a la foto", () => {
+    const s = simular(flujo, [
+      { texto: "Lavalle y Salta" },
+      { texto: "perdón, es en Jujuy 419", ...noEsta("Jujuy 419") },
+      { seleccion: "sin_ubicacion" },
+      { texto: "sin foto" },
+    ]);
+    const t = efectoDe(s.efectos, "crear_ticket")!.datos;
+    assert.equal(t.direccion, "Jujuy 419");
+    assert.equal(t.sinVerificar, true);
+  });
+});

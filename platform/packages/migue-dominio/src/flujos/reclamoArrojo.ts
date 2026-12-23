@@ -71,26 +71,37 @@ import { interpolar, normalizar, recortar, sinPuntoFinal } from "../texto.ts";
 import { decir, preguntar, textoEfectivo } from "../mensajeria.ts";
 import type { CategoriaFoto, EstadoVeredicto, MensajeEntrante, MensajeSaliente } from "../mensajeria.ts";
 import {
+  aceptaUnNoSiFaltaElMapa,
   alertaSinUbicacion,
-  conPuntoSiSirve,
+  anotarLugar,
+  aperturaPorElMapa,
   cuentaAlgoMas,
   direccionParaUbicar,
   INTENTOS_DE_UBICACION,
   mensajeSinSalida,
   notaDeUbicacion,
+  paraElMapa,
   resolverUbicacion,
   territorioDelLugar,
   territorioParaElTicket,
 } from "./ubicacionEnFlujo.ts";
-import type { Arranque, ContextoFlujo, DatosFlujo, DefinicionFlujo, Efecto, Transicion } from "./tipos.ts";
+import type {
+  Arranque,
+  ContextoFlujo,
+  DatosFlujo,
+  DefinicionFlujo,
+  Efecto,
+  LugarParaElMapa,
+  Transicion,
+} from "./tipos.ts";
 
 export type Quien = "vehiculo" | "persona";
 
-type Lugar = Pick<Ubicacion, "texto" | "legible" | "aproximada" | "punto">;
+type Lugar = Pick<Ubicacion, "texto" | "legible" | "aproximada" | "punto" | "sinVerificar">;
 
 interface DatosArrojo extends DatosFlujo {
   readonly quien?: Quien;
-  readonly ubicacion?: Lugar;
+  readonly ubicacion?: Lugar | undefined;
   readonly memoriaUbicacion?: MemoriaUbicacion;
   readonly fotoReferencia?: string | null;
   readonly fotoVeredicto?: EstadoVeredicto | null;
@@ -186,19 +197,33 @@ function pinOEnlace(entrante: MensajeEntrante): Ubicacion | null {
 }
 
 /**
+ * Anota un lugar dicho antes de que se lo pregunte. null si no se acepta: una
+ * altura redonda o un lugar de otro municipio los va a pedir el paso de la
+ * dirección y, si los repite, le explica por qué. Si el mapa no lo encontró,
+ * queda esperando la ubicación, que se le pide en ese mismo paso.
+ */
+function conLugar(ctx: ContextoFlujo, d: DatosArrojo, leida: Ubicacion, entrante: MensajeEntrante): DatosArrojo | null {
+  const anotado = anotarLugar(ctx, leida, entrante, d.memoriaUbicacion);
+  if (anotado === null) return null;
+  return anotado.tipo === "lugar"
+    ? { ...d, ubicacion: anotado.lugar }
+    : { ...d, ubicacion: undefined, memoriaUbicacion: anotado.memoria };
+}
+
+/**
  * Lo que trajo un turno de los pasos que no preguntan dónde: el lugar que
  * presentó como lugar, si lo hay —y pisa uno anterior: es una corrección—, y lo
  * que contó, que va al relato. Una dirección sola o un enlace no son relato.
  */
-function conLugarYRelato(d: DatosArrojo, entrante: MensajeEntrante): { datos: DatosArrojo; lugar: Lugar | null } {
+function conLugarYRelato(
+  ctx: ContextoFlujo,
+  d: DatosArrojo,
+  entrante: MensajeEntrante,
+): { datos: DatosArrojo; lugar: Lugar | null } {
   const nombrada = ubicacionNombrada(turnoDe(entrante));
-  // Una altura redonda o un lugar de otro municipio no se anotan: el paso de
-  // la dirección lo va a pedir y, si lo repite, le explica por qué.
-  const lugar = nombrada === null ? null : conPuntoSiSirve(nombrada, entrante);
-  if (nombrada === null || lugar === null) return { datos: conRelato(d, entrante), lugar: null };
-  const leida = nombrada;
-  const conLugar = { ...d, ubicacion: lugar };
-  return { datos: cuentaAlgoMas(entrante, leida) ? conRelato(conLugar, entrante) : conLugar, lugar };
+  const anotado = nombrada === null ? null : conLugar(ctx, d, nombrada, entrante);
+  if (nombrada === null || anotado === null) return { datos: conRelato(d, entrante), lugar: null };
+  return { datos: cuentaAlgoMas(entrante, nombrada) ? conRelato(anotado, entrante) : anotado, lugar: nombrada };
 }
 
 /** La dirección que el orquestador busca en el mapa: la que va a leer el paso. */
@@ -206,11 +231,10 @@ function lugarParaElMapa(
   paso: string | null,
   datos: Readonly<Record<string, unknown>> | null,
   entrante: MensajeEntrante,
-): string | null {
+): LugarParaElMapa | null {
   if (paso === null || paso === "ubicacion") return direccionParaUbicar(datos, entrante);
-  if (paso === "cuando") return null;
-  const leida = ubicacionNombrada(turnoDe(entrante));
-  return leida?.tipo === "direccion" ? leida.texto : null;
+  if (paso === "cuando" || entrante.seleccion != null) return null;
+  return paraElMapa(ubicacionNombrada(turnoDe(entrante)));
 }
 
 /** «Anoté el lugar: …» delante de la repregunta, si este turno trajo el lugar. */
@@ -276,6 +300,7 @@ function cerrar(
         notas: notas.length > 0 ? notas.join(" ") : null,
         ...territorioParaElTicket(territorioDelLugar(ctx, lugar)),
         punto: lugar?.punto ?? null,
+        sinVerificar: lugar?.sinVerificar === true,
       },
     },
   ];
@@ -325,7 +350,7 @@ function pasoFoto(quien: Quien) {
       const escrito = textoEfectivo(entrante);
 
       if (entrante.media?.tipo === "imagen") {
-        const d = conLugarYRelato(conFoto(previo, entrante), entrante).datos;
+        const d = conLugarYRelato(ctx, conFoto(previo, entrante), entrante).datos;
         const v = entrante.media.veredicto ?? null;
         if (fotoNoSirve(quien, v?.veredicto) && previo.fotoRepreguntada !== true) {
           return {
@@ -346,7 +371,7 @@ function pasoFoto(quien: Quien) {
       // lo que haya contado. Si había mandado una que no servía, queda ésa.
       // Si lo que mandó es el lugar, se anota y se le recuerda la foto: el
       // recordatorio cuenta, así a la próxima se sigue aunque no la tenga.
-      const { datos: d, lugar } = conLugarYRelato(previo, entrante);
+      const { datos: d, lugar } = conLugarYRelato(ctx, previo, entrante);
       if (diceQueNoTieneFoto(escrito) || previo.fotoRepreguntada === true) return despuesDeLaFoto(d);
       return {
         tipo: "repetir",
@@ -371,7 +396,7 @@ export const flujoReclamoArrojo: DefinicionFlujo = {
    * Lo que ya dijo al pedirlo —quién fue, dónde— no se vuelve a preguntar, y el
    * lugar se le confirma enseguida, para que sepa que quedó anotado.
    */
-  iniciar: (_ctx, datos, entrante): Arranque => {
+  iniciar: (ctx, datos, entrante): Arranque => {
     let d = datos as DatosArrojo;
     const mensajes: MensajeSaliente[] = [];
     if (entrante !== null && entrante.seleccion == null) {
@@ -380,10 +405,10 @@ export const flujoReclamoArrojo: DefinicionFlujo = {
       const quien = quienDe(escrito);
       if (quien !== null) d = { ...d, quien };
       const leida = ubicacionDelPrimerMensaje(turnoDe(entrante));
-      const lugar = leida === null ? null : conPuntoSiSirve(leida, entrante);
-      if (lugar !== null) {
-        d = { ...d, ubicacion: lugar, lugarAnunciado: lugar.texto };
-        mensajes.push(decir(`Anoté el lugar: ${lugar.legible}.`, "nada"));
+      const anotado = leida === null ? null : conLugar(ctx, d, leida, entrante);
+      if (leida !== null && anotado !== null) {
+        d = { ...anotado, lugarAnunciado: leida.texto };
+        mensajes.push(decir(`Anoté el lugar: ${leida.legible}.`, "nada"));
       }
     }
     const paso = d.quien === undefined ? "quien" : d.quien === "vehiculo" ? "foto_vehiculo" : "foto_persona";
@@ -393,8 +418,8 @@ export const flujoReclamoArrojo: DefinicionFlujo = {
   pasos: {
     quien: {
       abrir: (ctx) => [preguntar(texto(ctx, "arrojo_pedir_tipo", PEDIR_QUIEN), OPCIONES_QUIEN)],
-      procesar: (_ctx, datos, entrante): Transicion => {
-        const { datos: d, lugar } = conLugarYRelato(datos as DatosArrojo, entrante);
+      procesar: (ctx, datos, entrante): Transicion => {
+        const { datos: d, lugar } = conLugarYRelato(ctx, datos as DatosArrojo, entrante);
         const quien: Quien | null =
           entrante.seleccion === "vehiculo" || entrante.seleccion === "persona"
             ? entrante.seleccion
@@ -420,7 +445,7 @@ export const flujoReclamoArrojo: DefinicionFlujo = {
       maxIntentos: 3,
       procesar: (ctx, datos, entrante): Transicion => {
         const previo = conFoto(datos as DatosArrojo, entrante);
-        const { datos: d } = conLugarYRelato(previo, entrante);
+        const { datos: d } = conLugarYRelato(ctx, previo, entrante);
         const patente = patenteEn(textoEfectivo(entrante));
         if (patente !== null) return despuesDeLaPatente({ ...d, patente });
         return { tipo: "repetir", datos: d, mensaje: decir(texto(ctx, "arrojo_pedir_patente", PEDIR_PATENTE), "texto") };
@@ -428,8 +453,12 @@ export const flujoReclamoArrojo: DefinicionFlujo = {
     },
 
     ubicacion: {
-      abrir: (ctx) => [decir(texto(ctx, "arrojo_pedir_ubicacion", PEDIR_UBICACION), "texto")],
+      abrir: (ctx, datos) =>
+        aperturaPorElMapa(ctx, (datos as DatosArrojo).memoriaUbicacion) ?? [
+          decir(texto(ctx, "arrojo_pedir_ubicacion", PEDIR_UBICACION), "texto"),
+        ],
       maxIntentos: INTENTOS_DE_UBICACION,
+      aceptaUnNo: aceptaUnNoSiFaltaElMapa,
       procesar: (ctx, datos, entrante): Transicion => {
         const d = datos as DatosArrojo;
         const paso = resolverUbicacion(ctx, d.memoriaUbicacion, entrante);
@@ -440,9 +469,17 @@ export const flujoReclamoArrojo: DefinicionFlujo = {
         if (paso.tipo === "fuera_de_la_ciudad") {
           return { tipo: "abandonar", motivo: "fuera_de_la_ciudad", mensajes: [paso.mensaje] };
         }
-        const conTodo = { ...conRelato(d, entrante), memoriaUbicacion: paso.memoria };
+        // El lugar que se entendió y falta ubicar en el mapa no es relato.
+        const esSoloElLugar =
+          paso.tipo === "falta" && paso.leido !== undefined && !cuentaAlgoMas(entrante, paso.leido);
+        const conTodo = { ...(esSoloElLugar ? d : conRelato(d, entrante)), memoriaUbicacion: paso.memoria };
         if (paso.tipo === "sin_salida") return cerrar(ctx, conTodo, null, entrante);
-        return { tipo: "repetir", datos: conTodo, mensaje: paso.mensaje };
+        return {
+          tipo: "repetir",
+          datos: conTodo,
+          mensaje: paso.mensaje,
+          sinContar: paso.sinContar === true,
+        };
       },
     },
 
@@ -460,12 +497,12 @@ export const flujoReclamoArrojo: DefinicionFlujo = {
         // Un pin o un enlace acá corrige el lugar; lo que se pregunta sigue
         // siendo cuándo pasó.
         const leida = pinOEnlace(entrante);
-        const lugar = leida === null ? null : conPuntoSiSirve(leida, entrante);
-        if (lugar !== null) {
+        const corregido = leida === null ? null : conLugar(ctx, d, leida, entrante);
+        if (corregido !== null) {
           return {
             tipo: "repetir",
-            datos: { ...d, ubicacion: lugar },
-            mensaje: decir(conEco(lugar, "¿Qué día y a qué hora pasó?"), "texto"),
+            datos: corregido,
+            mensaje: decir(conEco(leida, "¿Qué día y a qué hora pasó?"), "texto"),
           };
         }
         if (textoEfectivo(entrante) === "") {

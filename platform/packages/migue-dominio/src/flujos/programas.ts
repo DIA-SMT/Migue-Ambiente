@@ -28,7 +28,9 @@ import { palabraANumero } from "../reglas/cantidad.ts";
 import type { MemoriaUbicacion, Ubicacion } from "../reglas/ubicacion.ts";
 import { leerTexto, tieneTexto } from "../datos/catalogo.ts";
 import {
+  aceptaUnNoSiFaltaElMapa,
   alertaSinUbicacion,
+  direccionParaUbicar,
   INTENTOS_DE_UBICACION,
   mensajeSinSalida,
   notaDeUbicacion,
@@ -87,8 +89,21 @@ function ubicacionDeSolicitud(
       tipo: "repetir",
       datos: { texto: acumulado, fotoReferencia, memoriaUbicacion: paso.memoria },
       mensaje: paso.mensaje,
+      sinContar: paso.sinContar === true,
     },
   };
+}
+
+/**
+ * Qué se busca en el mapa: la dirección de la institución, del mural o de la
+ * casa. Sólo en el paso que la pide; «dentro de las 4 avenidas» no es un lugar.
+ */
+const lugarParaElMapa: DefinicionFlujo["lugarParaElMapa"] = (paso, datos, entrante) =>
+  paso === "datos" || paso === "datos_fuera" ? direccionParaUbicar(datos, entrante) : null;
+
+/** Lo que escribió, sumado a lo de antes. El id de un botón no es un dato. */
+function acumular(previo: DatosDeSolicitud, entrante: MensajeEntrante): string {
+  return [previo.texto, entrante.seleccion == null ? entrante.texto?.trim() : null].filter(Boolean).join(" · ");
 }
 
 /** La información adicional, con la advertencia de ubicación delante. */
@@ -217,6 +232,7 @@ function solicitud(
       responsable: parcial.responsable ?? null,
       cantidadAlumnos: parcial.cantidadAlumnos ?? null,
       direccion: parcial.direccion,
+      sinVerificar: parcial.sinVerificar ?? false,
       telefonoContacto: parcial.telefonoContacto ?? null,
       informacionAdicional: parcial.informacionAdicional ?? null,
       fotoReferencia: parcial.fotoReferencia ?? null,
@@ -240,8 +256,8 @@ function pasoDeSolicitud(opciones: {
   return {
     abrir: (ctx) => [decir(leerTexto(ctx.catalogo, opciones.claveTextoApertura), "texto")],
     maxIntentos: INTENTOS_DE_UBICACION,
+    aceptaUnNo: aceptaUnNoSiFaltaElMapa,
     procesar: (ctx, datos, entrante): Transicion => {
-      const texto = textoEfectivo(entrante);
       const previo = datos as DatosDeSolicitud;
 
       const foto = entrante.media?.tipo === "imagen" ? entrante.media.referencia : null;
@@ -249,7 +265,7 @@ function pasoDeSolicitud(opciones: {
 
       // Se acumula el texto de todos los turnos: el vecino puede dar la
       // institución en un mensaje y la dirección en el siguiente.
-      const acumulado = [previo.texto, texto].filter(Boolean).join(" · ");
+      const acumulado = acumular(previo, entrante);
 
       // La dirección se busca en el TURNO, no en lo acumulado —con todo junto
       // vuelven a aparecer los números de alumnos y teléfonos—, pero la mitad
@@ -263,6 +279,7 @@ function pasoDeSolicitud(opciones: {
       const efectos: Efecto[] = [
         solicitud(opciones.programa, {
           direccion: ubicacion?.texto ?? "",
+          sinVerificar: ubicacion?.sinVerificar === true,
           institucion: extraerInstitucion(acumulado),
           responsable: extraerResponsable(acumulado),
           cantidadAlumnos: extraerAlumnos(acumulado),
@@ -303,6 +320,7 @@ function pasoDeSolicitud(opciones: {
 export const flujoProgramaEduca: DefinicionFlujo = {
   nombre: "programa_educa",
   pasoInicial: "datos",
+  lugarParaElMapa,
   pasos: {
     datos: pasoDeSolicitud({
       claveTextoApertura: "educa_requisitos",
@@ -321,6 +339,7 @@ export const flujoProgramaEduca: DefinicionFlujo = {
 export const flujoProgramaTransforma: DefinicionFlujo = {
   nombre: "programa_transforma",
   pasoInicial: "datos",
+  lugarParaElMapa,
   pasos: {
     datos: pasoDeSolicitud({
       claveTextoApertura: "transforma_requisitos",
@@ -339,6 +358,7 @@ export const flujoProgramaTransforma: DefinicionFlujo = {
 export const flujoProgramaSepara: DefinicionFlujo = {
   nombre: "programa_separa",
   pasoInicial: "cobertura",
+  lugarParaElMapa,
 
   pasos: {
     cobertura: {
@@ -421,14 +441,14 @@ export const flujoProgramaSepara: DefinicionFlujo = {
         ),
       ],
       maxIntentos: INTENTOS_DE_UBICACION,
+      aceptaUnNo: aceptaUnNoSiFaltaElMapa,
 
       procesar: (ctx, datos, entrante): Transicion => {
-        const texto = textoEfectivo(entrante);
         const previo = datos as DatosDeSolicitud;
 
         const foto = entrante.media?.tipo === "imagen" ? entrante.media.referencia : null;
         const fotoReferencia = foto ?? previo.fotoReferencia ?? null;
-        const acumulado = [previo.texto, texto].filter(Boolean).join(" · ");
+        const acumulado = acumular(previo, entrante);
 
         const donde = ubicacionDeSolicitud(ctx, previo, entrante, acumulado, fotoReferencia);
         if (donde.tipo === "transicion") return donde.transicion;
@@ -437,6 +457,7 @@ export const flujoProgramaSepara: DefinicionFlujo = {
         const efectos: Efecto[] = [
           solicitud("separa", {
             direccion: ubicacion?.texto ?? "",
+            sinVerificar: ubicacion?.sinVerificar === true,
             telefonoContacto: extraerTelefono(acumulado),
             informacionAdicional: conNotaDeUbicacion(
               [

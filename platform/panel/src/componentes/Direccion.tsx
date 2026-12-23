@@ -1,3 +1,5 @@
+"use client";
+
 /**
  * Una dirección tal como la dejó el bot, con el mapa a un clic.
  *
@@ -9,6 +11,9 @@
  * Sólo se vuelve enlace lo que apunta a un servicio de mapas conocido: el texto
  * lo escribió un vecino, y un enlace que diga «Ver en el mapa» y lleve a otro
  * lado es la clase de cosa que alguien del equipo abre sin mirar.
+ *
+ * Es de cliente por el `onClick` del enlace: la orden del día, que se arma en el
+ * servidor, también la usa.
  */
 const URL_EN_TEXTO = /https?:\/\/\S+/;
 
@@ -43,6 +48,7 @@ export function Direccion({ texto }: { readonly texto: string | null | undefined
     <>
       {antes !== "" && <>{antes} </>}
       <a
+        className="enlace-mapa"
         href={m[0]}
         target="_blank"
         rel="noopener noreferrer"

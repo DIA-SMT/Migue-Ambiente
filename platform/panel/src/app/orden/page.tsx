@@ -2,6 +2,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { personaActual } from "@/lib/supabase-servidor";
 import { Armazon } from "@/componentes/Armazon";
+import { Direccion } from "@/componentes/Direccion";
 import { DIA_LEGIBLE } from "@/lib/reglas";
 import {
   aParametros,
@@ -231,9 +232,15 @@ export default async function PaginaOrden({
                         <td className="num">{i + 1}</td>
                         {columnas.map((c) => {
                           const debajo = c.secundario?.(t) ?? null;
+                          const marca = c.marca?.(t) ?? null;
                           return (
                             <td key={c.titulo}>
-                              {c.principal(t) ?? ""}
+                              {c.esDireccion ? (
+                                <Direccion texto={c.principal(t)} />
+                              ) : (
+                                (c.principal(t) ?? "")
+                              )}
+                              {marca && <div className="marca-orden">{marca}</div>}
                               {debajo && <div className="sub-fila">{debajo}</div>}
                             </td>
                           );

@@ -2816,6 +2816,107 @@ end $$;
 rollback;
 \echo '   OK: solo el padron contesta, la firma la pone la base, el panel no toca la entrega y los limites se cambian una vez'
 
+\echo '== W · la direccion corregida y la que el mapa no encontro (052) =='
+-- ===========================================================================
+-- Las escribe solo el bot. Un operador que pudiera tocarlas podria borrar el
+-- rastro de que la direccion cambio, o quitarle la marca a una que nadie
+-- verifico: la cuadrilla sale con lo que dicen estas columnas. La 044 deja al
+-- panel escribir tres columnas del ticket; aca se comprueba, asumiendo el rol,
+-- que las nuevas quedaron afuera.
+do $$
+declare
+  v_oper  uuid := '99999999-9999-9999-9999-999999999952';
+  v_t     uuid;
+  v_p     uuid;
+  v_a     uuid;
+  n int;
+  col text;
+begin
+  insert into auth.users (id, email, email_confirmed_at)
+  values (v_oper, 'operador.w@smt.gob.ar', now()) on conflict (id) do nothing;
+  insert into public.personal_panel (usuario_id, correo, nombre, rol)
+  values (v_oper, 'operador.w@smt.gob.ar', 'Operador W', 'admin')
+  on conflict (usuario_id) do update set activo = true;
+
+  insert into public.tickets (ticket_type, status, address, chat_id, user_name, sla_deadline)
+  values ('Pedido No Habitual', 'En Proceso', 'Direccion de prueba W', '999', 'Vecino W', now())
+  returning id into v_t;
+  insert into public.program_requests (program_type, institution_name, responsible_person, address, status)
+  values ('educa', 'Escuela W', 'Nadie', 'Direccion de prueba W', 'Pendiente') returning id into v_p;
+  insert into public.alertas_asesor (canal, nombre_usuario) values ('web', 'Vecino W') returning id into v_a;
+
+  -- 1 - Nacen sin marca y sin correccion: nada de lo viejo cambia.
+  select count(*) into n from public.tickets
+   where id = v_t and not address_unverified and previous_address is null and address_corrected_at is null;
+  if n <> 1 then raise exception 'un ticket nuevo nacio marcado o corregido'; end if;
+
+  -- 2 - La anterior y la fecha van juntas.
+  begin
+    update public.tickets set previous_address = 'Otra' where id = v_t;
+    raise exception 'quedo una direccion anterior sin la fecha de la correccion';
+  exception when check_violation then null;
+  end;
+  update public.tickets
+     set previous_address = 'Otra', address_corrected_at = now(), address_unverified = true where id = v_t;
+
+  -- 3 - El panel las lee y no las escribe. Ni siquiera un admin.
+  perform set_config('request.jwt.claim.sub', v_oper::text, true);
+  set local role authenticated;
+  select count(*) into n from public.tickets
+   where id = v_t and address_unverified and previous_address = 'Otra';
+  if n <> 1 then reset role; raise exception 'el panel no ve la correccion (%)', n; end if;
+
+  foreach col in array array['address_unverified = false', 'previous_address = null, address_corrected_at = null',
+                             'address = ''Cualquiera''']
+  loop
+    begin
+      execute format('update public.tickets set %s where id = %L', col, v_t);
+      reset role;
+      raise exception 'el panel pudo escribir en tickets: %', col;
+    exception when insufficient_privilege then null;
+    end;
+  end loop;
+  begin
+    update public.program_requests set address_unverified = true where id = v_p;
+    reset role;
+    raise exception 'el panel pudo marcar la direccion de una solicitud';
+  exception when insufficient_privilege then null;
+  end;
+  begin
+    update public.alertas_asesor set direccion_sin_verificar = true where id = v_a;
+    get diagnostics n = row_count;
+    if n > 0 then
+      reset role;
+      raise exception 'el panel pudo marcar la direccion de un pedido de asesor';
+    end if;
+  exception when insufficient_privilege then null;
+  end;
+  -- Lo que si puede sigue andando: el estado y las notas.
+  update public.tickets set status = 'Resuelto', notes = 'ok' where id = v_t;
+  get diagnostics n = row_count;
+  reset role;
+  if n <> 1 then raise exception 'el panel perdio el permiso de cambiar el estado'; end if;
+  perform set_config('request.jwt.claim.sub', '', true);
+
+  -- 4 - Los textos nuevos, y los dos que el area puede apagar.
+  select count(*) into n from public.textos_bot
+   where clave in ('pedido_activo_aviso','ubicacion_no_encontrada','correccion_pedir_direccion',
+                   'correccion_confirmacion','correccion_confirmacion_zona','correccion_sin_cambios',
+                   'correccion_sin_pedido','correccion_en_tramite','correccion_no_se_pudo');
+  if n <> 9 then raise exception 'faltan textos de la 052 (% de 9)', n; end if;
+  if exists (select 1 from public.textos_bot
+              where clave in ('pedido_activo_aviso','ubicacion_no_encontrada') and not opcional) then
+    raise exception 'el aviso y la pregunta por la ubicacion se tienen que poder apagar';
+  end if;
+
+  delete from public.alertas_asesor where id = v_a;
+  delete from public.program_requests where id = v_p;
+  delete from public.tickets where id = v_t;
+  delete from public.personal_panel where usuario_id = v_oper;
+  delete from auth.users where id = v_oper;
+end $$;
+\echo '   OK: la marca y la direccion anterior se ven en el panel, y las escribe solo el bot'
+
 \echo '=============================================='
 \echo ' TODAS LAS PRUEBAS FUNCIONALES PASARON'
 \echo '=============================================='

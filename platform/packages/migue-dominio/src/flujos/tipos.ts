@@ -52,6 +52,10 @@ export const NOMBRES_FLUJO = [
   // saluda a un vecino que ya tiene un pedido en curso. Es un flujo para que un
   // «2» escrito se entienda contra SUS opciones y no contra las del menú.
   "pedido_activo",
+  // Tampoco está en el menú: lo abre el botón del aviso del pedido en curso, o
+  // el vecino escribiendo que quiere corregir la dirección. Cambia un ticket que
+  // ya existe en vez de crear uno.
+  "corregir_direccion",
 ] as const;
 
 export type NombreFlujo = (typeof NOMBRES_FLUJO)[number];
@@ -127,6 +131,11 @@ export interface DatosTicket {
    */
   readonly zona?: string | null;
   readonly punto?: { readonly lat: number; readonly lon: number } | null;
+  /**
+   * El mapa no encontró la dirección y el vecino no pudo mandar su ubicación:
+   * va como la escribió, y el panel la marca «sin verificar en el mapa» (052).
+   */
+  readonly sinVerificar?: boolean;
   /** Retiro no habitual: el día (YYYY-MM-DD) en que entra en la orden de su zona. */
   readonly diaCarga?: string | null;
   /**
@@ -138,12 +147,37 @@ export interface DatosTicket {
   readonly distrito?: number | null;
 }
 
+/** La dirección nueva de un retiro en curso (ver `corregirDireccion.ts`). */
+export interface DatosCorreccion {
+  readonly direccion: string;
+  /** La que tenía. Va a la ficha del panel y al pedido de asesor si falla. */
+  readonly anterior: string;
+  readonly punto: { readonly lat: number; readonly lon: number } | null;
+  readonly sinVerificar: boolean;
+  readonly barrio: string | null;
+  readonly distrito: number | null;
+  /**
+   * La zona nueva y su orden, sólo si la dirección cambió de zona. null: el
+   * pedido queda en la orden que tenía, con el mismo plazo.
+   */
+  readonly zonaNueva: {
+    readonly zona: string;
+    /** null si la zona no tiene días cargados en Reglas. */
+    readonly diaCarga: string | null;
+    readonly vencimiento: Date | null;
+  } | null;
+  /** La advertencia para la cuadrilla, si la ubicación es aproximada. */
+  readonly nota: string | null;
+}
+
 export interface DatosSolicitudPrograma {
   readonly programa: "educa" | "transforma" | "separa";
   readonly institucion: string | null;
   readonly responsable: string | null;
   readonly cantidadAlumnos: number | null;
   readonly direccion: string;
+  /** Igual que en el ticket: el mapa no la encontró. */
+  readonly sinVerificar: boolean;
   readonly telefonoContacto: string | null;
   readonly informacionAdicional: string | null;
   /**
@@ -188,6 +222,8 @@ export interface DatosRetiroParaAsesor {
   readonly fotoDetalle: string | null;
   readonly direccion: string | null;
   readonly punto: { readonly lat: number; readonly lon: number } | null;
+  /** Igual que en el ticket: el mapa no la encontró. */
+  readonly sinVerificar: boolean;
   readonly zona: string | null;
   readonly barrio: string | null;
   readonly distrito: number | null;
@@ -213,6 +249,12 @@ export type Efecto =
    * `reglas/cumplimiento.ts`: «sí» lo deja resuelto, «no» lo marca incumplido.
    */
   | { readonly tipo: "registrar_cumplimiento"; readonly ticketId: string; readonly cumplido: boolean }
+  /**
+   * El vecino corrigió la dirección de un retiro que todavía no se hizo. Es el
+   * único efecto cuyo fallo SÍ cambia lo que se le dice: confirmarle un cambio
+   * que no quedó manda el camión a la dirección equivocada.
+   */
+  | { readonly tipo: "corregir_direccion"; readonly ticketId: string; readonly datos: DatosCorreccion }
   | { readonly tipo: "cerrar_conversacion"; readonly motivo: string };
 
 // ---------------------------------------------------------------------------
@@ -246,6 +288,13 @@ export type Transicion =
       readonly tipo: "repetir";
       readonly mensaje: MensajeSaliente;
       readonly datos?: DatosFlujo;
+      /**
+       * No suma un intento. Para la repregunta que no viene de un error del
+       * vecino: escribió bien la dirección y es el mapa el que no la tiene. Si
+       * sumara, a quien le costó llegar hasta ahí se le cerraría el pedido con
+       * la dirección ya dicha. Quien la usa tiene que ponerle su propio techo.
+       */
+      readonly sinContar?: boolean;
     }
   /** Cierra el flujo con éxito. */
   | {
@@ -325,8 +374,12 @@ export interface DefinicionPaso {
    * mientras el bot pide algo que hace falta. Cuando lo que pide es opcional,
    * como el mail, «no quiero» contesta la pregunta: tirar un pedido con la foto
    * y la dirección ya cargadas por eso sería al revés de lo que el vecino dijo.
+   *
+   * Puede depender de lo que se sabe: en el paso de la dirección, «no quiero»
+   * es una salida, salvo cuando lo que se le pidió es la ubicación de un lugar
+   * que ya escribió.
    */
-  readonly aceptaUnNo?: boolean;
+  readonly aceptaUnNo?: boolean | ((datos: DatosFlujo) => boolean);
 }
 
 export interface DefinicionFlujo {
@@ -356,9 +409,16 @@ export interface DefinicionFlujo {
     entrante: MensajeEntrante | null,
   ) => Arranque;
   /**
-   * Opcional, para los trámites que piden un lugar y terminan en un ticket: la
-   * dirección escrita en este mensaje que conviene ubicar en el mapa, o null.
-   * `paso` es null en el mensaje con que lo pidió.
+   * Qué se le dice si lo cancela o si no se logra avanzar. Sin esto, los
+   * mensajes del motor: «cancelé el pedido», «lo dejo sin registrar». Los dos
+   * mienten en un trámite que cambia un pedido ya cargado: el vecino leería que
+   * se quedó sin su retiro.
+   */
+  readonly siNoSeCompleta?: (ctx: ContextoFlujo, datos: DatosFlujo) => MensajeSaliente;
+  /**
+   * Opcional, para los trámites que piden un lugar: el que se escribió en este
+   * mensaje y conviene ubicar en el mapa, o null. `paso` es null en el mensaje
+   * con que lo pidió.
    *
    * El orquestador la busca ANTES del reductor, que es puro y no sale a
    * internet, y el punto le llega pegado al mensaje (`entrante.geo`). Por eso
@@ -371,7 +431,19 @@ export interface DefinicionFlujo {
     paso: string | null,
     datos: Readonly<Record<string, unknown>> | null,
     entrante: MensajeEntrante,
-  ) => string | null;
+  ) => LugarParaElMapa | null;
+}
+
+/** Un lugar escrito, para preguntarle al mapa. */
+export interface LugarParaElMapa {
+  /** El texto exacto que el flujo va a guardar como dirección. */
+  readonly texto: string;
+  /**
+   * ¿El buscador entiende esta forma de decir un lugar? Sólo calle y altura.
+   * Una esquina o «manzana B casa 12» no las resuelve: ésas no se mandan a
+   * ningún lado y cuentan como que no están en el mapa.
+   */
+  readonly buscable: boolean;
 }
 
 export interface ResultadoAvance {

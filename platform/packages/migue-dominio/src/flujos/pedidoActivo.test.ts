@@ -4,7 +4,12 @@
  */
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { flujoPedidoActivo, OPCIONES_PEDIDO_ACTIVO, type ResumenPedido } from "./pedidoActivo.ts";
+import {
+  avisoDePedido,
+  flujoPedidoActivo,
+  OPCIONES_PEDIDO_ACTIVO,
+  type ResumenPedido,
+} from "./pedidoActivo.ts";
 import { mensajeDeAsesor } from "./asesor.ts";
 import { AHORA, catalogoPrueba, contextoPrueba, dijo, efectoDe, simular } from "./_fixtures.ts";
 import { iniciarFlujo } from "./motor.ts";
@@ -25,14 +30,26 @@ function abrir(pedido: ResumenPedido = PEDIDO) {
 }
 
 describe("pedido en curso", () => {
-  it("nombra el pedido y ofrece las tres salidas", () => {
+  it("nombra el pedido y ofrece las tres salidas, y si es un retiro, corregir la dirección", () => {
     const inicio = abrir();
     const [menu] = inicio.salientes;
     assert.match(menu!.texto, /Pedido No Habitual en Lamadrid 550/);
     assert.deepEqual(
       (menu!.opciones ?? []).map((o) => o.id),
+      [...OPCIONES_PEDIDO_ACTIVO.map((o) => o.id), "pedido_corregir"],
+      "va última: «1», «2» y «3» siguen siendo las de siempre",
+    );
+    const [reclamo] = abrir({ ...PEDIDO, tipo: "Falta de Recolección" }).salientes;
+    assert.deepEqual(
+      (reclamo!.opciones ?? []).map((o) => o.id),
       OPCIONES_PEDIDO_ACTIVO.map((o) => o.id),
     );
+  });
+
+  it("«Corregir la dirección» pasa a ese trámite, con el pedido", () => {
+    const s = simular(flujoPedidoActivo, [{ texto: "4" }], contextoPrueba(), undefined, { pedido: PEDIDO });
+    assert.equal(s.cambiarA?.flujo, "corregir_direccion");
+    assert.deepEqual(s.cambiarA?.datos["pedido"], PEDIDO);
   });
 
   it("«Ver mi pedido» muestra la orden y el plazo, sin marcadores", () => {
@@ -62,6 +79,53 @@ describe("pedido en curso", () => {
     const s = simular(flujoPedidoActivo, [{ seleccion: "pedido_nuevo" }], contextoPrueba(), undefined, { pedido: PEDIDO });
     assert.equal(s.estado, null);
     assert.ok(dijo(s.dichos, "Con qué necesitás que te ayude"));
+  });
+});
+
+describe("el aviso del pedido en curso (correcciones del área, punto 9)", () => {
+  const aviso = (p: Partial<ResumenPedido> = {}, ahora = AHORA) =>
+    avisoDePedido(catalogoPrueba(), { ...PEDIDO, residuo: "escombros", ...p }, ahora)!;
+
+  it("dice qué pedido es, dónde y para cuándo", () => {
+    assert.equal(aviso().texto, "📌 Tenés un pedido en curso: retiro de escombros en Lamadrid 550, para el viernes 21/8.");
+    assert.equal(
+      aviso({ residuo: "voluminosos" }).texto,
+      "📌 Tenés un pedido en curso: retiro de muebles en Lamadrid 550, para el viernes 21/8.",
+    );
+    assert.equal(
+      aviso({ tipo: "Falta de Recolección", residuo: null, diaCarga: null, direccion: "Esquina 9 de Julio y Matheu" }).texto,
+      "📌 Tenés un pedido en curso: reclamo por falta de recolección en 9 de Julio y Matheu.",
+    );
+  });
+
+  it("no repite un día que ya pasó: sería una promesa incumplida en cada mensaje", () => {
+    assert.match(aviso({ diaCarga: "2026-08-20" }).texto, /para el jueves 20\/8/, "el mismo día todavía vale");
+    assert.doesNotMatch(aviso({ diaCarga: "2026-08-19" }).texto, /para el/);
+  });
+
+  it("nombra el lugar sin el enlace ni las aclaraciones para la cuadrilla", () => {
+    const enlace = "Ubicación compartida: https://www.google.com/maps?q=-26.81,-65.21";
+    assert.match(aviso({ direccion: enlace }).texto, /en la ubicación que mandaste/);
+    assert.match(aviso({ direccion: `Lavalle 523 · ${enlace}` }).texto, /en Lavalle 523, para/);
+    assert.match(aviso({ direccion: "" }).texto, /en un lugar que falta confirmar/);
+  });
+
+  it("el botón «Corregir la dirección» va sólo en el retiro, con el id del ticket", () => {
+    assert.deepEqual(aviso().opciones, [{ id: "corregir_direccion:t-1", etiqueta: "Corregir la dirección" }]);
+    assert.equal(aviso({ tipo: "Falta de Recolección" }).opciones, undefined);
+  });
+
+  it("el botón entra en los 64 bytes que admite Telegram con un id de verdad", () => {
+    const [boton] = aviso({ id: "3f2b8c1e-9d47-4a6b-8e21-5c7d90ab12ef" }).opciones!;
+    assert.ok(Buffer.byteLength(boton!.id) <= 64);
+  });
+
+  it("vaciar el texto desde el panel lo apaga; si falta la 052, vale el de respaldo", () => {
+    const textos = new Map(catalogoPrueba().textos);
+    textos.set("pedido_activo_aviso", "");
+    assert.equal(avisoDePedido(catalogoPrueba({ textos }), PEDIDO, AHORA), null);
+    textos.delete("pedido_activo_aviso");
+    assert.match(avisoDePedido(catalogoPrueba({ textos }), PEDIDO, AHORA)!.texto, /Tenés un pedido en curso/);
   });
 });
 

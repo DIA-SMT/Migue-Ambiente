@@ -31,15 +31,20 @@
  * de la calle, y una avenida larga cruza las dos zonas: el vecino recibiría un
  * día de carga que no es el suyo, con toda la seguridad de un mensaje del bot.
  * Por eso se acepta un resultado sólo si es una dirección puntual (`place_rank`
- * 30) con el número que se pidió. Sin eso, null, y el pedido se confirma como
- * antes de la 045: con el plazo desde ahora, o con la zona del barrio si el
- * vecino lo nombró. Una esquina tampoco se busca: en la prueba del 17/12/2026
- * Nominatim no resolvió ninguna.
+ * 30) con el número que se pidió. Sin eso, «no_encontrada». Una esquina no llega
+ * hasta acá: en la prueba del 17/12/2026 Nominatim no resolvió ninguna.
+ *
+ * «NO ESTÁ» Y «NO PUDE» SON RESPUESTAS DISTINTAS desde el 23/12/2026. Con
+ * «no_encontrada», el trámite le pide al vecino su ubicación; con null —el
+ * servicio caído, lento, o demasiadas consultas a la vez— no le pide nada, porque
+ * el problema es nuestro, y el pedido sigue sin punto. Y no es raro que no esté:
+ * en una muestra de 40 alturas sobre calles conocidas, ese día encontró 28. De
+ * las otras conoce la calle y no el número, y son avenidas grandes: 9 de Julio,
+ * Belgrano, Colón, Independencia.
  *
  * LÍMITES DEL SERVICIO PÚBLICO. Una consulta por segundo como máximo, y
  * resultados guardados en memoria. Si toca esperar más que un instante, se
- * devuelve null en vez de demorar al vecino: el punto mejora la confirmación,
- * pero no la habilita. Con `NOMINATIM_URL` se puede apuntar a un servidor
+ * devuelve null en vez de demorar al vecino. Con `NOMINATIM_URL` se puede apuntar a un servidor
  * propio sin tocar el código, y desde el panel se apaga con
  * `geocodificar_direcciones`.
  *
@@ -200,13 +205,13 @@ export function crearGeocodificador(
     }
   }
 
-  return async function ubicarDireccion(direccion: string): Promise<Punto | null> {
+  return async function ubicarDireccion(direccion: string): Promise<Punto | "no_encontrada" | null> {
     const consulta = consultaPara(direccion);
-    if (consulta === null) return null;
+    if (consulta === null) return "no_encontrada";
 
     const clave = `${consulta.calle} ${consulta.altura}`.toLowerCase();
     const recordada = memoria.get(clave);
-    if (recordada && recordada.vence > ahora()) return recordada.punto;
+    if (recordada && recordada.vence > ahora()) return recordada.punto ?? "no_encontrada";
 
     // Primero, la estructurada: es la que mejor encuentra la puerta.
     let resultados = await consultar({
@@ -229,6 +234,6 @@ export function crearGeocodificador(
     // Se recuerda también el «no encontrada», para no volver a preguntar lo
     // mismo cada vez que el vecino lo repite.
     recordar(clave, punto);
-    return punto;
+    return punto ?? "no_encontrada";
   };
 }

@@ -11,6 +11,7 @@
  *   1. Exclusiones      un olor a gas se deriva antes de preguntar nada más
  *   2. Voto             si tocó el pulgar, se registra y se contesta eso
  *   2c. Su pedido       «ya pasaron», o la respuesta a «¿se hizo el servicio?»
+ *   2d. Su dirección    quiere corregir la del retiro que tiene en curso
  *   3. Flujo activo     si hay una conversación a medias, se continúa
  *   4. Router           se clasifica y se decide
  *   5. Conocimiento     o se responde, o se admite que no se sabe
@@ -19,7 +20,7 @@
  * por parámetro. Eso hace que la suite pruebe el bucle completo, incluida la
  * generación de tickets, sin levantar nada.
  */
-import { evaluarExclusiones, corta } from "../reglas/exclusiones.ts";
+import { evaluarExclusiones, corta, type ReglaExclusion } from "../reglas/exclusiones.ts";
 import {
   avanzarFlujo,
   cancelar,
@@ -30,7 +31,14 @@ import { flujoRetiroNoHabitual } from "../flujos/retiroNoHabitual.ts";
 import { flujoReclamoRecoleccion } from "../flujos/reclamoRecoleccion.ts";
 import { flujoReclamoBasural } from "../flujos/reclamoBasural.ts";
 import { flujoReclamoArrojo } from "../flujos/reclamoArrojo.ts";
-import { flujoPedidoActivo, type ResumenPedido } from "../flujos/pedidoActivo.ts";
+import { flujoCorregirDireccion } from "../flujos/corregirDireccion.ts";
+import {
+  avisoDePedido,
+  flujoPedidoActivo,
+  INTENCION_DEL_AVISO,
+  type ResumenPedido,
+} from "../flujos/pedidoActivo.ts";
+import { pideCorregirLaDireccion } from "../reglas/correccion.ts";
 import { mensajeDeAsesor } from "../flujos/asesor.ts";
 import { diceQueSeCumplio, respuestaSiNo } from "../reglas/cumplimiento.ts";
 import { enLocal } from "../reglas/sla.ts";
@@ -40,6 +48,7 @@ import {
   flujoProgramaTransforma,
 } from "../flujos/programas.ts";
 import {
+  correccionDe,
   cumplimientoDe,
   OPCIONES_MENU,
   opcionesDeVoto,
@@ -52,7 +61,13 @@ import {
   type Voto,
 } from "../flujos/opciones.ts";
 import { decidir, type Clasificacion } from "../ia/router.ts";
-import { leerConfig, leerTexto, tieneTexto, type Catalogo } from "../datos/catalogo.ts";
+import {
+  leerConfig,
+  leerTexto,
+  textoConRespaldo,
+  tieneTexto,
+  type Catalogo,
+} from "../datos/catalogo.ts";
 import { interpolar, recortar } from "../texto.ts";
 import {
   decir,
@@ -83,6 +98,7 @@ const FLUJOS: Readonly<Record<NombreFlujo, DefinicionFlujo>> = {
   programa_transforma: flujoProgramaTransforma,
   programa_separa: flujoProgramaSepara,
   pedido_activo: flujoPedidoActivo,
+  corregir_direccion: flujoCorregirDireccion,
 };
 
 // ---------------------------------------------------------------------------
@@ -100,7 +116,8 @@ export interface Persistencia {
   ): Promise<string>;
   /**
    * El `origen_respuesta` del último saliente de la conversación, o null si no
-   * hay ninguno.
+   * hay ninguno. El aviso del pedido en curso no cuenta: acompaña a la
+   * respuesta, y contarlo taparía el menú que va antes.
    *
    * Se usa para saber si ya se mostró el menú y el vecino insistió. Se lee de la
    * BASE y no de un contador en Redis a propósito: el estado del flujo vive en
@@ -114,10 +131,21 @@ export interface Persistencia {
   aplicarEfectos(efectos: readonly Efecto[], procedencia: Procedencia): Promise<ResultadoEfecto[]>;
   /**
    * El pedido en curso más reciente de este vecino, o null. Lo usan el saludo
-   * (menú de pedido activo) y el «ya pasaron» (paso 2c). Si falla, el
+   * (menú de pedido activo), el «ya pasaron» (paso 2c) y el aviso que acompaña
+   * cada respuesta (`avisoDelPedido`). Si falla, el
    * orquestador sigue como si no hubiera pedido: es contexto, no una condición.
    */
   pedidoAbierto(canal: Canal, canalUsuarioId: string): Promise<ResumenPedido | null>;
+  /**
+   * El retiro en curso al que este vecino le puede corregir la dirección: el del
+   * botón que tocó, o el último si lo pidió escribiendo (`ticketId` null). null
+   * si no hay, si no es suyo o si ya se hizo.
+   */
+  retiroParaCorregir(
+    canal: Canal,
+    canalUsuarioId: string,
+    ticketId: string | null,
+  ): Promise<ResumenPedido | null>;
   registrarSinRespuesta(opciones: {
     pregunta: string;
     motivo: MotivoSinRespuesta;
@@ -174,11 +202,14 @@ export interface Puertos {
   ) => Promise<VeredictoFoto | null>;
   /**
    * Ubica una dirección escrita en el mapa. Lo implementa el bot
-   * (`geocodificador.ts`, contra OpenStreetMap). null es «no se encontró» o
-   * «no se pudo», y el flujo sigue sin punto: confirma como antes de la 045.
+   * (`geocodificador.ts`, contra OpenStreetMap). «no_encontrada» es que el mapa
+   * no la tiene, y el trámite le pide al vecino su ubicación; null es que no se
+   * pudo preguntar, y el trámite sigue sin punto y sin pedirle nada.
    * Opcional: las pruebas y la demo no salen a internet.
    */
-  readonly ubicarDireccion?: (direccion: string) => Promise<{ lat: number; lon: number } | null>;
+  readonly ubicarDireccion?: (
+    direccion: string,
+  ) => Promise<{ lat: number; lon: number } | "no_encontrada" | null>;
   readonly persistencia: Persistencia;
   /** Inyectado y no `new Date()`: es lo que hace testeables los plazos. */
   readonly ahora: () => Date;
@@ -301,6 +332,7 @@ export async function procesarMensaje(
         },
         { intencion: coincidencia.regla.nombre, origenRespuesta: "exclusion" },
         puertos,
+        esPorGas(coincidencia.regla) ? null : await avisoDelPedido(entrante, catalogo, puertos),
       );
     }
   }
@@ -480,6 +512,74 @@ export async function procesarMensaje(
   }
 
   // -------------------------------------------------------------------------
+  // 2d · ¿Quiere corregir la dirección de su retiro?
+  // -------------------------------------------------------------------------
+  // Tocó el botón del aviso, o lo escribió. El botón vale aunque haya un
+  // trámite a medias, porque queda en la charla: ahí no se lo pisa, se le dice
+  // que lo termine primero. Escrito cuenta sólo sin trámite —en el paso de la
+  // dirección, «me equivoqué de dirección» habla de la que está dando— y sólo si
+  // tiene un retiro en curso; si no, el mensaje sigue su camino.
+  const correccionTocada = correccionDe(entrante);
+  if (correccionTocada !== null || (estadoVigente === null && pideCorregirLaDireccion(entrante.texto))) {
+    if (estadoVigente !== null && estadoVigente.flujo !== "corregir_direccion") {
+      return await responderCon(
+        [decir(textoConRespaldo(catalogo, "correccion_en_tramite", CORRECCION_EN_TRAMITE), "nada")],
+        {
+          conversacionId: conversacion.id,
+          origenRespuesta: "flujo",
+          flujoActivo: estadoVigente.flujo,
+          efectos: [],
+        },
+        { intencion: "corregir_direccion", origenRespuesta: "flujo" },
+        puertos,
+      );
+    }
+
+    const pedido = await puertos.persistencia
+      .retiroParaCorregir(entrante.canal, entrante.canalUsuarioId, correccionTocada)
+      .catch(() => null);
+
+    if (pedido !== null) {
+      const datos = { pedido };
+      const inicio = iniciarFlujo(
+        flujoCorregirDireccion,
+        { catalogo, ahora: puertos.ahora() },
+        datos,
+        await conPuntoDeLaDireccion(entrante, "corregir_direccion", null, datos, catalogo, puertos),
+      );
+      await guardarAvance(inicio.estado, clave, conversacion.id, puertos);
+      const hecho = await aplicar(inicio, entrante, catalogo, procedencia, puertos);
+      return await responderCon(
+        hecho.salientes,
+        {
+          conversacionId: conversacion.id,
+          origenRespuesta: "flujo",
+          flujoActivo: inicio.estado?.flujo ?? null,
+          efectos: hecho.efectos,
+        },
+        { intencion: "corregir_direccion", origenRespuesta: "flujo" },
+        puertos,
+      );
+    }
+
+    if (correccionTocada !== null) {
+      return await responderCon(
+        [decir(textoConRespaldo(catalogo, "correccion_sin_pedido", CORRECCION_SIN_PEDIDO), "nada")],
+        {
+          conversacionId: conversacion.id,
+          origenRespuesta: "flujo",
+          // Ese botón ya no sirve: el pedido se hizo o se cerró.
+          quitarBotones: true,
+          flujoActivo: estadoVigente?.flujo ?? null,
+          efectos: [],
+        },
+        { intencion: "corregir_direccion", origenRespuesta: "flujo" },
+        puertos,
+      );
+    }
+  }
+
+  // -------------------------------------------------------------------------
   // 2b · ¿Este texto explica un pulgar abajo reciente?
   // -------------------------------------------------------------------------
   // Se pregunta en CADA mensaje con texto y la base decide, en vez de que el bot
@@ -524,7 +624,7 @@ export async function procesarMensaje(
       // ANTES de avanzar, y el veredicto viaja pegado a la media: el reductor
       // sigue puro —lo lee como dato— y el fallo degrada a «sin veredicto»,
       // que el flujo registra como no_evaluada. Nunca bloquea ni lanza.
-      const saliendo = quiereSalir(entrante, definicion.pasos[estadoVigente.paso]);
+      const saliendo = quiereSalir(entrante, definicion.pasos[estadoVigente.paso], estadoVigente.datos);
       let paraElFlujo = entrante;
       if (
         !saliendo &&
@@ -559,7 +659,7 @@ export async function procesarMensaje(
 
       const ctxFlujo = { catalogo, ahora: puertos.ahora() };
       const pasoDado = saliendo
-        ? cancelar()
+        ? cancelar(definicion.siNoSeCompleta?.(ctxFlujo, estadoVigente.datos))
         : avanzarFlujo(definicion, estadoVigente, paraElFlujo, ctxFlujo);
 
       // El flujo pidió seguir en otro —el reclamo cuya foto era un volcadero—:
@@ -578,19 +678,15 @@ export async function procesarMensaje(
               efectos: [...pasoDado.efectos, ...inicioDestino.efectos],
             };
 
-      if (avance.estado === null) {
-        await puertos.almacen.borrar(clave);
-        await puertos.persistencia.actualizarFlujo(conversacion.id, null, null);
-      } else {
-        await puertos.almacen.guardar(clave, avance.estado);
-        await puertos.persistencia.actualizarFlujo(
-          conversacion.id,
-          avance.estado.flujo,
-          avance.estado.paso,
-        );
-      }
+      await guardarAvance(avance.estado, clave, conversacion.id, puertos);
 
-      const efectos = await puertos.persistencia.aplicarEfectos(avance.efectos, procedencia);
+      const { salientes: delTramite, efectos } = await aplicar(
+        avance,
+        entrante,
+        catalogo,
+        procedencia,
+        puertos,
+      );
 
       // ¿El trámite se COMPLETÓ? Se pregunta por los efectos y no por
       // `avance.estado === null`, que también es null cuando el vecino cancela o
@@ -621,7 +717,7 @@ export async function procesarMensaje(
           : [];
 
       return await responderCon(
-        [...avance.salientes, ...encuesta],
+        [...delTramite, ...encuesta],
         {
           conversacionId: conversacion.id,
           origenRespuesta: "flujo",
@@ -658,6 +754,7 @@ export async function procesarMensaje(
       },
       { origenRespuesta: "fallback" },
       puertos,
+      await avisoDelPedido(entrante, catalogo, puertos),
     );
   }
 
@@ -751,6 +848,7 @@ export async function procesarMensaje(
       { conversacionId: conversacion.id, origenRespuesta: "flujo", flujoActivo: null, efectos: [] },
       { ...trazaRouter, origenRespuesta: "flujo" },
       puertos,
+      await avisoDelPedido(entrante, catalogo, puertos),
     );
   }
 
@@ -787,10 +885,7 @@ export async function procesarMensaje(
           .catch(() => null);
         if (pedido !== null) {
           const inicio = iniciarFlujo(flujoPedidoActivo, { catalogo, ahora: puertos.ahora() }, { pedido });
-          if (inicio.estado !== null) {
-            await puertos.almacen.guardar(clave, inicio.estado);
-            await puertos.persistencia.actualizarFlujo(conversacion.id, inicio.estado.flujo, inicio.estado.paso);
-          }
+          if (inicio.estado !== null) await guardarAvance(inicio.estado, clave, conversacion.id, puertos);
           const [bienvenida] = presentacion(catalogo);
           return await responderCon(
             [...(bienvenida ? [bienvenida] : []), ...inicio.salientes],
@@ -819,6 +914,7 @@ export async function procesarMensaje(
         { conversacionId: conversacion.id, origenRespuesta: "flujo", flujoActivo: null, efectos: [] },
         { ...trazaRouter, origenRespuesta: "flujo" },
         puertos,
+        await avisoDelPedido(entrante, catalogo, puertos),
       );
 
     case "derivar": {
@@ -842,6 +938,7 @@ export async function procesarMensaje(
         { conversacionId: conversacion.id, origenRespuesta: "fallback", flujoActivo: null, efectos: [] },
         { ...trazaRouter, origenRespuesta: "fallback" },
         puertos,
+        await avisoDelPedido(entrante, catalogo, puertos),
       );
     }
 
@@ -878,6 +975,7 @@ export async function procesarMensaje(
         { conversacionId: conversacion.id, origenRespuesta: "fallback", flujoActivo: null, efectos: [] },
         { ...trazaRouter, origenRespuesta: "fallback" },
         puertos,
+        await avisoDelPedido(entrante, catalogo, puertos),
       );
     }
 
@@ -910,6 +1008,7 @@ export async function procesarMensaje(
         { conversacionId: conversacion.id, origenRespuesta: "flujo", flujoActivo: null, efectos },
         { ...trazaRouter, origenRespuesta: "flujo" },
         puertos,
+        await avisoDelPedido(entrante, catalogo, puertos),
       );
     }
 
@@ -931,14 +1030,7 @@ export async function procesarMensaje(
       );
 
       // Un flujo puede resolverse en su apertura sin necesitar más mensajes.
-      if (inicio.estado !== null) {
-        await puertos.almacen.guardar(clave, inicio.estado);
-        await puertos.persistencia.actualizarFlujo(
-          conversacion.id,
-          inicio.estado.flujo,
-          inicio.estado.paso,
-        );
-      }
+      if (inicio.estado !== null) await guardarAvance(inicio.estado, clave, conversacion.id, puertos);
 
       const efectos = await puertos.persistencia.aplicarEfectos(inicio.efectos, procedencia);
 
@@ -1024,6 +1116,7 @@ export async function procesarMensaje(
               : null,
         },
         puertos,
+        await avisoDelPedido(entrante, catalogo, puertos),
       );
     }
   }
@@ -1036,6 +1129,108 @@ const GRACIAS_POR_AVISAR =
 /** Respaldo de `seguimiento_incumplido`. */
 const LAMENTAMOS_INCUMPLIMIENTO =
   "Lamentamos que todavía no se haya hecho 🙏 Ya le avisé al equipo de Ambiente: una persona va a tomar tu caso y te responde por este chat.";
+
+// Respaldos de los textos de la corrección (052).
+const CORRECCION_EN_TRAMITE =
+  "Primero terminemos lo que estamos haciendo. Si preferís dejarlo, escribí «cancelar», y después volvé a tocar «Corregir la dirección».";
+const CORRECCION_SIN_PEDIDO =
+  "Ese pedido ya no está en curso, así que no le puedo cambiar la dirección. Si necesitás otro retiro, escribime «hola» y lo cargamos.";
+const CORRECCION_NO_SE_PUDO =
+  "No pude cambiar la dirección de tu pedido 😕 Ya le pasé la nueva al equipo de Ambiente: una persona lo revisa y te responde por este chat.";
+
+/** Deja guardado dónde quedó el trámite, o que ya no hay ninguno. */
+async function guardarAvance(
+  estado: EstadoFlujo | null,
+  clave: string,
+  conversacionId: string,
+  puertos: Puertos,
+): Promise<void> {
+  if (estado === null) {
+    await puertos.almacen.borrar(clave);
+    await puertos.persistencia.actualizarFlujo(conversacionId, null, null);
+    return;
+  }
+  await puertos.almacen.guardar(clave, estado);
+  await puertos.persistencia.actualizarFlujo(conversacionId, estado.flujo, estado.paso);
+}
+
+/**
+ * Aplica los efectos de un trámite, y corrige lo que se le va a decir al vecino
+ * si la dirección no se pudo cambiar.
+ *
+ * Es el único efecto cuyo fallo cambia el mensaje. Un ticket que no se guardó se
+ * revisa después y el vecino no pierde nada con la confirmación; acá, «listo, la
+ * corregí» lo dejaría esperando un camión que va a la dirección equivocada. Pasa
+ * si el pedido se cerró entre la pregunta y la respuesta, o si falla la base. La
+ * dirección nueva llega igual al área, como un pedido de asesor.
+ */
+async function aplicar(
+  avance: { readonly salientes: readonly MensajeSaliente[]; readonly efectos: readonly Efecto[] },
+  entrante: MensajeEntrante,
+  catalogo: Catalogo,
+  procedencia: Procedencia,
+  puertos: Puertos,
+): Promise<{ salientes: readonly MensajeSaliente[]; efectos: readonly ResultadoEfecto[] }> {
+  const efectos = await puertos.persistencia.aplicarEfectos(avance.efectos, procedencia);
+  const correccion = avance.efectos.find((e) => e.tipo === "corregir_direccion");
+  if (!correccion || efectos.every((e) => e.efecto !== "corregir_direccion" || e.ok)) {
+    return { salientes: avance.salientes, efectos };
+  }
+
+  const alerta = await puertos.persistencia.aplicarEfectos(
+    [
+      {
+        tipo: "crear_alerta_asesor",
+        datos: {
+          telefono: entrante.telefono ?? null,
+          motivo: recortar(
+            `Corrigió la dirección de su retiro y no se pudo guardar. Tenía: ${correccion.datos.anterior}. La correcta: ${correccion.datos.direccion}.`,
+            500,
+          ),
+        },
+      },
+    ],
+    procedencia,
+  );
+  return {
+    salientes: [decir(textoConRespaldo(catalogo, "correccion_no_se_pudo", CORRECCION_NO_SE_PUDO), "nada")],
+    efectos: [...efectos, ...alerta],
+  };
+}
+
+/**
+ * El aviso del pedido en curso, que acompaña cada respuesta que no es parte de
+ * un trámite (punto 9 de las correcciones del área, 21/12/2026). null si no
+ * tiene pedido, si el área apagó el texto o si la consulta falla: es contexto, y
+ * no puede dejar al vecino sin su respuesta.
+ *
+ * Va DESPUÉS de la respuesta y antes de «¿te sirvió?», para que esa pregunta y
+ * sus botones queden al final. Donde NO va, a propósito:
+ *   · En el saludo: el menú ya abre nombrando el pedido.
+ *   · En la derivación por olor a gas (`esPorGas`).
+ *   · En el «gracias» de un voto y en la respuesta por el servicio (2 y 2c): la
+ *     primera sigue a una respuesta que ya lo llevó, y la segunda habla
+ *     justamente de ese pedido.
+ */
+async function avisoDelPedido(
+  entrante: MensajeEntrante,
+  catalogo: Catalogo,
+  puertos: Puertos,
+): Promise<MensajeSaliente | null> {
+  const pedido = await puertos.persistencia
+    .pedidoAbierto(entrante.canal, entrante.canalUsuarioId)
+    .catch(() => null);
+  return pedido === null ? null : avisoDePedido(catalogo, pedido, puertos.ahora());
+}
+
+/**
+ * La regla de olor a gas. «Alejate del lugar y no acciones interruptores» no
+ * puede llevar abajo una línea sobre escombros. Se la reconoce por sus palabras
+ * y no por el nombre, que se edita desde el panel.
+ */
+function esPorGas(regla: ReglaExclusion): boolean {
+  return regla.palabras.some((p) => /\bgas\b/i.test(p));
+}
 
 /**
  * Cuánto tiene que pasar desde el pedido para que un «listo» se lea como «ya
@@ -1056,14 +1251,15 @@ function puedeHaberPasado(pedido: ResumenPedido, ahora: Date): boolean {
 }
 
 /**
- * El mensaje con el punto de la dirección que escribió, si el trámite lo usa y
- * el geocodificador la encontró. Nunca lanza ni demora el turno más de lo que
- * tarde el geocodificador, que tiene su propio tiempo máximo.
+ * El mensaje con lo que el mapa dice del lugar que escribió: el punto, o que no
+ * lo tiene. Nunca lanza ni demora el turno más de lo que tarde el
+ * geocodificador, que tiene su propio tiempo máximo.
  *
- * Qué dirección buscar lo decide cada trámite con `lugarParaElMapa`: los que
- * piden un lugar y terminan en un ticket, donde el punto dice la zona (y con
- * ella el día de carga del retiro) y pone el pedido en el mapa del panel. Los
- * demás no lo tienen y no se busca nada.
+ * Qué lugar buscar lo decide cada trámite con `lugarParaElMapa`. El punto dice
+ * la zona (y con ella el día de carga del retiro) y pone el pedido en el mapa
+ * del panel; sin él, el trámite le pide la ubicación al vecino. Un lugar que el
+ * buscador no entiende —una esquina— no sale a ningún lado: ya se sabe que no
+ * está. Y si el buscador falla, el mensaje va sin `geo`, que es «no se sabe».
  *
  * Se apaga desde el panel con `geocodificar_direcciones`: es lo que sale a
  * internet con la dirección del vecino (sólo la dirección, sin nombre ni
@@ -1082,10 +1278,16 @@ async function conPuntoDeLaDireccion(
   if (!puertos.ubicarDireccion || !lugarParaElMapa) return entrante;
   if (leerConfig(catalogo, "geocodificar_direcciones", true) !== true) return entrante;
   if (entrante.seleccion != null) return entrante;
-  const consulta = lugarParaElMapa(paso, datos, entrante);
-  if (consulta === null) return entrante;
-  const punto = await puertos.ubicarDireccion(consulta).catch(() => null);
-  return punto === null ? entrante : { ...entrante, geo: { consulta, lat: punto.lat, lon: punto.lon } };
+  const lugar = lugarParaElMapa(paso, datos, entrante);
+  if (lugar === null) return entrante;
+  const respuesta = lugar.buscable
+    ? await puertos.ubicarDireccion(lugar.texto).catch(() => null)
+    : "no_encontrada";
+  if (respuesta === null) return entrante;
+  return {
+    ...entrante,
+    geo: { consulta: lugar.texto, punto: respuesta === "no_encontrada" ? null : respuesta },
+  };
 }
 
 /** Si la síntesis se apoyó en una FAQ, eso es más confiable que un PDF. */
@@ -1115,13 +1317,18 @@ async function responderCon(
   resultado: Omit<Resultado, "salientes" | "quitarBotones"> & { quitarBotones?: boolean },
   traza: TrazaMensaje,
   puertos: Puertos,
+  /** El aviso del pedido en curso, si este turno lo lleva. Va segundo. */
+  aviso: MensajeSaliente | null = null,
 ): Promise<Resultado> {
   // El id del PRIMER saliente del turno, que es la respuesta. Los botones de
   // voto del segundo lo llevan pegado, así que el voto no se infiere: se sabe.
   let idDeLaRespuesta: string | null = null;
   const enviados: MensajeSaliente[] = [];
 
-  for (const [indice, saliente] of salientes.entries()) {
+  const todos =
+    aviso === null ? salientes : [...salientes.slice(0, 1), aviso, ...salientes.slice(1)];
+
+  for (const [indice, saliente] of todos.entries()) {
     // Los salientes que siguen al primero NO llevan origen: son cortesía, no
     // respuestas. Antes se les copiaba `origenRespuesta` y eso rompió el voto —
     // la migración 022 buscaba «el último saliente con origen no nulo» para
@@ -1136,7 +1343,10 @@ async function responderCon(
     const id = await puertos.persistencia.registrarSaliente(
       resultado.conversacionId,
       conBotones,
-      indice === 0 ? traza : { origenRespuesta: null },
+      // El aviso va marcado para que `ultimoOrigenSaliente` lo saltee.
+      indice === 0
+        ? traza
+        : { origenRespuesta: null, ...(saliente === aviso ? { intencion: INTENCION_DEL_AVISO } : {}) },
     );
 
     if (indice === 0) idDeLaRespuesta = id ?? null;
@@ -1231,6 +1441,7 @@ async function derivarAMigue(
     },
     { ...trazaRouter, origenRespuesta: "exclusion", intencion: "derivada_a_migue" },
     puertos,
+    await avisoDelPedido(entrante, catalogo, puertos),
   );
 }
 

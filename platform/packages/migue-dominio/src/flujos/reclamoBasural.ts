@@ -40,27 +40,38 @@ import type {
   MensajeSaliente,
 } from "../mensajeria.ts";
 import {
+  aceptaUnNoSiFaltaElMapa,
   alertaSinUbicacion,
-  conPuntoSiSirve,
+  anotarLugar,
+  aperturaPorElMapa,
   cuentaAlgoMas,
+  direccionParaUbicar,
   INTENTOS_DE_UBICACION,
-  lugarParaElMapa,
   mensajeSinSalida,
   notaDeUbicacion,
   resolverUbicacion,
   territorioDelLugar,
   territorioParaElTicket,
+  type LugarAnotado,
 } from "./ubicacionEnFlujo.ts";
-import type { Arranque, ContextoFlujo, DatosFlujo, DefinicionFlujo, Efecto, Transicion } from "./tipos.ts";
+import type {
+  Arranque,
+  ContextoFlujo,
+  DatosFlujo,
+  DefinicionFlujo,
+  Efecto,
+  LugarParaElMapa,
+  Transicion,
+} from "./tipos.ts";
 
 /**
  * El lugar, como se guarda entre turnos. El punto viaja con él para que el
  * ticket quede en el mapa del panel y con su zona (045).
  */
-type Lugar = Pick<Ubicacion, "texto" | "legible" | "aproximada" | "punto">;
+type Lugar = Pick<Ubicacion, "texto" | "legible" | "aproximada" | "punto" | "sinVerificar">;
 
 interface DatosBasural extends DatosFlujo {
-  readonly ubicacion?: Lugar;
+  readonly ubicacion?: Lugar | undefined;
   readonly memoriaUbicacion?: MemoriaUbicacion;
   readonly fotoReferencia?: string | null;
   readonly fotoVeredicto?: EstadoVeredicto | null;
@@ -128,10 +139,27 @@ function conRelato(d: DatosBasural, entrante: MensajeEntrante): DatosBasural {
 }
 
 /** Un lugar distinto del anotado, escrito o mandado en este turno. */
-function lugarNuevo(entrante: MensajeEntrante, actual: Lugar): Lugar | null {
+function lugarNuevo(
+  ctx: ContextoFlujo,
+  d: DatosBasural,
+  entrante: MensajeEntrante,
+  actual: Lugar,
+): LugarAnotado | null {
   const leida = leerUbicacion({ texto: entrante.texto ?? "", media: entrante.media ?? null }).ubicacion;
   if (leida === null || leida.texto === actual.texto) return null;
-  return conPuntoSiSirve(leida, entrante);
+  return anotarLugar(ctx, leida, entrante, d.memoriaUbicacion);
+}
+
+/**
+ * Qué se busca en el mapa. Sólo el paso que pregunta dónde combina lo escrito
+ * con el turno anterior; el primer mensaje y la corrección se leen solos.
+ */
+function lugarParaElMapa(
+  paso: string | null,
+  datos: Readonly<Record<string, unknown>> | null,
+  entrante: MensajeEntrante,
+): LugarParaElMapa | null {
+  return direccionParaUbicar(paso === "ubicacion" ? datos : null, entrante);
 }
 
 /** «no», «no tengo», «sin foto», «después»: no hay foto, y está bien. */
@@ -186,6 +214,7 @@ function cerrarAviso(
         notas: notas.length > 0 ? notas.join(" ") : null,
         ...territorioParaElTicket(territorioDelLugar(ctx, lugar)),
         punto: lugar?.punto ?? null,
+        sinVerificar: lugar?.sinVerificar === true,
       },
     },
   ];
@@ -245,7 +274,10 @@ export const flujoReclamoBasural: DefinicionFlujo = {
       });
       // Una altura redonda o un lugar de otro municipio no se anotan: el paso
       // de la dirección lo va a pedir y, si lo repite, le explica por qué.
-      lugar ??= leido === null ? null : conPuntoSiSirve(leido, entrante);
+      const anotado = lugar !== null || leido === null ? null : anotarLugar(ctx, leido, entrante, d.memoriaUbicacion);
+      if (anotado?.tipo === "lugar") lugar = anotado.lugar;
+      // El mapa no lo encontró: el paso de la dirección abre pidiendo la ubicación.
+      if (anotado?.tipo === "falta_el_mapa") d = { ...d, memoriaUbicacion: anotado.memoria };
     }
 
     if (lugar === null) return { tipo: "en", paso: "ubicacion", datos: d };
@@ -257,8 +289,12 @@ export const flujoReclamoBasural: DefinicionFlujo = {
 
   pasos: {
     ubicacion: {
-      abrir: (ctx) => [decir(texto(ctx, "basural_pedir_ubicacion", PEDIR_UBICACION), "texto")],
+      abrir: (ctx, datos) =>
+        aperturaPorElMapa(ctx, (datos as DatosBasural).memoriaUbicacion) ?? [
+          decir(texto(ctx, "basural_pedir_ubicacion", PEDIR_UBICACION), "texto"),
+        ],
       maxIntentos: INTENTOS_DE_UBICACION,
+      aceptaUnNo: aceptaUnNoSiFaltaElMapa,
       procesar: (ctx, datos, entrante): Transicion => {
         const d = conFoto(datos as DatosBasural, entrante);
         const paso = resolverUbicacion(ctx, d.memoriaUbicacion, entrante, {
@@ -278,10 +314,18 @@ export const flujoReclamoBasural: DefinicionFlujo = {
           return { tipo: "abandonar", motivo: "fuera_de_la_ciudad", mensajes: [paso.mensaje] };
         }
         // Lo que escribió mientras tanto es relato —«hace meses que tiran
-        // escombros»— y va al ticket aunque todavía no se sepa dónde.
-        const conTodo = { ...conRelato(d, entrante), memoriaUbicacion: paso.memoria };
+        // escombros»— y va al ticket aunque todavía no se sepa dónde. El lugar
+        // que se entendió y falta ubicar en el mapa, no: es el lugar.
+        const esSoloElLugar =
+          paso.tipo === "falta" && paso.leido !== undefined && !cuentaAlgoMas(entrante, paso.leido);
+        const conTodo = { ...(esSoloElLugar ? d : conRelato(d, entrante)), memoriaUbicacion: paso.memoria };
         if (paso.tipo === "sin_salida") return cerrarAviso(ctx, conTodo, null, entrante);
-        return { tipo: "repetir", datos: conTodo, mensaje: paso.mensaje };
+        return {
+          tipo: "repetir",
+          datos: conTodo,
+          mensaje: paso.mensaje,
+          sinContar: paso.sinContar === true,
+        };
       },
     },
 
@@ -310,7 +354,15 @@ export const flujoReclamoBasural: DefinicionFlujo = {
         // 9 de Julio y Matheu», vio el eco mal, lo reescribió bien… y el aviso
         // se registró con el lugar viejo. Lo mismo con un pin, que vale más que
         // la esquina que el bot creyó entender.
-        const corregido = lugarNuevo(entrante, actual);
+        const nuevo = lugarNuevo(ctx, d, entrante, actual);
+        if (nuevo?.tipo === "falta_el_mapa") {
+          return {
+            tipo: "avanzar",
+            a: "ubicacion",
+            datos: { ...d, ubicacion: undefined, memoriaUbicacion: nuevo.memoria },
+          };
+        }
+        const corregido = nuevo?.lugar ?? null;
         const lugar = corregido ?? actual;
         const conLugar: DatosBasural = corregido === null ? d : { ...d, ubicacion: corregido };
         const escrito = textoEfectivo(entrante);

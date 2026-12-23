@@ -36,14 +36,15 @@ falló.
 
 | Módulo | Qué resuelve |
 |---|---|
-| `nucleo/orquestador.ts` | `procesarMensaje`: decide qué se responde a cada mensaje, en orden: exclusiones, voto, respuesta sobre su pedido, flujo activo, router, conocimiento. Al arrancar un trámite y en cada paso, busca en el mapa la dirección escrita, si el puerto `ubicarDireccion` existe y Reglas lo permite |
+| `nucleo/orquestador.ts` | `procesarMensaje`: decide qué se responde a cada mensaje, en orden: exclusiones, voto, respuesta sobre su pedido, corrección de la dirección, flujo activo, router, conocimiento. Detrás de cada respuesta fuera de un trámite suma el aviso del pedido en curso. Al arrancar un trámite y en cada paso, busca en el mapa la dirección escrita, si el puerto `ubicarDireccion` existe y Reglas lo permite |
 | `nucleo/almacen.ts` | Dónde vive el estado de un trámite a medias: Redis en producción, memoria en las pruebas |
 | `nucleo/presentacion.ts` | Cómo se presenta Migue, igual al saludar en cualquier canal y al abrir el chat web |
 | `flujos/motor.ts` | Aplica una transición de un flujo y devuelve el estado nuevo; no conoce ningún flujo en particular |
 | `flujos/retiroNoHabitual.ts`, `reclamoRecoleccion.ts`, `reclamoBasural.ts`, `reclamoArrojo.ts`, `programas.ts` | Los trámites |
-| `flujos/pedidoActivo.ts` | El menú de quien saluda con un pedido en curso: verlo, hacer otro o hablar con una persona |
+| `flujos/pedidoActivo.ts` | El menú de quien saluda con un pedido en curso —verlo, hacer otro, hablar con una persona o corregir la dirección— y el aviso de una línea que va con cada respuesta (`avisoDePedido`) |
+| `flujos/corregirDireccion.ts` | Corregir la dirección de un retiro ya cargado, y qué pasa con la zona, el día de la orden y el plazo |
 | `flujos/asesor.ts` | Lo que se le contesta a quien pide una persona, según esté o no en el horario de los asesores, y cómo le llega lo que el asesor le responde desde el panel |
-| `flujos/ubicacionEnFlujo.ts` | El paso «¿dónde es?», compartido por todos los trámites, y la zona, el barrio y el distrito del lugar (`territorioDelLugar`). Decide qué lugar no se acepta (`problemaDelLugar`): una altura redonda o un lugar fuera de la ciudad |
+| `flujos/ubicacionEnFlujo.ts` | El paso «¿dónde es?», compartido por todos los trámites, y la zona, el barrio y el distrito del lugar (`territorioDelLugar`). Decide qué lugar no se acepta (`problemaDelLugar`): una altura redonda o un lugar fuera de la ciudad. Si el mapa no encuentra la dirección, pide la ubicación o la deja sin verificar |
 | `flujos/opciones.ts` | Relaciona lo que el vecino escribe («1», «la primera») con las opciones ofrecidas |
 | `reglas/exclusiones.ts` | Derivaciones: gas, SAT, alumbrado, arbolado, neumáticos |
 | `reglas/cantidad.ts` | Interpreta la cantidad declarada en texto libre |
@@ -59,6 +60,7 @@ falló.
 | `reglas/horario.ts` | Si a esta hora hay asesores, y cómo se dice el horario |
 | `reglas/cumplimiento.ts` | Si un mensaje dice que el servicio se hizo («ya pasaron», «listo») o contesta sí o no |
 | `reglas/direccion.ts`, `reglas/ubicacion.ts` | Direcciones como las escribe la gente, y todo lo que alcanza para ubicar un caso: pin de Google Maps, coordenadas, esquinas, manzana y casa. Si una altura es redonda (`esAlturaRedonda`) |
+| `reglas/correccion.ts` | Si un mensaje pide corregir la dirección («puse mal la dirección»), y cuál es la nueva cuando nombra las dos |
 | `reglas/patente.ts` | Si un texto trae una patente con formato argentino (AAA 123, AA 123 BB, A 123 BCD, 123 ABC), y cómo se escribe en la chapa |
 | `ia/router.ts` | Clasifica la intención: primero atajos sin modelo, después el modelo |
 | `ia/vision.ts` | Evalúa la foto del vecino; si falla, `no_evaluada`, nunca bloquea. En el retiro, en la misma llamada, estima además cuánto se ve y si está embolsado o suelto |
@@ -249,6 +251,12 @@ Sin zona —un pin impreciso, una dirección que no se encontró, una zona sin
 forma, un barrio que cruza el borde— el plazo corre desde el pedido, como antes.
 Así, que falle el mapa nunca deja un pedido sin plazo.
 
+**Al corregir la dirección, el plazo se recalcula sólo si cambia la zona** (052).
+Corre desde la próxima orden de la zona nueva, contada desde el momento de la
+corrección. En la misma zona quedan el día y el plazo que ya se le prometieron: si
+no, corregir un número de puerta sería una forma de perder el turno. Si el plazo
+cambió, el seguimiento vuelve a preguntar cuando venza el nuevo.
+
 ### Los barrios y los distritos son los de CIMBA
 
 `territorio/` tiene la capa de barrios y la de distritos del GIS municipal (327
@@ -283,6 +291,13 @@ el texto que se buscó). El flujo usa ese punto sólo si el texto buscado es
 exactamente la dirección que él leyó: mejor sin punto que con el de otra
 cuadra. Por eso las pruebas lo prueban sin red, con un `geo` armado a mano.
 
+`geo` dice tres cosas distintas, y confundirlas le pregunta de más al vecino:
+**con punto**, el mapa la encontró; **con punto null**, la buscó y no está, y el
+paso pide la ubicación; **sin `geo`**, nadie pudo buscarla —el servicio no
+contesta, o está apagado— y el trámite sigue sin preguntar. Una esquina no se
+manda al buscador, que todavía no las ubica: llega directamente con punto null
+(`buscable: false`).
+
 Lo que sí es del dominio es **qué** se pregunta (`reglas/calles.ts`), porque es
 una regla sobre direcciones y no sobre la red: la calle y la altura sin el
 departamento ni lo que va después de una coma, «Av.» como Avenida, y los nombres
@@ -315,6 +330,11 @@ frente a la plaza»), salvo que traiga palabras que sólo usa la queja: el
 recolector, «no pasa», «no vinieron», «el domingo». Ante la duda se queda:
 «pasando el puente» o «no tiene número en la puerta» son señas, y perder una
 le cuesta más a la cuadrilla que leer una queja de más.
+
+Lo que va antes de la calle se saca (`sinPreambulo`): «vivo en Lavalle 500», «la
+dirección es Lavalle 500» y, desde el 23/12/2026, el «es» de quien se corrige. Hasta
+entonces «es Lavalle 532» se guardaba como la calle «es Lavalle», que ningún mapa
+tiene.
 
 **Antes de preguntar dónde, cada trámite lee según lo que le pidió al vecino**
 (`reglas/ubicacion.ts`):

@@ -639,7 +639,10 @@ describe("lo que dijo antes de que se le pregunte", () => {
     for (const texto of ["ana.perez 550", "Lamadrid 550", "ana550@ejemplo.com"]) {
       assert.equal(flujo.lugarParaElMapa!("mail", {}, entrante({ texto })), null);
     }
-    assert.equal(flujo.lugarParaElMapa!("direccion", {}, entrante({ texto: "Lamadrid 550" })), "Lamadrid 550");
+    assert.deepEqual(flujo.lugarParaElMapa!("direccion", {}, entrante({ texto: "Lamadrid 550" })), {
+      texto: "Lamadrid 550",
+      buscable: true,
+    });
   });
 
   it("«ropero y cama» es lo que hay que retirar, no una esquina", () => {
@@ -1042,5 +1045,51 @@ describe("el mail, en el chat web", () => {
     const s = simular(flujo, HASTA_MAIL, contextoPrueba(catalogoPrueba({ textos })));
     assert.equal(s.estado, null);
     assert.ok(efectoDe(s.efectos, "crear_alerta_asesor"));
+  });
+});
+
+describe("el mapa no encuentra la dirección (correcciones del área, punto 12)", () => {
+  const noEsta = { geo: { noEsta: true, consulta: "Lamadrid 550" } } as const;
+
+  it("dicha en el primer mensaje, se pregunta recién en el paso de la dirección", () => {
+    const s = simular(
+      flujo,
+      [{ texto: "en bolsas" }, { texto: "4 bolsas" }, { imagen: "foto-x" }],
+      contextoPrueba(),
+      { texto: "quiero que retiren escombros en Lamadrid 550", ...noEsta },
+    );
+    assert.ok(dijo([s.dichos.find((d) => d.startsWith("Anoté"))!], "Lamadrid 550"), "se le confirma que se entendió");
+    assert.equal(s.estado?.paso, "direccion");
+    assert.ok(dijo([s.dichos.at(-1)!], "No encontré esa dirección en el mapa: Lamadrid 550"));
+    assert.equal(s.dichos.filter((d) => d.includes("No encontré")).length, 1, "una sola vez, y no antes");
+  });
+
+  it("con la ubicación, el pedido entra en la orden de su zona y lleva las dos", () => {
+    const s = simular(flujo, [
+      { seleccion: "escombros" },
+      { texto: "en bolsas" },
+      { texto: "4 bolsas" },
+      { imagen: "foto-x" },
+      { texto: "Lamadrid 550", ...noEsta },
+      { ubicacion: `${PUNTO_NORTE.lat},${PUNTO_NORTE.lon}` },
+    ]);
+    const t = efectoDe(s.efectos, "crear_ticket")!.datos;
+    assert.match(t.direccion, /^Lamadrid 550 · Ubicación compartida: https/);
+    assert.equal(t.zona, "Zona Norte");
+    assert.equal(t.sinVerificar, false);
+  });
+
+  it("si el retiro va a un asesor, también le llega la marca", () => {
+    const s = simular(flujo, [
+      { seleccion: "escombros" },
+      { texto: "suelto" },
+      { texto: "media camioneta" },
+      { imagen: "foto-x" },
+      { texto: "Lamadrid 550", ...noEsta },
+      { seleccion: "sin_ubicacion" },
+    ]);
+    const alerta = efectoDe(s.efectos, "crear_alerta_asesor")!;
+    assert.equal(alerta.datos.retiro?.direccion, "Lamadrid 550");
+    assert.equal(alerta.datos.retiro?.sinVerificar, true);
   });
 });

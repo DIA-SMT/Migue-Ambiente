@@ -212,12 +212,14 @@ export function comparable(texto: string): string {
  *
  * El barrio, para «¿qué hay en Villa Luján?», y el código, que es lo que
  * figura en la orden del día impresa: con él se vuelve al pedido desde el
- * papel.
+ * papel. La dirección anterior también: quien tiene una orden impresa antes de
+ * que el vecino la corrigiera busca por la que lee ahí.
  */
 export function textoDelCaso(t: Ticket): string {
   return comparable(
     [
       t.address,
+      t.previous_address,
       t.ticket_type,
       t.user_name,
       t.waste_type,
@@ -396,6 +398,12 @@ export interface Ticket {
   photo_estimate_unit?: "bolsas" | "m3" | "unidades" | null;
   photo_packaging?: "embolsado" | "suelto" | "mixto" | null;
   photo_mismatch?: string | null;
+  // La dirección que el mapa no encontró, y la corrección que hizo el vecino
+  // (052). Opcionales por lo mismo que los de la 045, y tampoco los edita el
+  // panel: son el rastro de lo que el vecino dijo antes.
+  address_unverified?: boolean;
+  previous_address?: string | null;
+  address_corrected_at?: string | null;
 }
 
 /* ---------------------------------------------------- pedidos de asesor --- */
@@ -437,6 +445,8 @@ export interface AlertaAsesor {
   distrito?: number | null;
   /** Sólo en el chat web, y sólo si el vecino quiso darlo. */
   email?: string | null;
+  /** El mapa no encontró la dirección y el vecino no pudo mandar la ubicación (052). */
+  direccion_sin_verificar?: boolean;
 }
 
 /**
@@ -535,6 +545,8 @@ export interface SolicitudPrograma {
   created_at: string;
   resolved_at: string | null;
   conversation_id: string | null;
+  /** Igual que en `Ticket` (052). */
+  address_unverified?: boolean;
 }
 
 /**

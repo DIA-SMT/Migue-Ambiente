@@ -802,14 +802,15 @@ function efectosDe<T extends string>(puertos: ReturnType<typeof puertosPrueba>, 
 }
 
 describe("quien vuelve con un pedido en curso", () => {
-  it("al saludar ve su pedido y tres salidas, en vez del menú", async () => {
+  it("al saludar ve su pedido y sus salidas, en vez del menú", async () => {
     const { puertos, ultimo } = await conversar([{ texto: "hola" }], { intencion: "saludo", pedidoAbierto: PEDIDO });
     assert.equal(ultimo.flujoActivo, "pedido_activo");
     assert.match(dicho(puertos), /Pedido No Habitual en Lamadrid 550/);
     assert.deepEqual(
       puertos.registro.salientes.at(-1)!.opciones.map((o) => o.id),
-      ["pedido_nuevo", "pedido_ver", "pedido_asesor"],
+      ["pedido_nuevo", "pedido_ver", "pedido_asesor", "pedido_corregir"],
     );
+    assert.ok(!dicho(puertos).includes("📌"), "el menú ya nombra el pedido: no hace falta el aviso");
   });
 
   it("un «2» escrito se entiende contra ESAS opciones", async () => {
@@ -846,6 +847,174 @@ describe("quien vuelve con un pedido en curso", () => {
       puertos.registro.salientes.at(-1)!.opciones.map((o) => o.id),
       OPCIONES_MENU.map((o) => o.id),
     );
+  });
+});
+
+describe("el aviso del pedido en curso, con cada respuesta", () => {
+  const AVISO = "📌 Tenés un pedido en curso: retiro de escombros en Lamadrid 550, para el viernes 21/8.";
+  const conPedido = { ...PEDIDO, residuo: "escombros" };
+  const textos = (puertos: ReturnType<typeof puertosPrueba>) => puertos.registro.salientes.map((s) => s.texto);
+
+  it("va detrás de la respuesta y antes de «¿te sirvió?», con el botón", async () => {
+    const { puertos } = await conversar([{ texto: "¿dónde llevo cartón?" }], { pedidoAbierto: conPedido });
+    const salientes = puertos.registro.salientes;
+    assert.equal(salientes.length, 3);
+    assert.equal(salientes[1]!.texto, AVISO);
+    assert.deepEqual(salientes[1]!.opciones, [
+      { id: "corregir_direccion:t-1", etiqueta: "Corregir la dirección" },
+    ]);
+    assert.ok(
+      salientes[2]!.opciones.every((o) => o.id.endsWith(`:${salientes[0]!.id}`)),
+      "el voto sigue siendo sobre la respuesta",
+    );
+  });
+
+  it("también en la despedida, el pedido de asesor, el menú, la derivación y la foto suelta", async () => {
+    const casos = [
+      [{ texto: "gracias, chau" }, "despedida"],
+      [{ texto: "quiero hablar con alguien" }, "pedir_asesor"],
+      [{ texto: "asdf" }, "no_entendido"],
+      [{ texto: "¿dónde saco el carnet?" }, "fuera_de_alcance"],
+      [{ media: { tipo: "imagen", referencia: "f" } }, "consulta_libre"],
+      [{ texto: "¿retiran neumáticos?" }, "consulta_libre"],
+      [{ seleccion: "consulta_libre" }, "consulta_libre"],
+    ] as const;
+    for (const [mensaje, intencion] of casos) {
+      const { puertos } = await conversar([mensaje], { intencion, confianza: 0.95, pedidoAbierto: conPedido });
+      assert.equal(textos(puertos)[1], AVISO, JSON.stringify(mensaje));
+    }
+  });
+
+  it("no va en un trámite, ni al arrancarlo", async () => {
+    const { puertos } = await conversar(
+      [{ texto: "necesito que retiren escombros" }, { texto: "en bolsas" }],
+      { intencion: "retiro_no_habitual", confianza: 0.95, pedidoAbierto: conPedido },
+    );
+    assert.ok(!textos(puertos).includes(AVISO));
+  });
+
+  it("no va debajo de un aviso por olor a gas", async () => {
+    const { puertos } = await conversar([{ texto: "hay olor a gas" }], { pedidoAbierto: conPedido });
+    assert.equal(puertos.registro.salientes.length, 1);
+  });
+
+  it("sin pedido, o si la consulta falla, la respuesta sale como siempre", async () => {
+    for (const pedidoAbierto of [null, new Error("sin base")]) {
+      const { puertos } = await conversar([{ texto: "¿dónde llevo cartón?" }], { pedidoAbierto });
+      assert.equal(puertos.registro.salientes.length, 2);
+    }
+  });
+
+  it("no tapa el menú: a la segunda que no entiende, se deriva a Migue", async () => {
+    const { puertos } = await conversar([{ texto: "asdf" }, { texto: "qwer" }], {
+      intencion: "no_entendido",
+      confianza: 0.95,
+      pedidoAbierto: conPedido,
+      catalogo: catalogoPrueba({
+        configuracion: new Map([...catalogoPrueba().configuracion, ["enlace_migue", "https://migue.ejemplo"]]),
+      }),
+    });
+    assert.equal(puertos.registro.salientes.at(-2)!.traza.intencion, "derivada_a_migue");
+  });
+});
+
+describe("corregir la dirección del retiro", () => {
+  const geocodificar = new Map([
+    ["Lavalle 532", { lat: -26.81, lon: -65.21 }],
+    ["Salta 811", { lat: -26.84, lon: -65.22 }],
+  ]);
+  const opciones = { retiroParaCorregir: PEDIDO, geocodificar };
+
+  it("con el botón: pregunta, busca la nueva en el mapa y la cambia", async () => {
+    const { puertos, ultimo } = await conversar(
+      [{ seleccion: "corregir_direccion:t-1" }, { texto: "Salta 811" }],
+      opciones,
+    );
+    assert.match(puertos.registro.salientes[0]!.texto, /¿Cuál es la correcta\?/);
+    const [cambio] = efectosDe(puertos, "corregir_direccion");
+    assert.ok(cambio?.tipo === "corregir_direccion");
+    assert.equal(cambio.ticketId, "t-1");
+    assert.equal(cambio.datos.zonaNueva?.zona, "Zona Sur");
+    assert.equal(ultimo.flujoActivo, null);
+    assert.equal(puertos.registro.salientes.length, 2, "sin encuesta de trámite: no cargó nada nuevo");
+  });
+
+  it("escrito, con la dirección en el mismo mensaje, se resuelve de una", async () => {
+    const { puertos } = await conversar([{ texto: "puse mal la dirección, es Lavalle 532" }], opciones);
+    assert.deepEqual(puertos.registro.direccionesUbicadas, ["Lavalle 532"]);
+    assert.equal(efectosDe(puertos, "corregir_direccion").length, 1);
+    assert.match(dicho(puertos), /corregí la dirección/);
+  });
+
+  it("desde el menú del pedido en curso, escribiendo «4»", async () => {
+    const { puertos, ultimo } = await conversar([{ texto: "hola" }, { texto: "4" }], {
+      ...opciones,
+      intencion: "saludo",
+      pedidoAbierto: PEDIDO,
+    });
+    assert.equal(ultimo.flujoActivo, "corregir_direccion");
+    assert.match(puertos.registro.salientes.at(-1)!.texto, /Lamadrid 550/);
+  });
+
+  it("escrito sin un retiro en curso, el mensaje sigue su camino", async () => {
+    const { puertos } = await conversar([{ texto: "quiero cambiar la dirección" }], { retiroParaCorregir: null });
+    assert.match(dicho(puertos), /Puntos Verdes/, "lo contestó la cadena de siempre");
+  });
+
+  it("el botón de un pedido que ya se hizo lo dice, y se quita", async () => {
+    const { puertos, ultimo } = await conversar([{ seleccion: "corregir_direccion:t-otro" }], opciones);
+    assert.match(dicho(puertos), /ya no está en curso/);
+    assert.equal(ultimo.quitarBotones, true);
+    assert.equal(efectosDe(puertos, "corregir_direccion").length, 0);
+  });
+
+  it("el botón en medio de otro trámite no lo pisa", async () => {
+    const { puertos, ultimo } = await conversar(
+      [{ texto: "necesito que retiren escombros" }, { seleccion: "corregir_direccion:t-1" }],
+      { ...opciones, intencion: "retiro_no_habitual", confianza: 0.95 },
+    );
+    assert.equal(ultimo.flujoActivo, "retiro_no_habitual");
+    assert.match(puertos.registro.salientes.at(-1)!.texto, /Primero terminemos/);
+    assert.equal((await puertos.almacen.leer(CLAVE))?.paso, "presentacion", "el retiro sigue donde estaba");
+  });
+
+  it("el menú de «hola» no es un trámite: desde ahí el botón y lo escrito también corrigen", async () => {
+    for (const mensaje of [
+      { seleccion: "corregir_direccion:t-1" },
+      { texto: "puse mal la dirección" },
+    ]) {
+      const { puertos, ultimo } = await conversar([{ texto: "hola" }, mensaje], {
+        ...opciones,
+        intencion: "saludo",
+        pedidoAbierto: PEDIDO,
+      });
+      assert.equal(ultimo.flujoActivo, "corregir_direccion", JSON.stringify(mensaje));
+      assert.match(puertos.registro.salientes.at(-1)!.texto, /¿Cuál es la correcta\?/);
+    }
+  });
+
+  it("cancelar no cancela el pedido, y lo dice", async () => {
+    const { puertos } = await conversar(
+      [{ seleccion: "corregir_direccion:t-1" }, { texto: "cancelar" }],
+      opciones,
+    );
+    const ultimoTexto = puertos.registro.salientes.at(-1)!.texto;
+    assert.match(ultimoTexto, /sigue en curso, con la dirección que tenía: Lamadrid 550/);
+    assert.equal(efectosDe(puertos, "corregir_direccion").length, 0);
+  });
+
+  it("si la base la rechaza, no se le confirma: se le dice, y le llega a una persona", async () => {
+    for (const mensajes of [
+      [{ texto: "puse mal la dirección, es Lavalle 532" }],
+      [{ seleccion: "corregir_direccion:t-1" }, { texto: "Lavalle 532" }],
+    ]) {
+      const { puertos } = await conversar(mensajes, { ...opciones, efectosQueFallan: ["corregir_direccion"] });
+      assert.doesNotMatch(dicho(puertos), /corregí la dirección/);
+      assert.match(dicho(puertos), /No pude cambiar la dirección/);
+      const [alerta] = efectosDe(puertos, "crear_alerta_asesor");
+      assert.ok(alerta?.tipo === "crear_alerta_asesor");
+      assert.match(alerta.datos.motivo ?? "", /Lamadrid 550.*Lavalle 532/);
+    }
   });
 });
 
@@ -963,9 +1132,40 @@ describe("la dirección escrita, en el mapa", () => {
     assert.deepEqual(t.punto, { lat: -26.84, lon: -65.22 });
   });
 
-  it("si el geocodificador no la encuentra, el pedido se registra igual, sin zona", async () => {
-    const { puertos } = await conversar([...hastaDireccion, { texto: "Junín 450" }], opciones);
-    assert.equal(ticketDe(puertos).zona ?? null, null);
+  it("si el mapa no la tiene, pide la ubicación, y con «No puedo» se registra con la marca", async () => {
+    const { puertos } = await conversar(
+      [...hastaDireccion, { texto: "Junín 450" }, { seleccion: "sin_ubicacion" }],
+      opciones,
+    );
+    assert.match(dicho(puertos), /No encontré esa dirección en el mapa: Junín 450/);
+    const t = ticketDe(puertos);
+    assert.equal(t.direccion, "Junín 450");
+    assert.equal(t.sinVerificar, true);
+    assert.equal(t.zona ?? null, null);
+  });
+
+  it("«no quiero» ahí no cancela el pedido: es que no puede", async () => {
+    const { puertos } = await conversar(
+      [...hastaDireccion, { texto: "Junín 450" }, { texto: "no quiero" }],
+      opciones,
+    );
+    assert.equal(ticketDe(puertos).direccion, "Junín 450");
+  });
+
+  it("una esquina no sale a buscarse, y se le pide la ubicación", async () => {
+    const { puertos } = await conversar([...hastaDireccion, { texto: "9 de Julio y Matheu" }], opciones);
+    assert.deepEqual(puertos.registro.direccionesUbicadas, []);
+    assert.match(dicho(puertos), /en el mapa: 9 de Julio y Matheu/);
+  });
+
+  it("si el buscador está caído, el pedido se registra sin preguntar nada y sin la marca", async () => {
+    const { puertos } = await conversar([...hastaDireccion, { texto: "Junín 450" }], {
+      ...opciones,
+      geocodificadorCaido: true,
+    });
+    const t = ticketDe(puertos);
+    assert.equal(t.sinVerificar, false);
+    assert.equal(t.zona ?? null, null);
   });
 
   it("con `geocodificar_direcciones` apagado en Reglas, no sale nada", async () => {

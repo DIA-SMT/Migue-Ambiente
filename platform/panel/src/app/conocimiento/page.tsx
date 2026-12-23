@@ -93,14 +93,32 @@ const GRUPOS: { rotulo: string; explicacion: string; claves: string[] }[] = [
   {
     rotulo: "Pedido en curso y vencimiento del plazo",
     explicacion:
-      "Quien tiene un pedido abierto y vuelve a saludar ve estas opciones. Cuando vence el " +
-      "plazo, Migue pregunta si el servicio se hizo: vaciar esa pregunta apaga el seguimiento.",
+      "Quien tiene un pedido abierto y vuelve a saludar ve estas opciones, y en cualquier otra " +
+      "respuesta va el aviso de una línea: vaciarlo lo apaga. Cuando vence el plazo, Migue " +
+      "pregunta si el servicio se hizo: vaciar esa pregunta apaga el seguimiento.",
     claves: [
+      "pedido_activo_aviso",
       "pedido_activo_menu",
       "pedido_activo_detalle",
       "seguimiento_plazo_pregunta",
       "seguimiento_cumplido",
       "seguimiento_incumplido",
+    ],
+  },
+  {
+    rotulo: "Corregir la dirección de un retiro",
+    explicacion:
+      "Mientras el retiro no esté Resuelto, el vecino puede corregir la dirección con el botón del " +
+      "aviso o escribiéndolo. Si la nueva está en otra zona cambian el día de la orden y el plazo, " +
+      "y Migue se lo dice.",
+    claves: [
+      "correccion_pedir_direccion",
+      "correccion_confirmacion",
+      "correccion_confirmacion_zona",
+      "correccion_sin_cambios",
+      "correccion_sin_pedido",
+      "correccion_en_tramite",
+      "correccion_no_se_pudo",
     ],
   },
   {
@@ -117,8 +135,11 @@ const GRUPOS: { rotulo: string; explicacion: string; claves: string[] }[] = [
       "Sirve para todos los trámites. Sin calle ni altura, Migue acepta una esquina, la ubicación " +
       "de Google Maps o, si no hay otra cosa, una descripción; las instrucciones para mandar la " +
       "ubicación las completa el bot según el canal, donde dice {como}. Una altura redonda " +
-      "(«Jujuy al 4000») se repregunta, y un lugar de otro municipio no se carga.",
+      "(«Jujuy al 4000») se repregunta, y un lugar de otro municipio no se carga. Si el mapa no " +
+      "encuentra la dirección se pide la ubicación, y con «No puedo» el pedido se carga igual, " +
+      "marcado para revisar.",
     claves: [
+      "ubicacion_no_encontrada",
       "ubicacion_sin_direccion",
       "ubicacion_sin_salida",
       "ubicacion_altura_exacta",
@@ -267,6 +288,8 @@ export default async function PaginaConocimiento() {
             hora_sacar: "14:30",
             orden: "📅 Entra en la orden del jueves 18 de diciembre (Zona Norte)\n",
             tipo: "Pedido No Habitual",
+            pedido: "retiro de escombros",
+            cuando: ", para el jueves 18/12",
             horario: "lunes a viernes de 8 a 13 h",
           }}
         />

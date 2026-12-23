@@ -267,3 +267,30 @@ describe("textos", () => {
     assert.ok(dijo([s.dichos.at(-1)!], "Lamadrid 550"));
   });
 });
+
+describe("el mapa no encuentra el lugar (correcciones del área, punto 12)", () => {
+  const noEsta = (consulta: string) => ({ geo: { noEsta: true, consulta } }) as const;
+
+  it("dicho mientras pide la foto, se pregunta recién al llegar al lugar", () => {
+    const s = simular(flujo, [
+      { seleccion: "persona" },
+      { texto: "sin foto, fue en Lamadrid 550", ...noEsta("Lamadrid 550") },
+    ]);
+    assert.equal(s.estado?.paso, "ubicacion");
+    assert.ok(dijo([s.dichos.at(-1)!], "No encontré esa dirección en el mapa: Lamadrid 550"));
+  });
+
+  it("en el paso del lugar, «No puedo» lo carga con la marca y sin ensuciar el relato", () => {
+    const s = simular(flujo, [
+      { seleccion: "persona" },
+      { texto: "sin foto" },
+      { texto: "Lamadrid 550", ...noEsta("Lamadrid 550") },
+      { texto: "no puedo" },
+      { texto: "anoche" },
+    ]);
+    const t = efectoDe(s.efectos, "crear_ticket")!.datos;
+    assert.equal(t.direccion, "Lamadrid 550");
+    assert.equal(t.sinVerificar, true);
+    assert.doesNotMatch(t.notas ?? "", /no puedo/);
+  });
+});

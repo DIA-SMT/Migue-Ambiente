@@ -8,6 +8,7 @@
  */
 import { obtenerCliente } from "./cliente.ts";
 import { leerConfig, obtenerCatalogo } from "./catalogo.ts";
+import { INTENCION_DEL_AVISO } from "../flujos/pedidoActivo.ts";
 import { recortar } from "../texto.ts";
 import type { Canal, MensajeEntrante, MensajeSaliente } from "../mensajeria.ts";
 
@@ -182,6 +183,11 @@ export async function registrarEntrante(
  * el bot vuelva a mostrar el menú para siempre, que es exactamente lo que la
  * derivación viene a cortar. Acá el dato ya está.
  *
+ * El aviso del pedido en curso se saltea: va detrás de la respuesta, y si contara,
+ * a un vecino con un pedido abierto se le mostraría el menú para siempre. Por
+ * eso se leen dos. Se filtra acá y no en la consulta porque `intencion` es null
+ * en casi todos los mensajes, y un «distinto de» en SQL deja afuera los null.
+ *
  * Devuelve null si la conversación no tiene salientes todavía. Ante un error de
  * lectura devuelve null también, y no lanza: el peor caso es mostrar el menú una
  * vez de más, que es infinitamente mejor que romperle la conversación al vecino
@@ -190,15 +196,15 @@ export async function registrarEntrante(
 export async function ultimoOrigenSaliente(conversacionId: string): Promise<string | null> {
   const { data, error } = await obtenerCliente()
     .from("mensajes")
-    .select("origen_respuesta")
+    .select("origen_respuesta, intencion")
     .eq("conversacion_id", conversacionId)
     .eq("direccion", "saliente")
     .order("creado_en", { ascending: false })
-    .limit(1)
-    .maybeSingle();
+    .limit(2);
 
   if (error) return null;
-  return (data?.origen_respuesta as string | null) ?? null;
+  const ultimo = (data ?? []).find((m) => m.intencion !== INTENCION_DEL_AVISO);
+  return (ultimo?.origen_respuesta as string | null | undefined) ?? null;
 }
 
 /** Registra lo que respondió el bot. */

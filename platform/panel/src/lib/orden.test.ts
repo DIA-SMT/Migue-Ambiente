@@ -14,6 +14,7 @@ import {
   COLUMNAS_HOJA,
   diaCorto,
   diasConPedidos,
+  direccionCorregida,
   entraEnLaOrden,
   hoyEnTucuman,
   leerFiltro,
@@ -252,5 +253,39 @@ describe("la hoja y la planilla", () => {
     for (const t of ["Zona", "Día de la orden", "Latitud", "Longitud", "Entró"]) assert.ok(titulos.includes(t), t);
     const enHoja = COLUMNAS_HOJA.map((c) => c.titulo);
     for (const t of ["Zona", "Día de la orden", "Latitud"]) assert.ok(!enHoja.includes(t), t);
+  });
+});
+
+describe("la dirección que hay que mirar antes de salir (052)", () => {
+  const corregido = tk({
+    address: "Calle Inventada 532",
+    previous_address: "Calle Inventada 523 · Ubicación compartida: https://www.google.com/maps?q=-26.81,-65.21",
+    address_corrected_at: "2026-12-23T13:40:00Z",
+  });
+  const direccion = COLUMNAS_HOJA.find((c) => c.titulo === "Dirección")!;
+
+  it("cuándo se corrigió, en hora de Tucumán, y cuál tenía", () => {
+    assert.equal(direccionCorregida(corregido)?.cuando, "23/12 a las 10:40");
+    assert.match(direccionCorregida(corregido)!.antes, /^Calle Inventada 523/);
+    assert.equal(direccionCorregida(tk()), null, "sin corregir, o sin la 052, nada");
+  });
+
+  it("la hoja la marca, sin el enlace del mapa, que en una línea de papel no entra", () => {
+    assert.equal(direccion.marca!(corregido), "corregida el 23/12 a las 10:40, antes: Calle Inventada 523");
+    assert.equal(direccion.marca!(tk()), null);
+  });
+
+  it("la que el mapa no encontró sale marcada en la hoja y en la planilla", () => {
+    const t = tk({ address_unverified: true });
+    assert.equal(direccion.marca!(t), "sin verificar en el mapa");
+    assert.ok(planillaCsv([{ zona: null, pedidos: [t] }]).includes(";sin verificar en el mapa;"));
+  });
+
+  it("la planilla trae la anterior en su columna", () => {
+    const fila = planillaCsv([{ zona: "Norte", pedidos: [corregido] }]).split("\r\n")[1]!.split(";");
+    const de = (titulo: string) => fila[COLUMNAS.findIndex((c) => c.titulo === titulo)];
+    assert.equal(de("Dirección"), "Calle Inventada 532");
+    assert.equal(de("Dirección corregida"), "23/12 a las 10:40");
+    assert.match(de("Dirección anterior")!, /^Calle Inventada 523/);
   });
 });

@@ -110,15 +110,23 @@ export interface MensajeEntrante {
   readonly canalMensajeId?: string | null;
   readonly recibidoEn: Date;
   /**
-   * Dónde queda la dirección que el vecino escribió en este turno, si el
-   * orquestador la pudo ubicar en el mapa (ver `geocodificador.ts` en el bot).
+   * Qué dijo el mapa del lugar que el vecino escribió en este turno (ver
+   * `geocodificador.ts` en el bot): el punto, o null si no lo tiene.
    *
    * Es DATO para el reductor puro, igual que el veredicto de la foto: el flujo
    * lo lee, jamás lo produce. `consulta` es el texto exacto que se buscó; el
-   * flujo sólo usa el punto si su dirección es ésa, así una ubicación de otro
-   * turno no se lleva el punto de éste. Ausente: no se buscó o no se encontró.
+   * flujo sólo usa la respuesta si su dirección es ésa, así una ubicación de
+   * otro turno no se lleva la de éste.
+   *
+   * `punto: null` y ausente NO son lo mismo, y la diferencia la ve el vecino:
+   * con null el mapa contestó que ese lugar no está, y se le pide la ubicación.
+   * Ausente, no se preguntó o el buscador falló: el problema es nuestro y al
+   * vecino no se le pide nada.
    */
-  readonly geo?: { readonly consulta: string; readonly lat: number; readonly lon: number } | null;
+  readonly geo?: {
+    readonly consulta: string;
+    readonly punto: { readonly lat: number; readonly lon: number } | null;
+  } | null;
 }
 
 export interface OpcionRespuesta {

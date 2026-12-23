@@ -374,6 +374,34 @@ const TEXTOS = new Map<string, string>([
     "asesor_fuera_de_horario",
     "Gracias por escribirnos 🙏 En este momento estamos fuera del horario de atención con asesores, que es {horario}. Tu pedido quedó registrado y te respondemos por este chat en cuanto estemos disponibles.",
   ],
+  // 052: el aviso del pedido en curso, el mapa y la corrección de la dirección.
+  ["pedido_activo_aviso", "📌 Tenés un pedido en curso: {pedido} en {direccion}{cuando}."],
+  [
+    "ubicacion_no_encontrada",
+    "No encontré esa dirección en el mapa: {direccion}.\n\n📍 ¿Me mandás tu ubicación? Para mandarla, {como}\n\n✏️ Si la escribiste mal, mandámela de nuevo.",
+  ],
+  [
+    "correccion_pedir_direccion",
+    "✏️ Tu pedido tiene esta dirección: {direccion}.\n\n¿Cuál es la correcta? Calle y altura, una esquina, o la ubicación de Google Maps.",
+  ],
+  ["correccion_confirmacion", "✅ Listo, corregí la dirección de tu pedido.\n\n📍 {direccion}{orden}"],
+  [
+    "correccion_confirmacion_zona",
+    "✅ Listo, corregí la dirección de tu pedido.\n\n📍 {direccion} está en {zona}.\n📋 Ahora tu pedido entra en la orden del {dia_carga}. Ese día sacá los residuos a la vereda a las {hora_sacar}.\n⏱️ Plazo máximo: {vencimiento}.",
+  ],
+  ["correccion_sin_cambios", "Tu pedido sigue en curso, con la dirección que tenía: {direccion}."],
+  [
+    "correccion_sin_pedido",
+    "Ese pedido ya no está en curso, así que no le puedo cambiar la dirección. Si necesitás otro retiro, escribime «hola» y lo cargamos.",
+  ],
+  [
+    "correccion_en_tramite",
+    "Primero terminemos lo que estamos haciendo. Si preferís dejarlo, escribí «cancelar», y después volvé a tocar «Corregir la dirección».",
+  ],
+  [
+    "correccion_no_se_pudo",
+    "No pude cambiar la dirección de tu pedido 😕 Ya le pasé la nueva al equipo de Ambiente: una persona lo revisa y te responde por este chat.",
+  ],
   ["pedido_activo_menu", "Tenés un pedido en curso: {tipo} en {direccion}. ¿Qué necesitás?"],
   [
     "pedido_activo_detalle",
@@ -499,10 +527,13 @@ export interface Turno {
   readonly ubicacion?: string;
   readonly canal?: MensajeEntrante["canal"];
   /**
-   * Lo que el geocodificador encontró para la dirección de este turno, como
-   * lo deja el orquestador. `consulta` es por defecto el texto del turno.
+   * Lo que el mapa dijo del lugar de este turno, como lo deja el orquestador.
+   * `consulta` es por defecto el texto del turno. Sin `lat` ni `lon`, el mapa
+   * contestó que ese lugar no está; sin `geo`, no se le preguntó.
    */
-  readonly geo?: { readonly lat: number; readonly lon: number; readonly consulta?: string };
+  readonly geo?:
+    | { readonly lat: number; readonly lon: number; readonly consulta?: string }
+    | { readonly noEsta: true; readonly consulta?: string };
 }
 
 export interface Simulacion {
@@ -530,7 +561,12 @@ export function entrante(turno: Turno): MensajeEntrante {
     seleccion: turno.seleccion ?? null,
     recibidoEn: AHORA,
     ...(turno.geo
-      ? { geo: { consulta: turno.geo.consulta ?? turno.texto ?? "", lat: turno.geo.lat, lon: turno.geo.lon } }
+      ? {
+          geo: {
+            consulta: turno.geo.consulta ?? turno.texto ?? "",
+            punto: "noEsta" in turno.geo ? null : { lat: turno.geo.lat, lon: turno.geo.lon },
+          },
+        }
       : {}),
   };
 }

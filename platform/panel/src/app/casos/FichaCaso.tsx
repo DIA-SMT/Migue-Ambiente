@@ -11,7 +11,7 @@ import {
   type SolicitudPrograma,
   type Ticket,
 } from "@/lib/tipos";
-import { diaCorto } from "@/lib/orden";
+import { diaCorto, direccionCorregida, SIN_VERIFICAR } from "@/lib/orden";
 import { guardarNota, type Resultado } from "./acciones";
 import { Direccion } from "@/componentes/Direccion";
 import { FotoDelVecino } from "@/componentes/FotoDelVecino";
@@ -76,6 +76,7 @@ export function FichaCaso({
 
   const s = ticket ? situacionSla(ticket) : null;
   const faltan = ticket ? datosFaltantes(ticket) : [];
+  const corregida = ticket ? direccionCorregida(ticket) : null;
 
   return (
     <>
@@ -108,10 +109,27 @@ export function FichaCaso({
             </div>
           )}
 
+          {/* El mapa no encontró la dirección y el vecino no pudo mandar la
+              ubicación, o dio una esquina (052). Se cargó con lo que escribió, y a
+              él ya se le preguntó: lo que queda es que alguien la mire. */}
+          {caso.address_unverified && (
+            <div className="aviso atencion">
+              La dirección quedó {SIN_VERIFICAR}: confirmala antes de mandar a alguien.
+            </div>
+          )}
+
           <dl className="ficha">
             {ticket ? (
               <>
                 <Dato rotulo="Dirección" valor={ticket.address} comoDireccion />
+                {corregida && (
+                  <>
+                    <dt>Dirección corregida</dt>
+                    <dd>
+                      el {corregida.cuando} (antes: <Direccion texto={corregida.antes} />)
+                    </dd>
+                  </>
+                )}
                 <Dato rotulo="Zona" valor={ticket.zone} />
                 <Dato rotulo="Barrio" valor={ticket.neighborhood} />
                 <Dato rotulo="Distrito" valor={ticket.district ? `Distrito ${ticket.district}` : null} />
