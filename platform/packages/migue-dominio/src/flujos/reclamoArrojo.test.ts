@@ -100,7 +100,22 @@ describe("la patente (correcciones del área, 21/12/2026)", () => {
   it("sin formato argentino la pide de nuevo", () => {
     const s = simular(flujo, [{ seleccion: "vehiculo" }, SIRVE, { texto: "21312321423" }]);
     assert.equal(s.estado?.paso, "patente");
-    assert.equal(s.estado?.intentos, 1);
+    assert.equal(s.dichos.filter((d) => d.includes("Escribinos también la patente")).length, 2);
+  });
+
+  it("a la tercera que no sale bien se carga igual, con la que se lee en la foto", () => {
+    const mal = [{ texto: "21312321423" }, { texto: "no sé" }, { texto: "ABB 12" }];
+    const s = simular(flujo, [{ seleccion: "vehiculo" }, SIRVE, ...mal, { texto: "Lamadrid 550" }]);
+    const t = efectoDe(s.efectos, "crear_ticket")!.datos;
+    assert.match(t.notas ?? "", /Patente leída de la foto: AB 123 CD\. .*confirmala en la foto\./);
+    assert.match(t.notas ?? "", /21312321423/, "lo que escribió también queda");
+    assert.ok(dijo([s.dichos.at(-1)!], "Registré tu reclamo en Lamadrid 550"));
+  });
+
+  it("si el modelo no la transcribió, las notas mandan a mirar la foto", () => {
+    const mal = [{ texto: "1" }, { texto: "2" }, { texto: "3" }];
+    const s = simular(flujo, [{ seleccion: "vehiculo" }, foto("valida", "una camioneta"), ...mal, { texto: "Lamadrid 550" }]);
+    assert.match(efectoDe(s.efectos, "crear_ticket")!.datos.notas ?? "", /no pudo escribir la patente: mirala en la foto/);
   });
 
   it("acepta los cuatro formatos, y va a las notas como se lee en la chapa", () => {

@@ -62,8 +62,11 @@
  * prueba se aceptó «patente 21312321423»: once dígitos no son una patente, y sin
  * patente no hay multa. Para un vehículo se pide escrita, además de legible en
  * la foto; si no tiene un formato argentino (`reglas/patente.ts`), se pide de
- * nuevo. Va a las notas del ticket. Sin una foto que sirva no se pide: no hay
- * multa que labrar, y el vecino quedaría trabado por un dato que no tiene.
+ * nuevo. Va a las notas del ticket. A la tercera que no sale bien se carga igual,
+ * con la que el modelo leyó en la foto, marcada para que alguien la confirme: la
+ * prueba está, y hasta el 23/12/2026 ese reclamo se perdía. Sin una foto que sirva
+ * no se pide: no hay multa que labrar, y el vecino quedaría trabado por un dato
+ * que no tiene.
  *
  * No promete fecha. Una denuncia no tiene el plazo de un retiro: el ticket
  * lleva el vencimiento de siempre para que el panel lo ordene, pero el texto
@@ -135,6 +138,8 @@ interface DatosArrojo extends DatosFlujo {
   readonly relato?: string;
   /** La patente del vehículo, con formato argentino: «AB 123 CD». */
   readonly patente?: string;
+  /** Cuántas veces contestó algo que no es una patente. */
+  readonly patentesFallidas?: number;
 }
 
 // ---------------------------------------------------------------------------
@@ -176,6 +181,9 @@ const TEXTOS_DE_LA_FOTO: Readonly<
 
 const texto = (ctx: ContextoFlujo, clave: string, respaldo: string): string =>
   textoConRespaldo(ctx.catalogo, clave, respaldo);
+
+/** Cuántas veces se le pide la patente escrita antes de seguir con la de la foto. */
+const INTENTOS_DE_PATENTE = 3;
 
 const OPCIONES_QUIEN = [
   { id: "vehiculo", etiqueta: "Un vehículo" },
@@ -307,6 +315,20 @@ function diceQueNoTieneFoto(textoTurno: string): boolean {
 // ---------------------------------------------------------------------------
 
 /**
+ * La patente para las notas del reclamo. Si el vecino no la pudo escribir, va la
+ * que el modelo dijo que se lee en la foto, y se dice de dónde salió: una multa
+ * no se puede labrar con lo que leyó un modelo sin que alguien lo mire.
+ */
+function notaDePatente(d: DatosArrojo): string | null {
+  if (d.patente) return `Patente: ${d.patente}.`;
+  if (d.quien !== "vehiculo") return null;
+  const enLaFoto = patenteEn(d.fotoDetalle ?? "");
+  return enLaFoto === null
+    ? "El vecino no pudo escribir la patente: mirala en la foto."
+    : `Patente leída de la foto: ${enLaFoto}. El vecino no la pudo escribir: confirmala en la foto.`;
+}
+
+/**
  * Cierra con un reclamo si hay una foto que sirva, y si no con un aviso. Lo que
  * se le dice al vecino no nombra la diferencia (ver la cabecera).
  */
@@ -376,7 +398,7 @@ function cerrarConReclamo(
 ): Transicion & { tipo: "terminar" } {
   const notas = [
     notaDeUbicacion(lugar),
-    d.patente ? `Patente: ${d.patente}.` : null,
+    notaDePatente(d),
     d.relato ? `Lo que contó el vecino: «${recortar(d.relato, 800)}»` : null,
   ].filter((n): n is string => n !== null);
 
@@ -424,10 +446,12 @@ function cerrarConReclamo(
 
 /**
  * Qué falta, después de la foto o del lugar. La patente sólo si hay una foto que
- * sirve, y no si ya la escribió diciendo que es la patente («patente AB 123 CD»).
+ * sirve, no si ya la escribió diciendo que es la patente («patente AB 123 CD»), y
+ * no más de `INTENTOS_DE_PATENTE` veces.
  */
 function loQueFalta(ctx: ContextoFlujo, d: DatosArrojo, entrante: MensajeEntrante): Transicion {
-  if (d.quien === "vehiculo" && tieneEvidencia(d) && !d.patente) {
+  const seAgoto = (d.patentesFallidas ?? 0) >= INTENTOS_DE_PATENTE;
+  if (d.quien === "vehiculo" && tieneEvidencia(d) && !d.patente && !seAgoto) {
     const yaDicha = patenteNombrada(d.relato ?? "");
     if (yaDicha === null) return { tipo: "avanzar", a: "patente", datos: d };
     return loQueFalta(ctx, { ...d, patente: yaDicha }, entrante);
@@ -541,20 +565,24 @@ export const flujoReclamoArrojo: DefinicionFlujo = {
     foto_persona: pasoFoto("persona"),
 
     // Sólo el vehículo. Lo que conteste tiene que ser una patente argentina;
-    // si no, se le pide de nuevo con el mismo texto, que trae los ejemplos.
+    // si no, se le pide de nuevo con el mismo texto, que trae los ejemplos. Los
+    // intentos los cuenta el paso y no el motor, que al agotarlos cierra el
+    // trámite sin registrar nada.
     patente: {
       abrir: (ctx) => [decir(texto(ctx, "arrojo_pedir_patente", PEDIR_PATENTE), "texto")],
-      maxIntentos: 3,
       procesar: (ctx, datos, entrante): Transicion => {
-        const { datos: d } = conLugarYRelato(ctx, datos as DatosArrojo, entrante);
+        const { datos: previo } = conLugarYRelato(ctx, datos as DatosArrojo, entrante);
         const patente = patenteEn(textoEfectivo(entrante));
-        if (patente !== null) return loQueFalta(ctx, { ...d, patente }, entrante);
+        if (patente !== null) return loQueFalta(ctx, { ...previo, patente }, entrante);
+        // Las fotos que siguen de un álbum no son un intento fallido.
+        const patentesFallidas = (previo.patentesFallidas ?? 0) + (soloFoto(entrante) ? 0 : 1);
+        const d = { ...previo, patentesFallidas };
+        if (patentesFallidas >= INTENTOS_DE_PATENTE) return loQueFalta(ctx, d, entrante);
         return {
           tipo: "repetir",
           datos: d,
           mensaje: decir(texto(ctx, "arrojo_pedir_patente", PEDIR_PATENTE), "texto"),
-          // Las fotos que siguen de un álbum no son un intento fallido.
-          sinContar: soloFoto(entrante),
+          sinContar: true,
         };
       },
     },

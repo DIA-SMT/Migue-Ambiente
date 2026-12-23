@@ -357,7 +357,8 @@ los domingos no hay recolección. Lo que el vecino ya dijo queda, y si nombra
 otro día se registra. En «alguien tira basura», si la foto sirve, a un vehículo
 se le pide además la patente escrita, con formato argentino
 ([`reglas/patente.ts`](../platform/packages/migue-dominio/src/reglas/patente.ts));
-si no lo tiene, se le pide de nuevo.
+si no lo tiene, se le pide de nuevo. A la tercera, el reclamo se carga igual con la
+que el modelo leyó en la foto, y las notas piden confirmarla.
 
 Las reglas que usan los flujos —cantidades, volumen, plazos, direcciones,
 ubicación de Google Maps, zonas, horario de los asesores— están en
