@@ -61,6 +61,7 @@ falló.
 | `reglas/cumplimiento.ts` | Si un mensaje dice que el servicio se hizo («ya pasaron», «listo») o contesta sí o no |
 | `reglas/direccion.ts`, `reglas/ubicacion.ts` | Direcciones como las escribe la gente, y todo lo que alcanza para ubicar un caso: pin de Google Maps, coordenadas, esquinas, manzana y casa. Si una altura es redonda (`esAlturaRedonda`) |
 | `reglas/correccion.ts` | Si un mensaje pide corregir la dirección («puse mal la dirección»), y cuál es la nueva cuando nombra las dos |
+| `reglas/cuando.ts` | Si el vecino cuenta cuándo pasó («anoche», «ayer a las 20»). La dirección lo saca y el reclamo lo guarda |
 | `reglas/patente.ts` | Si un texto trae una patente con formato argentino (AAA 123, AA 123 BB, A 123 BCD, 123 ABC), y cómo se escribe en la chapa |
 | `ia/router.ts` | Clasifica la intención: primero atajos sin modelo, después el modelo |
 | `ia/vision.ts` | Evalúa la foto del vecino; si falla, `no_evaluada`, nunca bloquea. En el retiro, en la misma llamada, estima además cuánto se ve y si está embolsado o suelto |

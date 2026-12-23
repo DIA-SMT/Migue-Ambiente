@@ -134,6 +134,7 @@ const NOMBRE_DE_INTENCION: Readonly<Record<string, string>> = {
   retiro_no_habitual: "retiro",
   reclamo_recoleccion: "reclamo",
   reclamo_basural: "basural",
+  reclamo_arrojo: "alguien tira basura",
   programa_educa: "EDUCÁ",
   programa_transforma: "TRANSFORMÁ",
   programa_separa: "SEPARÁ",

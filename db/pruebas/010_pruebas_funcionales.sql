@@ -2917,6 +2917,176 @@ begin
 end $$;
 \echo '   OK: la marca y la direccion anterior se ven en el panel, y las escribe solo el bot'
 
+\echo '== X · los avisos sin evidencia clara (053) =='
+-- ===========================================================================
+-- Lo que se comprueba asumiendo el rol: que los lea solo el padron, que nadie
+-- los escriba por fuera de las dos funciones, y que pasar a reclamo cree UN
+-- ticket con lo que el vecino conto, aunque el panel no pueda insertar tickets.
+do $$
+declare
+  v_oper    uuid := '99999999-9999-9999-9999-999999999953';
+  v_intruso uuid := '99999999-9999-9999-9999-999999999954';
+  v_a uuid; v_b uuid; v_t uuid;
+  v_vence timestamptz := now() + interval '3 days';
+  n int;
+  t public.tickets%rowtype;
+begin
+  insert into auth.users (id, email, email_confirmed_at)
+  values (v_oper, 'operador.x@smt.gob.ar', now()), (v_intruso, 'intruso.x@example.com', now())
+  on conflict (id) do nothing;
+  insert into public.personal_panel (usuario_id, correo, nombre, rol)
+  values (v_oper, 'operador.x@smt.gob.ar', 'Operador X', 'operador')
+  on conflict (usuario_id) do update set activo = true;
+
+  insert into public.avisos_sin_evidencia
+    (canal, canal_usuario_id, nombre_usuario, quien, relato, patente, direccion, direccion_sin_verificar,
+     zona, barrio, distrito, foto_ref, foto_veredicto, foto_detalle, avisado_en)
+  values ('web', 'v-x', 'Vecino X', 'vehiculo', 'una camioneta blanca, anoche', 'AB 123 CD', 'Direccion de prueba X',
+          true, 'Zona Norte', 'Barrio X', 3, 'foto-x', 'dudosa', 'una camioneta de lejos', '2026-12-20 10:00-03')
+  returning id into v_a;
+  insert into public.avisos_sin_evidencia (canal, quien, avisado_en) values ('telegram', 'persona', now())
+  returning id into v_b;
+
+  -- 1 - Con sesion pero fuera del padron: ni los ve ni los resuelve.
+  perform set_config('request.jwt.claim.sub', v_intruso::text, true);
+  set local role authenticated;
+  select count(*) into n from public.avisos_sin_evidencia;
+  if n > 0 then reset role; raise exception 'alguien fuera del padron ve % avisos', n; end if;
+  begin
+    perform public.pasar_aviso_a_reclamo(v_a);
+    reset role; raise exception 'alguien fuera del padron paso un aviso a reclamo';
+  exception when insufficient_privilege then null;
+  end;
+  begin
+    perform public.resolver_aviso(v_a, 'descartado');
+    reset role; raise exception 'alguien fuera del padron descarto un aviso';
+  exception when insufficient_privilege then null;
+  end;
+  reset role;
+
+  -- 2 - La clave publica no llega ni a la tabla ni a las funciones.
+  set local role anon;
+  begin
+    perform 1 from public.avisos_sin_evidencia;
+    reset role; raise exception 'anon lee los avisos';
+  exception when insufficient_privilege then null;
+  end;
+  begin
+    perform public.resolver_aviso(v_a, 'descartado');
+    reset role; raise exception 'anon ejecuta resolver_aviso';
+  exception when insufficient_privilege then null;
+  end;
+  reset role;
+
+  -- 3 - El padron los lee y no los toca a mano, ni crea tickets por su cuenta.
+  perform set_config('request.jwt.claim.sub', v_oper::text, true);
+  set local role authenticated;
+  select count(*) into n from public.avisos_sin_evidencia where id in (v_a, v_b);
+  if n <> 2 then reset role; raise exception 'el panel ve % de 2 avisos', n; end if;
+  begin
+    update public.avisos_sin_evidencia set relato = 'otra cosa' where id = v_a;
+    reset role; raise exception 'el panel pudo reescribir lo que conto el vecino';
+  exception when insufficient_privilege then null;
+  end;
+  begin
+    delete from public.avisos_sin_evidencia where id = v_a;
+    reset role; raise exception 'el panel pudo borrar un aviso';
+  exception when insufficient_privilege then null;
+  end;
+  begin
+    insert into public.avisos_sin_evidencia (canal, quien, avisado_en) values ('web', 'persona', now());
+    reset role; raise exception 'el panel pudo inventar un aviso';
+  exception when insufficient_privilege then null;
+  end;
+
+  -- 4 - Descartar sella quien y cuando, y recuperar lo limpia.
+  perform public.resolver_aviso(v_b, 'descartado');
+  select count(*) into n from public.avisos_sin_evidencia
+   where id = v_b and estado = 'descartado' and resuelto_por = v_oper and resuelto_en is not null;
+  if n <> 1 then reset role; raise exception 'descartar no sello quien y cuando'; end if;
+  begin
+    perform public.pasar_aviso_a_reclamo(v_b);
+    reset role; raise exception 'se pudo pasar a reclamo un aviso descartado';
+  exception when raise_exception then
+    if sqlerrm not like '%está descartado%' then raise; end if;
+  end;
+  perform public.resolver_aviso(v_b, 'pendiente');
+  select count(*) into n from public.avisos_sin_evidencia
+   where id = v_b and estado = 'pendiente' and resuelto_por is null and resuelto_en is null;
+  if n <> 1 then reset role; raise exception 'recuperar no limpio el sello'; end if;
+  begin
+    perform public.resolver_aviso(v_b, 'reclamo');
+    reset role; raise exception 'resolver_aviso dejo marcar un reclamo sin crear el ticket';
+  exception when raise_exception then
+    if sqlerrm not like 'estado invalido%' then raise; end if;
+  end;
+  begin
+    perform public.resolver_aviso(v_b, null);
+    reset role; raise exception 'resolver_aviso acepto un estado null';
+  exception when raise_exception then
+    if sqlerrm not like 'estado invalido%' then raise; end if;
+  end;
+
+  -- 5 - Pasar a reclamo crea el ticket con todo, y con la hora en que aviso.
+  v_t := public.pasar_aviso_a_reclamo(v_a, v_vence);
+  select * into t from public.tickets where id = v_t;
+  if t.ticket_type <> 'Vehículo arrojando basura' or t.status <> 'En Proceso'
+     or t.address <> 'Direccion de prueba X' or not t.address_unverified or t.zone <> 'Zona Norte'
+     or t.neighborhood <> 'Barrio X' or t.district <> 3 or t.photo_ref <> 'foto-x'
+     or t.photo_verdict <> 'dudosa' or t.channel <> 'web' or t.chat_id <> 'v-x'
+     or t.sla_deadline <> v_vence or t.reported_at <> '2026-12-20 10:00-03'::timestamptz then
+    reset role; raise exception 'el reclamo no lleva los datos del aviso: %', row_to_json(t);
+  end if;
+  if t.notes not like '%Pasado desde%' or t.notes not like '%AB 123 CD%' or t.notes not like '%anoche%' then
+    reset role; raise exception 'las notas del reclamo perdieron algo: %', t.notes;
+  end if;
+  select count(*) into n from public.avisos_sin_evidencia
+   where id = v_a and estado = 'reclamo' and ticket_id = v_t and resuelto_por = v_oper;
+  if n <> 1 then reset role; raise exception 'el aviso no quedo marcado como reclamo'; end if;
+
+  -- 6 - Una sola vez, y sin vuelta atras.
+  begin
+    perform public.pasar_aviso_a_reclamo(v_a, v_vence);
+    reset role; raise exception 'el mismo aviso creo dos reclamos';
+  exception when raise_exception then
+    if sqlerrm not like '%ya se pasó a reclamo%' then raise; end if;
+  end;
+  begin
+    perform public.resolver_aviso(v_a, 'descartado');
+    reset role; raise exception 'se pudo descartar un aviso que ya es un reclamo';
+  exception when raise_exception then
+    if sqlerrm not like '%ya se pasó a reclamo%' then raise; end if;
+  end;
+
+  -- 7 - Uno sin nada mas que el lugar vacio tambien se puede pasar.
+  v_t := public.pasar_aviso_a_reclamo(v_b);
+  select notes into t.notes from public.tickets where id = v_t;
+  reset role;
+  perform set_config('request.jwt.claim.sub', '', true);
+  if t.notes <> 'Pasado desde «Avisos sin evidencia clara».' then
+    raise exception 'las notas de un aviso vacio: %', t.notes;
+  end if;
+
+  -- 8 - Los textos: los cuatro nuevos, sin «sin foto» en los de siempre, y sin
+  --     el que ya no se pregunta.
+  select count(*) into n from public.textos_bot
+   where clave in ('arrojo_recordar_foto','arrojo_foto_no_sirve_vehiculo',
+                   'arrojo_foto_no_sirve_persona','arrojo_aviso_confirmacion');
+  if n <> 4 then raise exception 'faltan textos de la 053 (% de 4)', n; end if;
+  if exists (select 1 from public.textos_bot where clave like 'arrojo_%' and texto like '%sin foto%') then
+    raise exception 'todavia se ofrece seguir sin foto';
+  end if;
+  if exists (select 1 from public.textos_bot where clave = 'arrojo_pedir_cuando') then
+    raise exception 'arrojo_pedir_cuando sigue en el panel y el bot ya no lo lee';
+  end if;
+
+  delete from public.avisos_sin_evidencia where id in (v_a, v_b);
+  delete from public.tickets where chat_id = 'v-x' or id = v_t;
+  delete from public.personal_panel where usuario_id = v_oper;
+  delete from auth.users where id in (v_oper, v_intruso);
+end $$;
+\echo '   OK: los ve y los resuelve solo el padron, pasar a reclamo crea un ticket y solo uno, y nadie reescribe lo que conto el vecino'
+
 \echo '=============================================='
 \echo ' TODAS LAS PRUEBAS FUNCIONALES PASARON'
 \echo '=============================================='

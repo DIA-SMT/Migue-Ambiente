@@ -148,6 +148,7 @@ Dos cosas que hace y conviene saber:
   tienen ids distintos, así que busca cada cuenta por correo y cambia
   `personal_panel.usuario_id`, `personal_panel.creado_por`,
   `alertas_asesor.atendida_por`, `respuestas_asesor.escrita_por`,
+  `avisos_sin_evidencia.resuelto_por`,
   `sin_respuesta.revisada_por` y `documentos.subido_por`. Un uid sin
   equivalente queda en `null`: un dato que miente sobre quién hizo algo es peor
   que un dato ausente.

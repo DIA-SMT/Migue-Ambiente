@@ -42,6 +42,7 @@ export {
   crearTicket,
   crearSolicitudPrograma,
   crearAlertaAsesor,
+  crearAviso,
   registrarSinRespuesta,
   pedidoAbiertoDe,
   retiroParaCorregir,

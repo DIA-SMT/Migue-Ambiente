@@ -5,6 +5,7 @@ import { Tema } from "./Tema";
 import {
   Hojas,
   IconoAsesor,
+  IconoAvisos,
   IconoCasos,
   IconoClima,
   IconoDocumentos,
@@ -75,6 +76,9 @@ const GRUPOS = [
       // pantalla sin entrar a mirar.
       { href: "/alertas", texto: "Pedidos de asesor", Icono: IconoAsesor, listo: true },
       { href: "/casos", texto: "Pedidos y reclamos", Icono: IconoCasos, listo: true },
+      // Al lado de los reclamos porque de acá salen algunos, y aparte porque no
+      // lo son: sin una foto que sirva no hay multa (diciembre de 2026).
+      { href: "/avisos", texto: "Avisos sin evidencia", Icono: IconoAvisos, listo: true },
       // Los retiros de un día, por zona, para bajar o imprimir y dárselos a la
       // cuadrilla. Al lado de los pedidos porque son los mismos, ordenados para
       // salir a buscarlos (diciembre de 2026).

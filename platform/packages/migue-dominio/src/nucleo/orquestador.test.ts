@@ -1202,21 +1202,18 @@ describe("alguien tira basura: la patente no sale a buscarse", () => {
     assert.deepEqual(puertos.registro.direccionesUbicadas, []);
   });
 
-  it("«fue en Lamadrid 550» mientras pide la foto se busca, y el reclamo lleva el punto", async () => {
+  it("«fue en Lamadrid 550» mientras pide la foto se busca, y el aviso lleva el punto", async () => {
     const { puertos } = await conversar(
       [
         { texto: "están tirando basura" },
         { seleccion: "vehiculo" },
         { texto: "sin foto, fue en Lamadrid 550" },
-        // Desde el 21/12/2026 se pide la patente escrita (punto 10 del área).
-        { texto: "AB 123 CD" },
-        { texto: "anoche" },
       ],
       opciones,
     );
     assert.deepEqual(puertos.registro.direccionesUbicadas, ["Lamadrid 550"]);
-    const ticket = puertos.registro.efectos.find((e) => e.tipo === "crear_ticket");
-    assert.deepEqual(ticket?.tipo === "crear_ticket" ? ticket.datos.punto : null, { lat: -26.84, lon: -65.22 });
+    const aviso = puertos.registro.efectos.find((e) => e.tipo === "crear_aviso");
+    assert.deepEqual(aviso?.tipo === "crear_aviso" ? aviso.datos.punto : null, { lat: -26.84, lon: -65.22 });
   });
 
   it("la dirección del mensaje con que lo pide se busca antes de arrancar", async () => {
@@ -1230,11 +1227,57 @@ describe("alguien tira basura: la patente no sale a buscarse", () => {
         { texto: "están tirando basura" },
         { seleccion: "vehiculo" },
         { texto: "sin foto" },
-        { texto: "AB 123 CD" },
         { texto: "Lamadrid 550" },
       ],
       opciones,
     );
     assert.deepEqual(puertos.registro.direccionesUbicadas, ["Lamadrid 550"]);
+  });
+});
+
+describe("alguien tira basura: la foto decide si es un reclamo o un aviso (053)", () => {
+  const opciones = { intencion: "reclamo_arrojo" as const, confianza: 0.95 };
+  const valida = { veredicto: "valida", categoria: null, detalle: "una patente" } as const;
+  const foto = { media: { tipo: "imagen", referencia: "f" } } as const;
+  const empezar = (quien: string) => [{ texto: "están tirando basura" }, { seleccion: quien }];
+
+  it("después del aviso va la misma pregunta que después de un reclamo", async () => {
+    // Si faltara, el vecino notaría que lo suyo terminó de otra manera.
+    const { puertos } = await conversar(
+      [...empezar("persona"), { texto: "no tengo foto" }, { texto: "Lamadrid 550" }],
+      opciones,
+    );
+    const [penultimo, ultimo] = puertos.registro.salientes.slice(-2);
+    assert.match(penultimo!.texto, /Registramos tu aviso/);
+    assert.equal(ultimo!.opciones.length, 2, "¿te resultó fácil?");
+  });
+
+  it("la foto que llega cuando se pregunta dónde se mira con el criterio de quién fue", async () => {
+    for (const [quien, paso] of [["vehiculo", "foto_vehiculo"], ["persona", "foto_persona"]] as const) {
+      const { puertos } = await conversar([...empezar(quien), { texto: "no tengo foto" }, foto], {
+        ...opciones,
+        veredictoFoto: valida,
+      });
+      assert.equal(puertos.registro.fotosAnalizadas.at(-1)?.paso, paso);
+    }
+  });
+
+  it("con una que ya sirve, las que siguen no se mandan a analizar", async () => {
+    const { puertos } = await conversar([...empezar("persona"), foto, foto, foto], {
+      ...opciones,
+      veredictoFoto: valida,
+    });
+    assert.equal(puertos.registro.fotosAnalizadas.length, 1);
+  });
+
+  it("un paso guardado que ya no existe no deja al vecino trabado", async () => {
+    // «cuando» se sacó en la 053: quien estaba contestándolo durante el deploy.
+    const puertos = puertosPrueba(opciones);
+    await puertos.almacen.guardar(CLAVE, {
+      flujo: "reclamo_arrojo", paso: "cuando", datos: {}, intentos: 0, iniciadoEn: AHORA.toISOString(),
+    });
+    const r = await procesarMensaje(msg({ texto: "están tirando basura" }), puertos);
+    assert.equal(r.flujoActivo, "reclamo_arrojo");
+    assert.equal((await puertos.almacen.leer(CLAVE))?.paso, "quien", "arrancó de nuevo");
   });
 });

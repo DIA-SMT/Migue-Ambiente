@@ -211,7 +211,11 @@ export function invalidarCatalogo(): void {
  * el bot tiene que seguir funcionando con un valor sensato en lugar de romper
  * a mitad de una conversación.
  */
-export function leerConfig<T>(catalogo: Catalogo, clave: string, respaldo: T): T {
+export function leerConfig<T>(
+  catalogo: Pick<Catalogo, "configuracion">,
+  clave: string,
+  respaldo: T,
+): T {
   const valor = catalogo.configuracion.get(clave);
   return valor === undefined || valor === null ? respaldo : (valor as T);
 }
@@ -227,8 +231,11 @@ export function leerTexto(catalogo: Catalogo, clave: string): string {
   return catalogo.textos.get(clave) ?? `[falta texto: ${clave}]`;
 }
 
-/** Arma la configuración de plazos a partir de lo cargado en la base. */
-export function configSla(catalogo: Catalogo): ConfigSla {
+/**
+ * Arma la configuración de plazos a partir de lo cargado en la base. Pide sólo
+ * la configuración porque también la usa el panel, que no arma un catálogo.
+ */
+export function configSla(catalogo: Pick<Catalogo, "configuracion">): ConfigSla {
   return {
     modo: leerConfig<ModoSla>(catalogo, "sla_modo", CONFIG_SLA_POR_DEFECTO.modo),
     horas: Number(leerConfig(catalogo, "sla_horas_habiles", CONFIG_SLA_POR_DEFECTO.horas)),

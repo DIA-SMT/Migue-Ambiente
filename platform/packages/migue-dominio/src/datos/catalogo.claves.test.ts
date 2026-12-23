@@ -47,7 +47,8 @@ const MIGRACIONES = join(AQUI, "..", "..", "..", "..", "..", "db", "migraciones"
  */
 function clavesDeLaBase(): Set<string> {
   const claves = new Set<string>();
-  for (const archivo of readdirSync(MIGRACIONES)) {
+  // En orden: una migración posterior puede borrar la clave que sembró otra.
+  for (const archivo of readdirSync(MIGRACIONES).sort()) {
     if (!archivo.endsWith(".sql")) continue;
     const sql = readFileSync(join(MIGRACIONES, archivo), "utf8");
 
@@ -60,6 +61,13 @@ function clavesDeLaBase(): Set<string> {
       for (const m of cuerpo.matchAll(/^\s*\('([a-z_]+)'\s*,/gm)) {
         claves.add(m[1]!);
       }
+    }
+
+    // Las que la migración da de baja porque el bot dejó de leerlas (la 053 con
+    // «¿cuándo pasó?»). Sin esto, sacar un texto del código obligaría a dejar
+    // para siempre en el panel uno que no hace nada.
+    for (const m of sql.matchAll(/delete\s+from\s+public\.textos_bot\s+where\s+clave\s*(?:=|in)([^;]*);/gi)) {
+      for (const clave of m[1]!.matchAll(/'([a-z_]+)'/g)) claves.delete(clave[1]!);
     }
   }
   return claves;

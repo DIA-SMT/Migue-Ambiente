@@ -422,17 +422,24 @@ const TEXTOS = new Map<string, string>([
   ["arrojo_pedir_tipo", "Contame, ¿quién estaba tirando la basura?"],
   [
     "arrojo_pedir_foto_vehiculo",
-    "Mandame una foto del vehículo donde se lea la patente. Si no tenés, escribí «sin foto» y contame la patente o cómo era.",
+    "📸 Mandame una foto del vehículo donde se lea la patente. La necesitamos para poder hacer la multa.",
   ],
   [
     "arrojo_pedir_foto_persona",
-    "Mandame una foto donde se vea a la persona o de dónde salió (la casa, el negocio). Si no tenés, escribí «sin foto» y lo registro igual.",
+    "📸 Mandame una foto donde se vea a la persona, o la casa o el negocio de donde salió. La necesitamos para poder hacer la multa.",
   ],
-  ["arrojo_pedir_ubicacion", "¿Dónde pasó? Una dirección con altura, una esquina o la ubicación de Google Maps."],
+  // TEXTUALES de la 053: los avisos sin evidencia clara.
+  ["arrojo_recordar_foto", "Me falta la foto 📸 Si la tenés, mandámela. Si no, contame qué viste."],
   [
-    "arrojo_pedir_cuando",
-    "¿Qué día y a qué hora pasó? Si sabés algo más —la patente, quién fue, de qué casa salió—, contámelo también.",
+    "arrojo_foto_no_sirve_vehiculo",
+    "En la foto veo {detalle}, y no llego a leer la patente. ¿Tenés otra donde se lea?",
   ],
+  [
+    "arrojo_foto_no_sirve_persona",
+    "En la foto veo {detalle}. ¿Tenés otra donde se vea a la persona, o la casa o el negocio de donde salió?",
+  ],
+  ["arrojo_aviso_confirmacion", "✅ Registramos tu aviso. Gracias por avisarnos."],
+  ["arrojo_pedir_ubicacion", "¿Dónde pasó? Una dirección con altura, una esquina o la ubicación de Google Maps."],
   [
     "arrojo_confirmacion",
     "✅ Registré tu reclamo en {direccion}. El equipo de Ambiente lo va a revisar. Gracias por avisar.",

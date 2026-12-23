@@ -210,8 +210,9 @@ export function crearPuertos(): PuertosIngesta {
 
     async registrarMediaGuardada(referencia: string, ruta: string): Promise<number> {
       // La foto puede corresponder a un ticket o a una solicitud de programa (la
-      // 012 agregó photo_ref/photo_url a las dos tablas), o a un retiro que
-      // decide un asesor (051). Se actualizan todas y se suman las filas.
+      // 012 agregó photo_ref/photo_url a las dos tablas), a un retiro que decide
+      // un asesor (051) o a un aviso sin evidencia clara (053). Se actualizan
+      // todas y se suman las filas: un aviso que se pasó a reclamo está en dos.
       let total = 0;
 
       for (const tabla of ["tickets", "program_requests"] as const) {
@@ -226,19 +227,20 @@ export function crearPuertos(): PuertosIngesta {
         total += data?.length ?? 0;
       }
 
-      const alertas = await supabase
-        .from("alertas_asesor")
-        .update({ foto_url: ruta })
-        .eq("foto_ref", referencia)
-        .is("foto_url", null)
-        .select("id");
-      // Sin la 051 la columna no existe, y la foto de un ticket no puede fallar
-      // por eso: la base del deploy anterior tiene que seguir andando.
-      const sinMigracion = alertas.error?.code === "42703" || alertas.error?.code === "PGRST204";
-      if (alertas.error && !sinMigracion) {
-        throw new Error(`no pude anotar la foto en alertas_asesor: ${alertas.error.message}`);
+      for (const tabla of ["alertas_asesor", "avisos_sin_evidencia"] as const) {
+        const { data, error } = await supabase
+          .from(tabla)
+          .update({ foto_url: ruta })
+          .eq("foto_ref", referencia)
+          .is("foto_url", null)
+          .select("id");
+        // Sin la 051 la columna no existe, y sin la 053 no existe la tabla. La
+        // foto de un ticket no puede fallar por eso: la base del deploy anterior
+        // tiene que seguir andando.
+        const sinMigracion = ["42703", "PGRST204", "42P01", "PGRST205"].includes(error?.code ?? "");
+        if (error && !sinMigracion) throw new Error(`no pude anotar la foto en ${tabla}: ${error.message}`);
+        total += data?.length ?? 0;
       }
-      total += alertas.data?.length ?? 0;
 
       return total;
     },

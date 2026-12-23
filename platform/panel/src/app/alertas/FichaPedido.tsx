@@ -20,20 +20,10 @@ import {
   porQueNoSePuedeResponder,
 } from "@/lib/alertas";
 import { RESIDUO_LEGIBLE, SIN_VERIFICAR } from "@/lib/orden";
+import { Dato } from "@/componentes/Dato";
 import { Direccion } from "@/componentes/Direccion";
 import { FotoDelVecino } from "@/componentes/FotoDelVecino";
 import { responderAlerta, type Resultado } from "./acciones";
-
-/** Un dato de la ficha. Se omite si no hay: una fila vacía es ruido. */
-function Dato({ rotulo, children }: { rotulo: string; children: React.ReactNode }) {
-  if (children === null || children === undefined || children === "") return null;
-  return (
-    <>
-      <dt>{rotulo}</dt>
-      <dd>{children}</dd>
-    </>
-  );
-}
 
 export function FichaPedido({
   alerta: a,

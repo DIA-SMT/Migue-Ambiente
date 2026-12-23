@@ -13,13 +13,14 @@ import { reiniciarCliente } from "./cliente.ts";
 import {
   corregirDireccion,
   crearAlertaAsesor,
+  crearAviso,
   crearSolicitudPrograma,
   crearTicket,
   retiroParaCorregir,
   type Procedencia,
 } from "./registros.ts";
 import { ultimoOrigenSaliente } from "./conversaciones.ts";
-import type { DatosCorreccion, DatosTicket } from "../flujos/tipos.ts";
+import type { DatosAviso, DatosCorreccion, DatosTicket } from "../flujos/tipos.ts";
 
 interface Pedido {
   readonly metodo: string;
@@ -189,9 +190,17 @@ describe("la marca «sin verificar en el mapa», si falta la 052", () => {
     contestar = sin052("address_unverified");
     await crearTicket(TICKET, VECINO);
     assert.equal(pedidos[0]!.cuerpo!["address_unverified"], true, "primero lo intenta con la marca");
+    const { cuerpo } = pedidos.at(-1)!;
+    assert.equal(cuerpo!["zone"], "Zona Norte");
+    assert.ok("photo_mismatch" in cuerpo!, "y las columnas de la 049");
+  });
+
+  it("si la que falta es la 053, la marca de la 052 queda", async () => {
+    contestar = sin052("reported_at");
+    await crearTicket({ ...TICKET, avisadoEn: new Date("2026-12-23T13:40:00.000Z") }, VECINO);
+    assert.equal(pedidos[0]!.cuerpo!["reported_at"], "2026-12-23T13:40:00.000Z");
+    assert.equal(pedidos.at(-1)!.cuerpo!["address_unverified"], true);
     assert.equal(pedidos.length, 2);
-    assert.equal(pedidos[1]!.cuerpo!["zone"], "Zona Norte");
-    assert.ok("photo_mismatch" in pedidos[1]!.cuerpo!, "y las columnas de la 049");
   });
 
   it("la solicitud de un programa también se guarda", async () => {
@@ -264,5 +273,52 @@ describe("ultimoOrigenSaliente", () => {
       ],
     });
     assert.equal(await ultimoOrigenSaliente("conv-1"), null);
+  });
+});
+
+describe("crearAviso", () => {
+  const AVISO: DatosAviso = {
+    quien: "vehiculo",
+    direccion: "Lamadrid 550",
+    sinVerificar: false,
+    punto: null,
+    zona: null,
+    barrio: null,
+    distrito: null,
+    relato: "una camioneta blanca, anoche",
+    patente: "AB 123 CD",
+    nota: null,
+    fotoReferencia: null,
+    fotoVeredicto: null,
+    fotoCategoria: null,
+    fotoDetalle: null,
+    avisadoEn: new Date("2026-12-23T13:40:00.000Z"),
+  };
+
+  it("va a su tabla, con quién lo mandó y cuándo, y no toca los tickets", async () => {
+    contestar = () => ({ datos: { id: "a-1" } });
+    assert.equal(await crearAviso(AVISO, VECINO), "a-1");
+    assert.deepEqual(pedidos.map((p) => p.tabla), ["avisos_sin_evidencia"]);
+    const { cuerpo } = pedidos[0]!;
+    assert.equal(cuerpo!["canal_usuario_id"], "vecino-1");
+    assert.equal(cuerpo!["avisado_en"], "2026-12-23T13:40:00.000Z");
+    assert.ok(!("estado" in cuerpo!), "lo pone la base");
+  });
+
+  it("sin la 053 no se pierde: queda como un reclamo, con la advertencia", async () => {
+    contestar = (p) =>
+      p.tabla === "tickets"
+        ? { datos: { id: "t-9" } }
+        : { estado: 404, datos: { code: "PGRST205", message: "no conozco esa tabla" } };
+    assert.equal(await crearAviso(AVISO, VECINO), "t-9");
+    const { cuerpo } = pedidos.at(-1)!;
+    assert.equal(cuerpo!["ticket_type"], "Vehículo arrojando basura");
+    assert.match(String(cuerpo!["notes"]), /^Aviso sin evidencia clara: sin foto\. Patente: AB 123 CD\. .*anoche/);
+  });
+
+  it("otro error no se disfraza de reclamo", async () => {
+    contestar = () => ({ estado: 400, datos: { code: "23514", message: "check" } });
+    await assert.rejects(crearAviso(AVISO, VECINO));
+    assert.equal(pedidos.length, 1);
   });
 });

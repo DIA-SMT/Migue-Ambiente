@@ -16,6 +16,7 @@
  * calle y altura— y que no sea una frase suelta.
  */
 import { normalizar } from "../texto.ts";
+import { dondeDiceCuando } from "./cuando.ts";
 
 export interface DireccionInterpretada {
   readonly calle: string | null;
@@ -188,6 +189,13 @@ function separarReferencia(texto: string): { principal: string; referencia: stri
 
   evaluar(FIN_CON_REFERENCIA, true);
   evaluar(FIN_A_DESCARTAR, false);
+
+  // «Lamadrid 550, ayer a la noche»: cuándo pasó no es parte de la dirección.
+  const cuando = dondeDiceCuando(texto);
+  if (cuando > 0 && /\d/.test(texto.slice(0, cuando)) && (corte === -1 || cuando <= corte)) {
+    corte = cuando;
+    conservar = false;
+  }
 
   if (corte === -1) return { principal: texto, referencia: null };
 
@@ -381,8 +389,10 @@ export function interpretarDireccion(texto: string): DireccionInterpretada {
     numero = tokens[indiceNumero]!;
     // Un sufijo suelto tipo «bis» o «A» que quedó como token aparte
     let resto = tokens.slice(indiceNumero + 1);
-    // «y» y «e» no: son el conector de una esquina («1400 y Matheu»).
-    if (resto[0] && /^(bis|[a-z])$/i.test(resto[0]) && !/^[ye]$/i.test(resto[0])) {
+    // «y» y «e» no: son el conector de una esquina («1400 y Matheu»). Ni la «a»
+    // de «523 a la vuelta de la plaza», que no es la puerta A.
+    const esUnaSena = /^a$/i.test(resto[0] ?? "") && /^(la|las|los|una?|\d+)$/i.test(resto[1] ?? "");
+    if (resto[0] && /^(bis|[a-z])$/i.test(resto[0]) && !/^[ye]$/i.test(resto[0]) && !esUnaSena) {
       numero = `${numero} ${resto[0]}`;
       resto = resto.slice(1);
     }
@@ -504,7 +514,7 @@ const CONECTOR_ESQUINA = /\s+(?:y|e|esq\.?|esquina(?:\s+con)?|casi(?:\s+esquina)
  * en «Matheu frente a la plaza» la calle es «Matheu».
  */
 const FIN_DE_LA_SEGUNDA_CALLE =
-  /[,;.!?(]|\s(?=(?:hace|desde|porque|que|donde|hay|tiran|tira|dejan|para|con|cuando|y|e|no|ya|estan|esta|frente|enfrente)\s)/i;
+  /[,;.!?(]|\s(?=(?:hace|desde|porque|que|donde|hay|tiran|tira|dejan|para|con|cuando|y|e|no|ya|estan|esta|frente|enfrente)\s)|\s(?=(?:ayer|anoche|anteayer|hoy|reci[eé]n)(?:[\s,.;]|$))|\s(?=a\s+(?:las?\s+\d|la\s+(?:ma[ñn]ana|tarde|noche|madrugada|siesta)))/i;
 
 /**
  * La segunda calle de un cruce, sacada de lo que sigue al conector, o null si

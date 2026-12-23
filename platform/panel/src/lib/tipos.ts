@@ -404,6 +404,41 @@ export interface Ticket {
   address_unverified?: boolean;
   previous_address?: string | null;
   address_corrected_at?: string | null;
+  // Alguien tira basura: cuándo mandó la foto el vecino (053). No es la hora del
+  // hecho: los canales le borran a la foto su fecha original.
+  reported_at?: string | null;
+}
+
+/* ------------------------------------------- avisos sin evidencia clara --- */
+
+/**
+ * Espejo de `avisos_sin_evidencia` (053): alguien que tira basura, sin una foto
+ * que sirva de prueba. NO son reclamos, y por eso no están en `tickets`.
+ */
+export interface AvisoSinEvidencia {
+  id: string;
+  conversacion_id: string | null;
+  canal: string;
+  nombre_usuario: string | null;
+  quien: "vehiculo" | "persona";
+  relato: string | null;
+  patente: string | null;
+  direccion: string | null;
+  direccion_sin_verificar: boolean;
+  nota: string | null;
+  zona: string | null;
+  barrio: string | null;
+  distrito: number | null;
+  foto_ref: string | null;
+  foto_url: string | null;
+  foto_veredicto: Ticket["photo_verdict"];
+  foto_detalle: string | null;
+  /** Cuándo mandó la foto o, sin foto, cuándo empezó a avisar. */
+  avisado_en: string;
+  estado: "pendiente" | "reclamo" | "descartado";
+  ticket_id: string | null;
+  resuelto_por: string | null;
+  resuelto_en: string | null;
 }
 
 /* ---------------------------------------------------- pedidos de asesor --- */

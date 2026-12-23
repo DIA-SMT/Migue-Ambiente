@@ -591,6 +591,7 @@ const INTENCIONES: Record<string, { rotulo: string; tono: string; tema: boolean 
   retiro_no_habitual: { rotulo: "Retiro de residuos no habituales", tono: "ok", tema: true },
   reclamo_recoleccion: { rotulo: "Reclamo por recolección", tono: "ok", tema: true },
   reclamo_basural: { rotulo: "Aviso de basural o volcadero", tono: "ok", tema: true },
+  reclamo_arrojo: { rotulo: "Alguien tira basura", tono: "ok", tema: true },
   programa_separa: { rotulo: "Programa SEPARÁ", tono: "ok", tema: true },
   programa_educa: { rotulo: "Programa EDUCÁ", tono: "ok", tema: true },
   programa_transforma: { rotulo: "Programa TRANSFORMÁ", tono: "ok", tema: true },

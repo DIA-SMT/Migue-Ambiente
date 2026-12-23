@@ -91,6 +91,9 @@ export const MARCADORES_POR_TEXTO: Readonly<Record<string, readonly string[]>> =
   seguimiento_plazo_pregunta: ["{tipo}", "{direccion}", "{vencimiento}"],
   // `reclamoArrojo.ts`, paso de confirmación.
   arrojo_confirmacion: ["{direccion}"],
+  // Y su paso de la foto: lo que la visión dijo que se ve (053).
+  arrojo_foto_no_sirve_vehiculo: ["{detalle}"],
+  arrojo_foto_no_sirve_persona: ["{detalle}"],
 };
 
 /**

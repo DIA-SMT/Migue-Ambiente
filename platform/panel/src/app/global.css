@@ -588,6 +588,13 @@ main {
     padding: 8px;
     flex-wrap: nowrap;
   }
+  /* Cada grupo del menú también en fila: apilados, la «tira» medía media
+     pantalla del teléfono. */
+  .barra-nav > div {
+    display: flex;
+    flex-direction: row;
+    flex: none;
+  }
   .barra-nav .rotulo-grupo,
   .barra-nav .pendiente,
   .barra-hojas {

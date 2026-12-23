@@ -19,6 +19,7 @@ import { cerrarConversacion } from "./conversaciones.ts";
 import {
   corregirDireccion,
   crearAlertaAsesor,
+  crearAviso,
   crearSolicitudPrograma,
   crearTicket,
   registrarCumplimiento,
@@ -79,6 +80,11 @@ async function aplicarUno(efecto: Efecto, procedencia: Procedencia): Promise<Res
 
     case "crear_solicitud_programa": {
       const id = await crearSolicitudPrograma(efecto.datos, procedencia);
+      return { efecto: efecto.tipo, ok: true, id };
+    }
+
+    case "crear_aviso": {
+      const id = await crearAviso(efecto.datos, procedencia);
       return { efecto: efecto.tipo, ok: true, id };
     }
 

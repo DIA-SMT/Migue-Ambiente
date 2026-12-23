@@ -105,8 +105,12 @@ export function diaCorto(iso: string): string {
   return `${dia} ${String(d).padStart(2, "0")}/${String(m).padStart(2, "0")}`;
 }
 
-/** «22/12 14:05», en hora de Tucumán, para las fechas con hora del pedido. */
-function fechaYHora(iso: string | null): string {
+/**
+ * «22/12 14:05», en hora de Tucumán, para las fechas con hora del pedido. Con el
+ * offset fijo da lo mismo en el servidor y en el navegador: `fechaLegible` usa el
+ * reloj de cada uno, y en una lista React avisaría de la diferencia.
+ */
+export function fechaYHora(iso: string | null): string {
   if (!iso) return "";
   const local = new Date(new Date(iso).getTime() - 3 * 3_600_000).toISOString();
   return `${local.slice(8, 10)}/${local.slice(5, 7)} ${local.slice(11, 16)}`;

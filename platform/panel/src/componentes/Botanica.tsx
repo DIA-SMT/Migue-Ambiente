@@ -256,6 +256,17 @@ export function IconoClima({ className }: { className?: string }) {
   );
 }
 
+/** Avisos sin evidencia clara: una cámara tachada. */
+export function IconoAvisos({ className }: { className?: string }) {
+  return (
+    <svg {...comun} className={className}>
+      <path d="M2.8 6.2h3l1.2-1.9h6l1.2 1.9h3v9.5H2.8z" />
+      <circle cx="10" cy="10.7" r="2.8" />
+      <path d="M3.5 17.5l13-14" />
+    </svg>
+  );
+}
+
 /**
  * Pedidos de asesor: un auricular de teléfono.
  *

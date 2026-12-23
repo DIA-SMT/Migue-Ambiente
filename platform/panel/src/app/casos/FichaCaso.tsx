@@ -11,7 +11,7 @@ import {
   type SolicitudPrograma,
   type Ticket,
 } from "@/lib/tipos";
-import { diaCorto, direccionCorregida, SIN_VERIFICAR } from "@/lib/orden";
+import { diaCorto, direccionCorregida, fechaYHora, SIN_VERIFICAR } from "@/lib/orden";
 import { guardarNota, type Resultado } from "./acciones";
 import { Direccion } from "@/componentes/Direccion";
 import { FotoDelVecino } from "@/componentes/FotoDelVecino";
@@ -137,6 +137,7 @@ export function FichaCaso({
                   rotulo="Orden del día"
                   valor={ticket.pickup_date ? diaCorto(ticket.pickup_date) : null}
                 />
+                <Dato rotulo="Mandó la foto" valor={fechaYHora(ticket.reported_at ?? null)} />
                 <Dato rotulo="Tipo de residuo" valor={ticket.waste_type} />
                 <Dato rotulo="Cantidad" valor={ticket.quantity} />
                 <Dato

@@ -13,6 +13,7 @@ import type { Canal } from "../mensajeria.ts";
 import { sinNotaDeUbicacion } from "../flujos/ubicacionEnFlujo.ts";
 import type {
   DatosAlertaAsesor,
+  DatosAviso,
   DatosCorreccion,
   DatosRetiroParaAsesor,
   DatosSolicitudPrograma,
@@ -113,12 +114,15 @@ export async function crearTicket(
   // La de la 052: el mapa no encontró la dirección y no hubo ubicación.
   const de052 = { address_unverified: datos.sinVerificar === true };
 
+  // La de la 053: cuándo avisó el vecino. Sólo en «alguien tira basura».
+  const de053 = { reported_at: datos.avisadoEn?.toISOString() ?? null };
+
   const insertar = (valores: Record<string, unknown>) =>
     obtenerCliente().from("tickets").insert(valores).select("id").single();
 
   // De la más nueva a la más vieja: se saca la capa de más arriba mientras la
   // base diga que no conoce alguna columna (PGRST204).
-  const capas = [de045, de047, de049, de052];
+  const capas = [de045, de047, de049, de052, de053];
   let { data, error } = await insertar(Object.assign({}, fila, ...capas));
   for (let hasta = capas.length - 1; error?.code === "PGRST204" && hasta >= 0; hasta--) {
     ({ data, error } = await insertar(Object.assign({}, fila, ...capas.slice(0, hasta))));
@@ -517,6 +521,90 @@ function columnasDelRetiro(r: DatosRetiroParaAsesor): Record<string, unknown> {
 function resumenDelRetiro(r: DatosRetiroParaAsesor): string {
   const cantidad = r.cantidadDicha ?? (r.cantidadValor !== null ? `${r.cantidadValor} ${r.cantidadUnidad ?? ""}`.trim() : null);
   return ["Retiro", r.tipoResiduo, cantidad, r.direccion, r.email, r.razon].filter(Boolean).join(" · ");
+}
+
+// ---------------------------------------------------------------------------
+// Avisos sin evidencia clara (053)
+// ---------------------------------------------------------------------------
+
+/** El tipo del ticket según a quién denuncia. El mismo que usa `reclamoArrojo.ts`. */
+const TIPO_DE_ARROJO = {
+  vehiculo: "Vehículo arrojando basura",
+  persona: "Persona arrojando basura",
+} as const satisfies Record<DatosAviso["quien"], DatosTicket["tipo"]>;
+
+/**
+ * Guarda un aviso de alguien que tira basura sin una foto que sirva de prueba.
+ *
+ * SIN LA MIGRACIÓN 053 la tabla no existe. Se guarda como el ticket que era
+ * antes, con la advertencia en las notas: queda mezclado con los reclamos, que
+ * es lo que el área quiere evitar, pero al vecino ya se le agradeció y perderlo
+ * sería peor.
+ */
+export async function crearAviso(datos: DatosAviso, procedencia: Procedencia): Promise<string> {
+  const { data, error } = await obtenerCliente()
+    .from("avisos_sin_evidencia")
+    .insert({
+      conversacion_id: procedencia.conversacionId,
+      canal: procedencia.canal,
+      canal_usuario_id: procedencia.canalUsuarioId,
+      nombre_usuario: procedencia.nombreUsuario,
+      quien: datos.quien,
+      direccion: datos.direccion === null ? null : recortar(datos.direccion, 500),
+      direccion_sin_verificar: datos.sinVerificar,
+      latitud: datos.punto?.lat ?? null,
+      longitud: datos.punto?.lon ?? null,
+      zona: datos.zona,
+      barrio: datos.barrio,
+      distrito: datos.distrito,
+      relato: datos.relato === null ? null : recortar(datos.relato, 1000),
+      patente: datos.patente,
+      nota: datos.nota,
+      foto_ref: datos.fotoReferencia,
+      foto_veredicto: datos.fotoVeredicto,
+      foto_categoria: datos.fotoCategoria,
+      foto_detalle: datos.fotoDetalle === null ? null : recortar(datos.fotoDetalle, 500),
+      avisado_en: datos.avisadoEn.toISOString(),
+      // `estado` lo pone el default de la tabla: 'pendiente'.
+    })
+    .select("id")
+    .single();
+
+  if (faltaLaTabla(error)) return ticketEnLugarDelAviso(datos, procedencia);
+  if (error || !data) throw new ErrorDeEscritura("avisos_sin_evidencia", error?.message ?? "sin datos");
+  return data.id as string;
+}
+
+/** La tabla no existe: Postgres, o PostgREST según su caché del esquema. */
+function faltaLaTabla(error: { code?: string } | null): boolean {
+  return error?.code === "42P01" || error?.code === "PGRST205";
+}
+
+async function ticketEnLugarDelAviso(datos: DatosAviso, procedencia: Procedencia): Promise<string> {
+  const notas = [
+    datos.fotoReferencia === null ? "Aviso sin evidencia clara: sin foto." : "Aviso sin evidencia clara: revisar la foto.",
+    datos.nota,
+    datos.patente ? `Patente: ${datos.patente}.` : null,
+    datos.relato ? `Lo que contó el vecino: «${datos.relato}»` : null,
+  ];
+  const { data, error } = await obtenerCliente()
+    .from("tickets")
+    .insert({
+      ticket_type: TIPO_DE_ARROJO[datos.quien],
+      status: ESTADO_INICIAL,
+      address: recortar(datos.direccion ?? "", 500),
+      photo_ref: datos.fotoReferencia,
+      photo_verdict: datos.fotoVeredicto,
+      notes: recortar(notas.filter(Boolean).join(" "), 2000),
+      channel: procedencia.canal,
+      chat_id: procedencia.canalUsuarioId,
+      user_name: procedencia.nombreUsuario,
+      conversation_id: procedencia.conversacionId,
+    })
+    .select("id")
+    .single();
+  if (error || !data) throw new ErrorDeEscritura("tickets", error?.message ?? "sin datos");
+  return data.id as string;
 }
 
 // ---------------------------------------------------------------------------
