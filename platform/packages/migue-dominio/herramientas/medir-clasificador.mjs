@@ -24,7 +24,7 @@
  * con muchas formas de decir lo mismo, incluidas las cortas, que son las que
  * fallaban.
  *
- * CUESTA PLATA: son llamadas reales al modelo. Con gpt-4o-mini y estas frases,
+ * CUESTA PLATA: son llamadas reales al modelo. Con claude-haiku-5.5 y estas frases,
  * centavos.
  */
 import { clasificar, decidir } from "../src/ia/router.ts";

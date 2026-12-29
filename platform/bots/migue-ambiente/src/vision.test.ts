@@ -12,7 +12,7 @@ const VEREDICTO = {
 } as const;
 
 /** Un catálogo mínimo: sólo lo que mira el analizador (modelo_vision). */
-function catalogoFalso(modeloVision = "anthropic/claude-haiku-4.5"): typeof obtenerCatalogo {
+function catalogoFalso(modeloVision = "anthropic/claude-haiku-5.5"): typeof obtenerCatalogo {
   const catalogo = {
     configuracion: new Map<string, unknown>([["modelo_vision", modeloVision]]),
     textos: new Map<string, string>(),

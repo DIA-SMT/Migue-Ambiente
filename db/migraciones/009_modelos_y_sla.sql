@@ -28,7 +28,11 @@ update public.configuracion
 -- El router sí existía; sólo se aclara la descripción con el costo medido.
 update public.configuracion
    set descripcion = 'Modelo de OpenRouter para clasificar intención y extraer datos. Corre en cada mensaje; a 0,15/0,60 USD por millón el costo es despreciable frente al riesgo de clasificar mal.'
- where clave = 'modelo_router';
+ where clave = 'modelo_router'
+   -- La 054 cambia el modelo y deja su marca en la descripción. Sin esta
+   -- condición, cada vez que se pega aplicar_todo.sql esta línea la borraba y
+   -- dejaba los precios del modelo viejo al lado del nombre del nuevo.
+   and descripcion not like '%(054)%';
 
 -- ---------------------------------------------------------------------------
 -- 2 · Claves de SLA que el código lee pero la semilla no cargaba

@@ -65,7 +65,7 @@ falló.
 | `reglas/patente.ts` | Si un texto trae una patente con formato argentino (AAA 123, AA 123 BB, A 123 BCD, 123 ABC), y cómo se escribe en la chapa |
 | `ia/router.ts` | Clasifica la intención: primero atajos sin modelo, después el modelo |
 | `ia/vision.ts` | Evalúa la foto del vecino; si falla, `no_evaluada`, nunca bloquea. En el retiro, en la misma llamada, estima además cuánto se ve y si está embolsado o suelto |
-| `ia/cliente.ts` | Cliente de OpenRouter, con reintentos y tiempos de espera explícitos |
+| `ia/cliente.ts` | Cliente de OpenRouter, con reintentos y tiempos de espera explícitos. Cada tarea le dice cuánto razonar, porque eso sale del mismo cupo que la respuesta |
 | `conocimiento/` | Busca en respuestas fijas, FAQs y fragmentos, y redacta o admite que no sabe |
 | `ingesta/` | De un archivo subido al panel a fragmentos buscables. Sólo lo usa el worker |
 | `datos/cliente.ts` | Cliente de Supabase con la clave de servicio |

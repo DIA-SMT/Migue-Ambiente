@@ -74,10 +74,10 @@ export function crearAnalizadorDeFotos(opciones: {
     try {
       const catalogo = await obtenerCatalogo();
 
-      // El interruptor se mira ANTES de descargar: con la visión apagada desde
-      // el panel no tiene sentido bajar 500 KB para tirarlos.
+      // El interruptor se mira ANTES de descargar: con la visión apagada no
+      // tiene sentido bajar 500 KB para tirarlos.
       const modelo = String(
-        leerConfig(catalogo, "modelo_vision", "anthropic/claude-haiku-4.5"),
+        leerConfig(catalogo, "modelo_vision", "anthropic/claude-haiku-5.5"),
       ).trim();
       if (modelo === "") return VEREDICTO_NO_EVALUADO;
 

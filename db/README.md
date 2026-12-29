@@ -83,6 +83,7 @@ PR.
 | `051_retiros_al_asesor_y_su_respuesta.sql` | Los retiros que decide un asesor: la acción `derivar_a_asesor` al pasarse del límite, los límites en bolsas y en unidades, lo que el asesor necesita ver en `alertas_asesor`, y `respuestas_asesor`, donde queda lo que contesta desde el panel hasta que el bot lo entrega |
 | `052_corregir_la_direccion_y_sin_verificar.sql` | La dirección que el mapa no encontró (`address_unverified` en `tickets` y `program_requests`, `direccion_sin_verificar` en `alertas_asesor`) y la que el vecino corrigió (`previous_address`, `address_corrected_at`), más los textos del aviso del pedido en curso, de la pregunta por la ubicación y de la corrección |
 | `053_avisos_sin_evidencia_clara.sql` | `avisos_sin_evidencia`: alguien que tira basura, sin una foto que sirva de prueba, con las funciones para pasarlo a reclamo o descartarlo. `tickets.reported_at`, cuándo mandó la foto. Los textos dejan de ofrecer «sin foto», y se borra el de «¿cuándo pasó?», que el bot ya no pregunta |
+| `054_modelos_de_diciembre_de_2026.sql` | Los modelos de IA al día: `claude-haiku-5.5` clasifica y mira las fotos, `claude-sonnet-5.6` redacta. **Va después del deploy**: el código anterior les da un cupo chico y dejan de contestar. No pisa un modelo elegido desde el panel, ni siquiera si alguien volvió al anterior |
 
 ## Decisiones que conviene conocer
 
