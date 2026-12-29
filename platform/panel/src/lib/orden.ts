@@ -305,10 +305,20 @@ export function agruparOrden(
   return grupos;
 }
 
+/**
+ * Una zona, dicha una sola vez: «Zona Norte».
+ *
+ * El nombre se escribe a mano en Reglas, y ahí las zonas ya se llaman «Zona
+ * Norte». Las pantallas le agregaban «Zona» adelante y se leía «Zona Zona Norte».
+ * Se agrega sólo si falta, por si alguien carga una como «Norte».
+ */
+export function nombreDeZona(zona: string): string {
+  return /^zona\b/i.test(zona) ? zona : `Zona ${zona}`;
+}
+
 /** Cómo se titula un grupo en la pantalla, en el papel y en el Word. */
 export function tituloDeGrupo(g: GrupoOrden): string {
-  if (g.zona === null) return "Sin zona";
-  return /^zona\b/i.test(g.zona) ? g.zona : `Zona ${g.zona}`;
+  return g.zona === null ? "Sin zona" : nombreDeZona(g.zona);
 }
 
 /** Una tarea con su número en la orden. */

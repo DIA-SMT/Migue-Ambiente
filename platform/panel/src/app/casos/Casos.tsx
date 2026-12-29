@@ -17,7 +17,14 @@ import {
   type SolicitudPrograma,
   type Ticket,
 } from "@/lib/tipos";
-import { diaCorto, direccionCorregida, SIN_VERIFICAR, SIN_ZONA, TIPO_RETIRO } from "@/lib/orden";
+import {
+  diaCorto,
+  direccionCorregida,
+  nombreDeZona,
+  SIN_VERIFICAR,
+  SIN_ZONA,
+  TIPO_RETIRO,
+} from "@/lib/orden";
 import { cambiarEstado, type Resultado } from "./acciones";
 import { FichaCaso } from "./FichaCaso";
 import { Direccion } from "@/componentes/Direccion";
@@ -178,7 +185,7 @@ export function Casos({
               <option value="">Todas las zonas</option>
               {zonas.map((z) => (
                 <option key={z} value={z}>
-                  Zona {z}
+                  {nombreDeZona(z)}
                 </option>
               ))}
               <option value={SIN_ZONA}>Sin zona</option>
@@ -290,7 +297,7 @@ export function Casos({
                               normal. */}
                           {t.zone ? (
                             <div className="sub-fila">
-                              Zona {t.zone}
+                              {nombreDeZona(t.zone)}
                               {t.pickup_date ? ` · orden del ${diaCorto(t.pickup_date)}` : ""}
                             </div>
                           ) : t.ticket_type === TIPO_RETIRO && !estaCerrado(t) ? (
