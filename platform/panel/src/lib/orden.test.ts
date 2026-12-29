@@ -22,6 +22,7 @@ import {
   entraEnLaOrden,
   hoyEnTucuman,
   leerFiltro,
+  nombreDeZona,
   nombreDeArchivo,
   numerar,
   planillaCsv,
@@ -288,6 +289,14 @@ describe("numerar y resumir", () => {
     assert.equal(tituloDeGrupo(grupos[0]!), "Zona Norte");
     assert.equal(tituloDeGrupo({ zona: "Norte", pedidos: [] }), "Zona Norte");
     assert.equal(tituloDeGrupo(grupos[1]!), "Sin zona");
+  });
+
+  // En Pedidos y reclamos se leía «Zona Zona Norte» (29/12/2026).
+  it("una zona se dice una sola vez, la hayan cargado como la hayan cargado", () => {
+    assert.equal(nombreDeZona("Zona Norte"), "Zona Norte");
+    assert.equal(nombreDeZona("zona sur"), "zona sur");
+    assert.equal(nombreDeZona("Norte"), "Zona Norte");
+    assert.equal(nombreDeZona("Zonalta"), "Zona Zonalta");
   });
 });
 

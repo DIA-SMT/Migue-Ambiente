@@ -10,6 +10,7 @@ import {
   type LugarConForma,
   type Poligonos,
 } from "@migue/dominio/compartido";
+import { nombreDeZona } from "@/lib/orden";
 
 /**
  * El mapa de zonas, dibujado con Leaflet sobre OpenStreetMap.
@@ -272,7 +273,7 @@ export function MapaZonas({
           .bindPopup(
             globo(p.tipo, [
               p.direccion,
-              p.zona ? `Zona: ${p.zona}` : "Sin zona: el punto cae fuera de las zonas",
+              p.zona ? nombreDeZona(p.zona) : "Sin zona: el punto cae fuera de las zonas",
               ...(p.barrio ? [`Barrio ${p.barrio}`] : []),
               ...(p.distrito ? [`Distrito ${p.distrito}`] : []),
               ...(p.diaCarga ? [`Orden del ${diaCorto(p.diaCarga)}`] : []),
