@@ -13,14 +13,19 @@ import {
   COLUMNAS,
   COLUMNAS_HOJA,
   diaCorto,
+  diaLargo,
   diasConPedidos,
   direccionCorregida,
+  entraComoPendiente,
   entraEnLaOrden,
   hoyEnTucuman,
   leerFiltro,
-  nombreDePlanilla,
+  nombreDeArchivo,
+  numerar,
   planillaCsv,
+  resumirOrden,
   SIN_ZONA,
+  tituloDeGrupo,
   type FiltroOrden,
 } from "./orden.ts";
 import type { Ticket } from "./tipos.ts";
@@ -42,7 +47,14 @@ function tk(parcial: Partial<Ticket> = {}): Ticket {
   };
 }
 
-const TODO: FiltroOrden = { dia: "2026-12-22", zona: null, canal: null, todos: false };
+const TODO: FiltroOrden = { dia: "2026-12-22", zona: null, canal: null, todos: false, numero: null };
+
+/** Todo lo que dice una fila de la hoja, en una sola línea. */
+function enLaHoja(t: Ticket): string {
+  return COLUMNAS_HOJA.flatMap((c) => [
+    c.antes?.(t), c.principal(t), c.marca(t), c.secundario?.(t), c.notas?.(t),
+  ]).filter(Boolean).join(" | ");
+}
 
 describe("hoyEnTucuman", () => {
   it("a las 23 h de Tucumán sigue siendo hoy, aunque en UTC ya sea mañana", () => {
@@ -54,7 +66,7 @@ describe("hoyEnTucuman", () => {
 describe("leerFiltro", () => {
   it("sin parámetros es hoy, todas las zonas, todos los canales y sólo en curso", () => {
     assert.deepEqual(leerFiltro({}, "2026-12-21"), {
-      dia: "2026-12-21", zona: null, canal: null, todos: false,
+      dia: "2026-12-21", zona: null, canal: null, todos: false, numero: null,
     });
   });
 
@@ -69,9 +81,20 @@ describe("leerFiltro", () => {
   });
 
   it("ida y vuelta por la URL da el mismo filtro", () => {
-    const f: FiltroOrden = { dia: "2026-12-22", zona: SIN_ZONA, canal: "web", todos: true };
+    const f: FiltroOrden = { dia: "2026-12-22", zona: SIN_ZONA, canal: "web", todos: true, numero: "000270" };
     const params = Object.fromEntries(new URLSearchParams(aParametros(f)));
     assert.deepEqual(leerFiltro(params, "2026-12-21"), f);
+  });
+});
+
+describe("el número de la orden", () => {
+  // Lo escribe el área y sale impreso en todas las hojas de un documento oficial.
+  it("se limpia y se recorta; vacío es null, y queda el renglón para completar", () => {
+    assert.equal(leerFiltro({ numero: " 000270 " }, "2026-12-21").numero, "000270");
+    assert.equal(leerFiltro({ numero: "270/26-A" }, "2026-12-21").numero, "270/26-A");
+    assert.equal(leerFiltro({ numero: "<b>270</b>" }, "2026-12-21").numero, "b270/b");
+    assert.equal(leerFiltro({ numero: "9".repeat(50) }, "2026-12-21").numero?.length, 20);
+    assert.equal(leerFiltro({ numero: "<>" }, "2026-12-21").numero, null);
   });
 });
 
@@ -79,11 +102,12 @@ describe("diaCorto", () => {
   it("dice el día de la semana sin correrse por la zona horaria", () => {
     assert.equal(diaCorto("2026-12-22"), "martes 22/12");
     assert.equal(diaCorto("2027-01-04"), "lunes 04/01");
+    assert.equal(diaLargo("2027-01-04"), "lunes 4 de enero de 2027");
   });
 });
 
 describe("entraEnLaOrden", () => {
-  it("sólo retiros: un reclamo no se va a buscar con el camión", () => {
+  it("sólo retiros: los demás entran como pendientes, sin día", () => {
     assert.equal(entraEnLaOrden(tk({ ticket_type: "Falta de Recolección" }), TODO), false);
   });
 
@@ -104,6 +128,39 @@ describe("entraEnLaOrden", () => {
   });
 });
 
+describe("entraComoPendiente", () => {
+  const basural = (o: Partial<Ticket> = {}) =>
+    tk({ ticket_type: "Basural o Volcadero", waste_type: null, quantity: null, pickup_date: null, ...o });
+
+  // Lo definió el área el 29/12/2026: van todos los pendientes, no sólo los nuevos.
+  it("basurales y faltas de recolección, por viejos que sean", () => {
+    assert.equal(entraComoPendiente(basural({ created_at: "2026-03-01T15:00:00Z" }), TODO), true);
+    assert.equal(entraComoPendiente(basural({ ticket_type: "Falta de Recolección" }), TODO), true);
+  });
+
+  it("ni los retiros, que tienen su día, ni quien arroja basura, que es una multa", () => {
+    assert.equal(entraComoPendiente(tk(), TODO), false);
+    assert.equal(entraComoPendiente(basural({ ticket_type: "Vehículo arrojando basura" }), TODO), false);
+    assert.equal(entraComoPendiente(basural({ ticket_type: "Persona arrojando basura" }), TODO), false);
+  });
+
+  it("los resueltos y derivados no vuelven, ni pidiendo también los cerrados", () => {
+    const conCerrados = { ...TODO, todos: true };
+    assert.equal(entraComoPendiente(basural({ status: "Resuelto" }), conCerrados), false);
+    assert.equal(entraComoPendiente(basural({ status: "Derivado" }), conCerrados), false);
+    assert.equal(entraComoPendiente(basural({ resolved_at: "2026-12-20T10:00:00Z" }), conCerrados), false);
+  });
+
+  it("el que entró después de ese día no estaba en esa orden, con el día de Tucumán", () => {
+    assert.equal(entraComoPendiente(basural({ created_at: "2026-12-23T02:59:00Z" }), TODO), true);
+    assert.equal(entraComoPendiente(basural({ created_at: "2026-12-23T03:00:00Z" }), TODO), false);
+  });
+
+  it("respeta el canal elegido", () => {
+    assert.equal(entraComoPendiente(basural({ channel: "web" }), { ...TODO, canal: "whatsapp" }), false);
+  });
+});
+
 describe("agruparOrden", () => {
   const norte1 = tk({ zone: "Norte", neighborhood: "Villa Luján", address: "Calle B 200" });
   const norte2 = tk({ zone: "Norte", neighborhood: "Barrio Norte", address: "Calle A 900" });
@@ -113,7 +170,7 @@ describe("agruparOrden", () => {
   const sinZonaVieja = tk({ zone: null, pickup_date: null, created_at: "2026-12-10T10:00:00Z" });
 
   it("una zona por grupo, en el orden de Reglas, y «sin zona» al final", () => {
-    const g = agruparOrden([norte1, norte2, sur, otroDia], [sinZona, sinZonaVieja], ["Norte", "Sur"], TODO);
+    const g = agruparOrden({ delDia: [norte1, norte2, sur, otroDia], sinZona: [sinZona, sinZonaVieja], pendientes: [] }, ["Norte", "Sur"], TODO);
     assert.deepEqual(g.map((x) => x.zona), ["Norte", "Sur", null]);
     // Por barrio y después por dirección, para que salga parecido a un recorrido.
     assert.deepEqual(g[0]!.pedidos.map((t) => t.id), [norte2.id, norte1.id]);
@@ -124,12 +181,12 @@ describe("agruparOrden", () => {
   });
 
   it("con una zona elegida, sólo esa y sin el grupo de sin zona", () => {
-    const g = agruparOrden([norte1, sur], [sinZona], ["Norte", "Sur"], { ...TODO, zona: "Sur" });
+    const g = agruparOrden({ delDia: [norte1, sur], sinZona: [sinZona], pendientes: [] }, ["Norte", "Sur"], { ...TODO, zona: "Sur" });
     assert.deepEqual(g.map((x) => x.zona), ["Sur"]);
   });
 
   it("con «sin zona» elegido, sólo esos", () => {
-    const g = agruparOrden([norte1, sur], [sinZona], ["Norte", "Sur"], { ...TODO, zona: SIN_ZONA });
+    const g = agruparOrden({ delDia: [norte1, sur], sinZona: [sinZona], pendientes: [] }, ["Norte", "Sur"], { ...TODO, zona: SIN_ZONA });
     assert.deepEqual(g.map((x) => x.zona), [null]);
   });
 
@@ -137,12 +194,57 @@ describe("agruparOrden", () => {
   // el nombre viejo. No pueden desaparecer de la orden por eso.
   it("un pedido con una zona que ya no está en Reglas no se pierde", () => {
     const viejo = tk({ zone: "Centro" });
-    const g = agruparOrden([norte1, viejo], [], ["Norte", "Sur"], TODO);
+    const g = agruparOrden({ delDia: [norte1, viejo], sinZona: [], pendientes: [] }, ["Norte", "Sur"], TODO);
     assert.deepEqual(g.map((x) => x.zona), ["Norte", "Centro"]);
   });
 
+  it("los pendientes van en su zona, mezclados con los retiros por barrio y calle", () => {
+    const volcadero = tk({ ticket_type: "Basural o Volcadero", pickup_date: null, zone: "Norte", neighborhood: "Barrio Norte", address: "Calle A 1000" });
+    const falta = tk({ ticket_type: "Falta de Recolección", pickup_date: null, zone: "Sur" });
+    const perdido = tk({ ticket_type: "Basural o Volcadero", pickup_date: null, zone: null });
+    const listas = { delDia: [norte1, norte2], sinZona: [], pendientes: [volcadero, falta, perdido] };
+
+    const g = agruparOrden(listas, ["Norte", "Sur"], TODO);
+    assert.deepEqual(g.map((x) => x.pedidos.map((t) => t.id)), [
+      [norte2.id, volcadero.id, norte1.id],
+      [falta.id],
+      [perdido.id],
+    ]);
+    const sur = agruparOrden(listas, ["Norte", "Sur"], { ...TODO, zona: "Sur" });
+    assert.deepEqual(sur.map((x) => x.pedidos), [[falta]]);
+    const sinZonaSolos = agruparOrden(listas, ["Norte", "Sur"], { ...TODO, zona: SIN_ZONA });
+    assert.deepEqual(sinZonaSolos.map((x) => x.pedidos), [[perdido]]);
+  });
+
   it("no arma grupos vacíos", () => {
-    assert.deepEqual(agruparOrden([], [], ["Norte", "Sur"], TODO), []);
+    assert.deepEqual(agruparOrden({ delDia: [], sinZona: [], pendientes: [] }, ["Norte", "Sur"], TODO), []);
+  });
+});
+
+describe("numerar y resumir", () => {
+  const grupos = [
+    { zona: "Zona Norte", pedidos: [tk(), tk({ ticket_type: "Basural o Volcadero", waste_type: "volcadero" })] },
+    { zona: null, pedidos: [tk({ ticket_type: "Falta de Recolección" }), tk({ ticket_type: "Basural o Volcadero", waste_type: null })] },
+  ];
+
+  // Cada zona va en su hoja, pero «la 03» tiene que ser una sola en toda la orden.
+  it("el número sigue de corrido de una zona a la otra", () => {
+    assert.deepEqual(numerar(grupos).map((g) => g.tareas.map((t) => t.numero)), [["01", "02"], ["03", "04"]]);
+  });
+
+  it("cuenta por tipo, y no inventa si es basural o volcadero cuando no se sabe", () => {
+    assert.deepEqual(resumirOrden(grupos), [
+      { clase: "rnh", cantidad: 1 },
+      { clase: "falta", cantidad: 1 },
+      { clase: "volcadero", cantidad: 1 },
+      { clase: "basural_o_volcadero", cantidad: 1 },
+    ]);
+  });
+
+  it("el título no repite «zona» si el nombre ya la trae", () => {
+    assert.equal(tituloDeGrupo(grupos[0]!), "Zona Norte");
+    assert.equal(tituloDeGrupo({ zona: "Norte", pedidos: [] }), "Zona Norte");
+    assert.equal(tituloDeGrupo(grupos[1]!), "Sin zona");
   });
 });
 
@@ -204,12 +306,12 @@ describe("planillaCsv", () => {
   });
 });
 
-describe("nombreDePlanilla", () => {
+describe("nombreDeArchivo", () => {
   it("dice el día, la zona y el canal, sin tildes ni espacios", () => {
-    assert.equal(nombreDePlanilla(TODO), "orden-2026-12-22-todas.csv");
-    assert.equal(nombreDePlanilla({ ...TODO, zona: "Zona Sur Oeste" }), "orden-2026-12-22-zona-sur-oeste.csv");
-    assert.equal(nombreDePlanilla({ ...TODO, zona: SIN_ZONA, canal: "web" }), "orden-2026-12-22-sin-zona-web.csv");
-    assert.equal(nombreDePlanilla({ ...TODO, zona: "Área Única" }), "orden-2026-12-22-area-unica.csv");
+    assert.equal(nombreDeArchivo(TODO, "csv"), "orden-2026-12-22-todas.csv");
+    assert.equal(nombreDeArchivo({ ...TODO, zona: "Zona Sur Oeste" }, "docx"), "orden-2026-12-22-zona-sur-oeste.docx");
+    assert.equal(nombreDeArchivo({ ...TODO, zona: SIN_ZONA, canal: "web" }, "csv"), "orden-2026-12-22-sin-zona-web.csv");
+    assert.equal(nombreDeArchivo({ ...TODO, zona: "Área Única" }, "csv"), "orden-2026-12-22-area-unica.csv");
   });
 });
 
@@ -230,29 +332,64 @@ describe("diasConPedidos", () => {
 });
 
 describe("la hoja y la planilla", () => {
-  // La hoja junta de a dos lo que la planilla separa, pero tiene que decir lo
-  // mismo: un retiro parcial o una foto que no coincide no pueden perderse en
-  // el papel.
-  it("lo que avisa a la cuadrilla está en las dos", () => {
-    const t = tk({
-      exceeds_limit: true, partial_pickup: true, photo_ref: "ref", photo_verdict: "dudosa",
-      photo_mismatch: "en la foto el escombro se ve suelto, sin bolsas",
-      neighborhood: "Barrio Inventado", district: 4,
-    });
-    const enHoja = COLUMNAS_HOJA.flatMap((c) => [c.principal(t), c.secundario?.(t) ?? null]).join(" | ");
-    for (const aviso of ["retiro parcial", "se ve suelto", "foto: dudosa", "distrito 4"]) {
-      const enLaHoja = aviso === "foto: dudosa" ? enHoja.includes("sí, dudosa") : enHoja.includes(aviso);
-      assert.ok(enLaHoja, `la hoja no dice «${aviso}»`);
-    }
-    const csv = planillaCsv([{ zona: "Norte", pedidos: [t] }]);
-    assert.ok(csv.includes("sí, excede el límite") && csv.includes("se ve suelto") && csv.includes("sí, dudosa"));
+  it("el servicio, con las palabras del modelo del área", () => {
+    const servicio = (o: Partial<Ticket>) => COLUMNAS_HOJA[0]!.principal(tk(o));
+    assert.equal(servicio({}), "RNH escombros · 3 bolsas");
+    assert.equal(servicio({ waste_type: "otro", quantity: null }), "RNH");
+    assert.equal(servicio({ ticket_type: "Basural o Volcadero", waste_type: "basural" }), "Basural");
+    assert.equal(servicio({ ticket_type: "Basural o Volcadero", waste_type: null }), "Basural o volcadero");
+    assert.equal(servicio({ ticket_type: "Falta de Recolección", days_without_service: 1 }), "Falta de recolección · hace 1 día");
+    assert.equal(servicio({ ticket_type: "Falta de Recolección" }), "Falta de recolección");
   });
 
-  it("la planilla trae lo que en papel sobra: zona, día y coordenadas", () => {
+  it("por dónde entró, con la abreviatura del modelo", () => {
+    assert.match(enLaHoja(tk({ channel: "whatsapp" })), /Wsp \| Calle Inventada 100/);
+  });
+
+  // La hoja lleva menos que la planilla, pero lo que cambia la salida no se
+  // puede perder en el papel.
+  it("lo que avisa a la cuadrilla está en las dos", () => {
+    const t = tk({
+      exceeds_limit: true, partial_pickup: true, address_unverified: true, district: 4,
+      photo_mismatch: "en la foto el escombro se ve suelto, sin bolsas",
+      neighborhood: "Barrio Inventado", notes: "Portón verde.",
+    });
+    const csv = planillaCsv([{ zona: "Norte", pedidos: [t] }]);
+    for (const aviso of ["excede el límite", "se ve suelto", "sin verificar en el mapa", "Barrio Inventado", "Portón verde"]) {
+      assert.ok(enLaHoja(t).includes(aviso), `la hoja no dice «${aviso}»`);
+      assert.ok(csv.includes(aviso), `la planilla no dice «${aviso}»`);
+    }
+  });
+
+  it("un retiro ya resuelto se distingue de uno por hacer", () => {
+    assert.match(enLaHoja(tk({ status: "Resuelto" })), /resuelto/);
+  });
+
+  // El papel anda en la calle: no hace falta que diga quién lo pidió, y el
+  // modelo del área tampoco lo dice. El identificador del chat, menos: en
+  // WhatsApp es el teléfono, y el área todavía no definió si va.
+  it("el nombre del vecino y su chat no salen en el papel; el nombre, sólo en la planilla", () => {
+    const hoja = enLaHoja(tk({ channel: "whatsapp" }));
+    assert.ok(!hoja.includes("Vecina de Prueba") && !hoja.includes("5493810000001"));
+    const csv = planillaCsv([{ zona: "Norte", pedidos: [tk()] }]);
+    assert.ok(csv.includes("Vecina de Prueba") && !csv.includes("5493810000001"));
+  });
+
+  it("las notas largas se cortan en el papel, y lo del retiro parcial no se dice dos veces", () => {
+    const notas = (notes: string) => COLUMNAS_HOJA[1]!.notas!(tk({ notes }));
+    assert.ok(notas("a".repeat(600))!.length <= 160);
+    assert.equal(
+      notas("Retiro parcial: excede el límite gratuito, se retira hasta el máximo permitido. Portón verde."),
+      "Portón verde.",
+    );
+    assert.equal(notas("Retiro parcial: excede el límite gratuito, se retira hasta el máximo permitido."), null);
+  });
+
+  it("la planilla trae lo que en papel sobra: vecino, foto, día y coordenadas", () => {
     const titulos = COLUMNAS.map((c) => c.titulo);
-    for (const t of ["Zona", "Día de la orden", "Latitud", "Longitud", "Entró"]) assert.ok(titulos.includes(t), t);
-    const enHoja = COLUMNAS_HOJA.map((c) => c.titulo);
-    for (const t of ["Zona", "Día de la orden", "Latitud"]) assert.ok(!enHoja.includes(t), t);
+    for (const t of ["Vecino", "Foto", "Vence", "Zona", "Día de la orden", "Latitud", "Longitud", "Entró"]) {
+      assert.ok(titulos.includes(t), t);
+    }
   });
 });
 
@@ -262,7 +399,7 @@ describe("la dirección que hay que mirar antes de salir (052)", () => {
     previous_address: "Calle Inventada 523 · Ubicación compartida: https://www.google.com/maps?q=-26.81,-65.21",
     address_corrected_at: "2026-12-23T13:40:00Z",
   });
-  const direccion = COLUMNAS_HOJA.find((c) => c.titulo === "Dirección")!;
+  const direccion = COLUMNAS_HOJA.find((c) => c.esDireccion)!;
 
   it("cuándo se corrigió, en hora de Tucumán, y cuál tenía", () => {
     assert.equal(direccionCorregida(corregido)?.cuando, "23/12 a las 10:40");
@@ -271,13 +408,13 @@ describe("la dirección que hay que mirar antes de salir (052)", () => {
   });
 
   it("la hoja la marca, sin el enlace del mapa, que en una línea de papel no entra", () => {
-    assert.equal(direccion.marca!(corregido), "corregida el 23/12 a las 10:40, antes: Calle Inventada 523");
-    assert.equal(direccion.marca!(tk()), null);
+    assert.equal(direccion.marca(corregido), "corregida el 23/12 a las 10:40, antes: Calle Inventada 523");
+    assert.equal(direccion.marca(tk()), null);
   });
 
   it("la que el mapa no encontró sale marcada en la hoja y en la planilla", () => {
     const t = tk({ address_unverified: true });
-    assert.equal(direccion.marca!(t), "sin verificar en el mapa");
+    assert.equal(direccion.marca(t), "sin verificar en el mapa");
     assert.ok(planillaCsv([{ zona: null, pedidos: [t] }]).includes(";sin verificar en el mapa;"));
   });
 

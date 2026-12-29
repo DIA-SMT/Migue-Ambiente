@@ -75,12 +75,13 @@ Si el manual de marca dice otra cosa, manda el manual.
 
 ## Qué se está usando hoy
 
-De esta carpeta salen tres archivos que el panel sirve desde
+De esta carpeta salen cuatro archivos que el panel sirve desde
 `platform/panel/public/marca/` y `platform/panel/src/app/`:
 
 | De acá | Va a | Dónde se ve |
 |---|---|---|
 | `logos/muni.png` | `src/app/icon.png`, `apple-icon.png`, `public/marca/muni.png` | Pestaña del navegador y pantalla de ingreso |
+| `logos/secretaria-ambiente.png` | `public/marca/secretaria.png` | Encabezado de la orden de servicio, impresa y en Word |
 | `logos/logo-dia.png` | `public/marca/dia-sobre-oscuro.png` | Crédito «Desarrollado por» al pie de la barra |
 | `fotos/migue-ambiente-fondo.png` | `public/marca/migue.webp` | Portada del panel |
 
@@ -108,9 +109,12 @@ transparente**: ahorra el recorte y no deja orla.
 
 ## Lo que todavía falta
 
-- **Logo de la Secretaría de Ambiente y Desarrollo Sustentable.** No existe
-  todavía. Su lugar en la barra está ocupado por el nombre en tipografía y por
-  el verde de toda la interfaz.
+- **Logo de la Secretaría de Ambiente y Desarrollo Sustentable, suelto.** Lo que
+  hay es el encabezado oficial de sus documentos, con el logo de la Ciudad y el
+  nombre de la Secretaría (`logos/secretaria-ambiente.png`). Se sacó el
+  28/12/2026 del Word de una orden de servicio, y trae también «Dirección de
+  Ambiente», que ese Word recorta; el panel usa el mismo recorte. En la barra
+  sigue el nombre en tipografía.
 - **Manual de marca del municipio.** Los colores institucionales están
   muestreados del logo, no leídos de un documento.
 - **Tipografías oficiales.** Hoy el panel usa Archivo y Asap desde Google Fonts.

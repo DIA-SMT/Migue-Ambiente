@@ -2985,7 +2985,7 @@ button.pildora.activa:hover {
 }
 /* El campo de la fecha y los desplegables a la misma altura: el navegador le
    da a la fecha su propio alto y quedaba dos píxeles más bajo. */
-.filtro-orden :is(input[type="date"], select) {
+.filtro-orden :is(input[type="date"], input[type="text"], select) {
   height: 42px;
 }
 .filtro-orden .casilla {
@@ -3032,8 +3032,16 @@ button.pildora.activa:hover {
   margin: 0 0 10px;
 }
 
-/* Muchas columnas: más apretada que las otras tablas, para que entre sin
-   correrse en una pantalla común y en una hoja apaisada. */
+/* Cuántas tareas hay de cada tipo: con qué equipo hay que salir. */
+.resumen-orden {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin: 0 0 16px;
+  font-size: 0.86rem;
+}
+
+/* Filas de tres y cuatro renglones: más apretada que las otras tablas. */
 table.tabla-orden {
   font-size: 0.82rem;
 }
@@ -3050,18 +3058,31 @@ table.tabla-orden td {
   font-weight: 600;
 }
 
+/* Por dónde entró: ayuda a encontrarlo, no a llegar. */
+.origen-orden {
+  color: var(--tinta-suave);
+}
+.notas-orden {
+  font-size: 0.78rem;
+}
+
+/* Los casilleros de «Cumplió» se marcan a mano en el papel; en la pantalla
+   parecerían algo para tocar. */
+.casillero {
+  display: none;
+}
 .solo-imprimir {
   display: none;
 }
 
 /* La hoja impresa. Es la misma pantalla sin la barra ni los filtros, en A4
-   apaisada (una página con nombre, para no cambiar cómo se imprime el resto
-   del panel), en negro sobre blanco aunque el panel esté en tema oscuro —sin
+   vertical como la orden de servicio del área (una página con nombre, para no
+   cambiar cómo se imprime el resto del panel), en negro sobre blanco aunque el panel esté en tema oscuro —sin
    esto, la tinta clara del tema oscuro salía casi invisible en el papel— y
    con cada zona en su hoja, para darle a cada cuadrilla la suya. */
 @page orden {
-  size: A4 landscape;
-  margin: 10mm;
+  size: A4 portrait;
+  margin: 12mm;
 }
 @media print {
   .barra,
@@ -3070,6 +3091,35 @@ table.tabla-orden td {
   }
   .solo-imprimir {
     display: block;
+  }
+  .encabezado-orden {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding-bottom: 3mm;
+    margin-bottom: 4mm;
+    border-bottom: 1.5pt solid #000;
+  }
+  .encabezado-orden img {
+    width: 105mm;
+    height: auto;
+  }
+  .encabezado-orden strong {
+    font-size: 13pt;
+  }
+  .casillero {
+    display: table-cell;
+    width: 15mm;
+  }
+  /* En dos renglones y las dos iguales: con «Cumplió Sí» en uno, ese casillero
+     salía el doble de ancho y le sacaba lugar a la dirección. */
+  table.tabla-orden th.casillero {
+    white-space: normal;
+    text-align: center;
+    letter-spacing: 0;
+  }
+  table.tabla-orden th:nth-child(2) {
+    width: 30%;
   }
   .armazon {
     display: block;
@@ -3117,7 +3167,8 @@ table.tabla-orden td {
     font-family: inherit;
     font-size: 7.5pt;
   }
-  table.tabla-orden .marca-orden {
+  table.tabla-orden .marca-orden,
+  table.tabla-orden .notas-orden {
     font-size: 7.5pt;
   }
   /* «Ver en el mapa» en un papel no se puede tocar: sale el enlace. */

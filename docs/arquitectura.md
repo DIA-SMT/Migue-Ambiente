@@ -15,7 +15,10 @@ en el código. No reemplaza a los README de cada carpeta: les dice dónde entrar
 > y las patentes—, el mismo día y sólo con las pruebas. Lo de la 051 —los
 > retiros que decide un asesor y la respuesta desde el panel— se verificó el
 > 23/12/2026 con las pruebas, y con el chat web y el panel en un navegador
-> contra datos inventados; la entrega por Telegram, sólo con las pruebas. Si
+> contra datos inventados; la entrega por Telegram, sólo con las pruebas. La
+> orden de servicio en Word y los pendientes en la orden del día se verificaron
+> el 29/12/2026 con las pruebas, el panel en un navegador contra datos
+> inventados y el archivo contra el esquema de Word; no se abrió en Word. Si
 > cambiás algo de lo que se cuenta acá —un proceso, un canal, una tabla, el
 > orden de resolución—, actualizá esta página en el mismo PR.
 
@@ -641,7 +644,7 @@ paquete.
 | | Pedidos de asesor | `/alertas` | Vecinos que pidieron hablar con una persona, y retiros que decide un asesor, con todos los datos. Desde la ficha se le contesta y se ve si la respuesta le llegó |
 | | Pedidos y reclamos | `/casos` | Tickets y solicitudes, con la foto y su veredicto, si la foto no coincide con lo declarado, la zona, el barrio, el distrito, el día de la orden, si la dirección se corrigió o quedó sin verificar en el mapa, y lo que contestó el vecino al vencer el plazo. Se filtra por zona |
 | | Avisos sin evidencia | `/avisos` | Alguien que tira basura, sin una foto que sirva de prueba. Se ve la foto, si hay, y se pasa a reclamo o se descarta |
-| | Orden del día | `/orden` | Los retiros de un día por zona, más los que quedaron sin zona, para bajar en planilla (CSV) o imprimir una hoja por zona |
+| | Orden del día | `/orden` | Los retiros de un día por zona, más todos los basurales, volcaderos y faltas de recolección pendientes, para bajar en Word con el formato de la orden de servicio del área, en planilla (CSV) o imprimir |
 | | Mapa de zonas | `/zonas` | Las zonas Norte y Sur con sus días, los barrios y distritos de CIMBA y los pedidos en curso que tienen punto |
 | | Métricas | `/metricas` | A cuánta gente atendió, cómo resolvió, qué documentos usó, costo y velocidad |
 | Administración | Personal | `/personal` | Quién entra al panel |
@@ -663,16 +666,35 @@ funciones del bot.
 La orden del día lee los retiros por `pickup_date`, no los últimos 200 como la
 bandeja, para que una orden grande no quede cortada. Los retiros sin zona no
 tienen día —el bot no supo dónde caían— y por eso salen en un grupo aparte en
-todas las órdenes, hasta que alguien los resuelva. La pantalla, la hoja impresa
-y la planilla leen los mismos datos con las mismas funciones
-([`lib/orden.ts`](../platform/panel/src/lib/orden.ts)): la planilla trae un dato
-por columna para filtrar en Excel, y la hoja los junta de a dos para que entren
-en una A4 apaisada. Las columnas son provisorias hasta que el área mande el
-modelo de su orden de servicio. La planilla
-([`orden/planilla/route.ts`](../platform/panel/src/app/orden/planilla/route.ts))
-exige estar en el padrón, no se guarda en ninguna caché y neutraliza las celdas
-que Excel tomaría como fórmula, porque la dirección y las notas las escribe el
-vecino.
+todas las órdenes, hasta que alguien los resuelva.
+
+Los **basurales, volcaderos y faltas de recolección** van todos los que sigan En
+Proceso, en todas las órdenes y sin tope de antigüedad: lo definió el área el
+29/12/2026. No tienen día asignado, así que si entraran una sola vez, el que no
+se hizo ese día se perdería. Salen de la orden cuando alguien los marca como
+resueltos en Pedidos y reclamos. No entran quien arroja basura, que es una multa,
+ni el barrido y los cestos, que el bot no toma.
+
+La pantalla, la hoja impresa, el Word y la planilla leen los mismos datos con las
+mismas funciones ([`lib/orden.ts`](../platform/panel/src/lib/orden.ts)):
+
+- **El Word** ([`lib/ordenWord.ts`](../platform/panel/src/lib/ordenWord.ts)) y la
+  hoja impresa siguen la orden de servicio del área, que llegó el 28/12/2026:
+  tareas numeradas de corrido, el servicio, la ubicación y los casilleros de
+  «Cumplió», que se marcan a mano. Es Word y no PDF porque el área le suma las
+  tareas que no llegan por el bot. No llevan el nombre del vecino, porque el papel
+  anda en la calle, ni su teléfono, que el área todavía no definió.
+- **La planilla** trae un dato por columna para filtrar en Excel, incluido lo que
+  en el papel sobra.
+
+El Word se arma sin librería, escribiendo el XML y comprimiéndolo con `fflate`,
+como ya hace el extractor de la ingesta al revés. Todo lo que escribió el vecino
+pasa por una función que lo limpia: un carácter inválido no se ve mal, hace que
+Word no abra el archivo. La planilla, por lo mismo, neutraliza las celdas que
+Excel tomaría como fórmula. Las dos descargas
+([`orden/descarga.ts`](../platform/panel/src/app/orden/descarga.ts)) exigen estar
+en el padrón, no se guardan en ninguna caché y no bajan nada si la lista vino
+incompleta.
 
 Un cambio en el panel llega al bot en menos de un minuto sin reiniciar nada: el
 bot cachea el catálogo 60 segundos.
@@ -775,7 +797,9 @@ Claves de `configuracion` que conviene conocer:
 | **Trabajo** | Una tarea en la cola del worker |
 | **Ticket** | Un retiro o reclamo registrado, con el plazo que se le prometió al vecino |
 | **Zona** | Norte o Sur: el recorrido de recolección que pasa por un lugar. Se sabe por el punto, contra la forma de la zona |
-| **Orden / día de carga** | El día en que un retiro entra en el recorrido de su zona. El plazo del retiro corre desde ese día. La pantalla **Orden del día** del panel junta los retiros de un día para dárselos a la cuadrilla |
+| **Orden / día de carga** | El día en que un retiro entra en el recorrido de su zona. El plazo del retiro corre desde ese día. La pantalla **Orden del día** del panel junta los retiros de un día y lo que esté pendiente para dárselo a la cuadrilla |
+| **Orden de servicio** | El documento del área con las tareas numeradas de la cuadrilla y los casilleros de «Cumplió». El panel lo arma desde **Orden del día** |
+| **RNH** | Residuo no habitual, en la orden de servicio: lo que el código llama «Pedido No Habitual» |
 | **Pedido en curso** | Un «Pedido No Habitual» o «Falta de Recolección» del vecino que sigue En Proceso |
 | **Seguimiento del plazo** | La pregunta, al vencer el plazo, de si el servicio se hizo |
 | **Cumplimiento** | Lo que contestó el vecino a esa pregunta: `cumplido` o `incumplido` |

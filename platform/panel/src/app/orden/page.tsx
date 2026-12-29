@@ -9,12 +9,18 @@ import {
   agruparOrden,
   CANAL_LEGIBLE,
   CANALES,
+  CLASE_LEGIBLE,
   COLUMNAS_HOJA,
   diaCorto,
   diasConPedidos,
   hoyEnTucuman,
   leerFiltro,
+  numerar,
+  REFERENCIAS,
+  resumirOrden,
   SIN_ZONA,
+  TIPO_RETIRO,
+  tituloDeGrupo,
 } from "@/lib/orden";
 import { leerOrden, type ZonaDeLaOrden } from "./consulta";
 import { BotonImprimir } from "./BotonImprimir";
@@ -37,17 +43,23 @@ function claveDelDia(iso: string): string {
 }
 
 /**
- * La orden del día: los retiros que entran en el recorrido de cada zona un día
- * dado, para bajar en planilla o imprimir y dárselos a la cuadrilla.
+ * La orden del día: los retiros de cada zona un día dado, más todos los
+ * basurales, volcaderos y faltas de recolección pendientes, para bajar en Word
+ * o en planilla, o imprimir, y dárselos a la cuadrilla.
  *
  * La pidió el área en diciembre de 2026. Hasta entonces la zona y el día de
  * cada pedido se veían sólo en su ficha, y armar la orden era abrir los
  * pedidos de a uno. Lo que es puro —qué entra, en qué grupo, qué columnas—
- * vive en `lib/orden.ts`, y la planilla (`planilla/route.ts`) usa lo mismo.
+ * vive en `lib/orden.ts`, y las descargas (`documento/` y `planilla/`) usan lo
+ * mismo.
  *
- * El filtro va en la URL y no en el estado de la pantalla: así «Bajar
- * planilla» baja exactamente lo que se está viendo, y la orden de un día se
- * puede guardar como enlace o mandar a un compañero.
+ * El filtro va en la URL y no en el estado de la pantalla: así las descargas
+ * bajan exactamente lo que se está viendo, y la orden de un día se puede guardar
+ * como enlace o mandar a un compañero.
+ *
+ * Los casilleros de «Cumplió» están sólo en el papel y en el Word, donde los
+ * marca la cuadrilla: en la pantalla parecerían algo para tocar, y lo que se
+ * hizo se marca en Pedidos y reclamos.
  *
  * Los retiros SIN ZONA salen en un grupo aparte, en todas las órdenes, hasta
  * que alguien los mueva: el bot no supo dónde caían —una esquina, un pin
@@ -65,14 +77,8 @@ export default async function PaginaOrden({
   const hoy = hoyEnTucuman();
   const filtro = leerFiltro(await searchParams, hoy);
   const lectura = await leerOrden(filtro, hoy);
-  const grupos = agruparOrden(
-    lectura.delDia,
-    lectura.sinZona,
-    lectura.zonas.map((z) => z.nombre),
-    filtro,
-  );
+  const grupos = numerar(agruparOrden(lectura, lectura.zonas.map((z) => z.nombre), filtro));
   const dias = diasConPedidos(lectura.proximos);
-  const columnas = COLUMNAS_HOJA.filter((c) => filtro.todos || !c.soloConTodos);
   const total = grupos.reduce((n, g) => n + g.pedidos.length, 0);
   const zonaPorNombre = new Map<string, ZonaDeLaOrden>(lectura.zonas.map((z) => [z.nombre, z]));
   const armada = new Date().toLocaleString("es-AR", {
@@ -84,6 +90,11 @@ export default async function PaginaOrden({
   return (
     <Armazon persona={persona} actual="/orden">
       <main className="hoja-orden">
+        <div className="solo-imprimir encabezado-orden">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src="/marca/secretaria.png" alt="Ciudad SMTucumán. Secretaría de Ambiente y Desarrollo Sustentable" />
+          <strong>Nº {filtro.numero ?? "______________"}</strong>
+        </div>
         <div className="titulo-pagina">
           <h1>
             Orden del {diaCorto(filtro.dia)}
@@ -92,15 +103,26 @@ export default async function PaginaOrden({
           </h1>
         </div>
         <p className="bajada no-imprimir">
-          Los retiros que entran en el recorrido de cada zona el día elegido, para bajar en
-          planilla o imprimir. El día de cada pedido lo calculó el bot con los días de carga de
-          Reglas. Al final van los retiros sin zona: el bot no supo dónde caían y hay que
-          ubicarlos a mano.
+          Los retiros que entran en el recorrido de cada zona el día elegido, y todos los
+          basurales, volcaderos y faltas de recolección pendientes, que siguen saliendo hasta que
+          se marcan como resueltos en Pedidos y reclamos. Al final van los que no tienen zona: el
+          bot no supo dónde caían y hay que ubicarlos a mano.
         </p>
         <p className="solo-imprimir sub-fila">
-          Armada el {armada} desde el panel de Migue Ambiente · {total} pedido
-          {total === 1 ? "" : "s"}
+          Armada el {armada} desde el panel de Migue Ambiente
         </p>
+        {total > 0 && (
+          <p className="resumen-orden">
+            <strong>
+              {total} tarea{total === 1 ? "" : "s"}
+            </strong>
+            {resumirOrden(grupos).map((r) => (
+              <span key={r.clase}>
+                {CLASE_LEGIBLE[r.clase]}: {r.cantidad}
+              </span>
+            ))}
+          </p>
+        )}
 
         {/* Un formulario GET de toda la vida: el filtro queda en la URL, y la
             pantalla se arma en el servidor con lo que dice la URL. */}
@@ -133,9 +155,20 @@ export default async function PaginaOrden({
               ))}
             </select>
           </div>
+          <div>
+            <label htmlFor="numero">Nº de orden (opcional)</label>
+            <input
+              id="numero"
+              name="numero"
+              type="text"
+              maxLength={20}
+              defaultValue={filtro.numero ?? ""}
+              placeholder="Se completa a mano"
+            />
+          </div>
           <label className="casilla">
             <input type="checkbox" name="todos" value="1" defaultChecked={filtro.todos} />
-            También los resueltos y derivados
+            También los retiros resueltos y derivados
           </label>
           <div className="acciones">
             <button type="submit" className="primario">
@@ -143,14 +176,21 @@ export default async function PaginaOrden({
             </button>
             {/* `<a>` y no `<Link>`: es una descarga, no una pantalla. Lleva el
                 mismo filtro que la URL, así baja lo que se está viendo. */}
-            {total > 0 && lectura.error === null ? (
-              <a className="boton" href={`/orden/planilla?${aParametros(filtro)}`}>
-                Bajar planilla (CSV)
-              </a>
-            ) : (
-              <button type="button" disabled>
-                Bajar planilla (CSV)
-              </button>
+            {(
+              [
+                ["documento", "Bajar en Word"],
+                ["planilla", "Bajar planilla (CSV)"],
+              ] as const
+            ).map(([ruta, texto]) =>
+              total > 0 && lectura.error === null ? (
+                <a key={ruta} className="boton" href={`/orden/${ruta}?${aParametros(filtro)}`}>
+                  {texto}
+                </a>
+              ) : (
+                <button key={ruta} type="button" disabled>
+                  {texto}
+                </button>
+              ),
             )}
             <BotonImprimir deshabilitado={total === 0} />
           </div>
@@ -158,7 +198,7 @@ export default async function PaginaOrden({
 
         {dias.length > 0 && (
           <div className="dias-orden no-imprimir">
-            <span className="sub-fila">Próximas órdenes con pedidos en curso:</span>
+            <span className="sub-fila">Próximos días con retiros en curso:</span>
             {dias.map((d) => (
               <Link
                 key={d.dia}
@@ -183,8 +223,8 @@ export default async function PaginaOrden({
         {!lectura.error && grupos.length === 0 && (
           <div className="tarjeta vacio">
             {filtro.zona === SIN_ZONA
-              ? "No hay retiros en curso sin zona. Todos los pedidos de los últimos 30 días tienen su zona."
-              : `No hay retiros en la orden del ${diaCorto(filtro.dia)}${filtro.zona ? ` para ${filtro.zona}` : ""}.`}
+              ? "No hay nada pendiente sin zona."
+              : `No hay tareas en la orden del ${diaCorto(filtro.dia)}${filtro.zona ? ` para ${filtro.zona}` : ""}.`}
           </div>
         )}
 
@@ -192,12 +232,17 @@ export default async function PaginaOrden({
           const zona = g.zona ? zonaPorNombre.get(g.zona) : undefined;
           // Si el día elegido no es de carga para la zona, se avisa: o Reglas
           // cambió después de que el bot calculó el día, o alguien miró otro día.
+          // Sólo si hay retiros: los pendientes no tienen día y salen siempre.
           const fueraDeDia =
-            zona !== undefined && zona.dias.length > 0 && !zona.dias.includes(claveDelDia(filtro.dia));
+            zona !== undefined &&
+            zona.dias.length > 0 &&
+            !zona.dias.includes(claveDelDia(filtro.dia)) &&
+            g.pedidos.some((t) => t.ticket_type === TIPO_RETIRO);
           return (
             <section key={g.zona ?? SIN_ZONA} className="grupo-orden">
               <h2>
-                {g.zona ? `Zona ${g.zona} · ${diaCorto(filtro.dia)}` : "Sin zona · sin día de la orden"}
+                {tituloDeGrupo(g)}
+                {g.zona ? ` · ${diaCorto(filtro.dia)}` : " · hay que ubicarlos a mano"}
                 <span className="cuenta">{g.pedidos.length}</span>
               </h2>
               <p className="sub-fila">
@@ -208,33 +253,38 @@ export default async function PaginaOrden({
                     ]
                       .filter(Boolean)
                       .join(" · ")
-                  : "Retiros en curso de los últimos 30 días que el bot no pudo ubicar en una zona."}
+                  : "El bot no pudo ubicarlos en una zona. De los retiros, los de los últimos 30 días."}
               </p>
               {fueraDeDia && (
                 <div className="aviso atencion no-imprimir">
-                  Según Reglas, el {diaCorto(filtro.dia).split(" ")[0]} no es día de carga de la zona{" "}
-                  {g.zona}. Estos pedidos tomaron el día con los días que había cuando se registraron.
+                  Según Reglas, el {diaCorto(filtro.dia).split(" ")[0]} no es día de carga de{" "}
+                  {tituloDeGrupo(g)}. Estos retiros tomaron el día con los días que había cuando se registraron.
                 </div>
               )}
               <div className="envoltorio-tabla tarjeta">
                 <table className="tabla-orden">
                   <thead>
                     <tr>
-                      <th>N°</th>
-                      {columnas.map((c) => (
+                      <th>Nº</th>
+                      {COLUMNAS_HOJA.map((c) => (
                         <th key={c.titulo}>{c.titulo}</th>
                       ))}
+                      <th className="casillero">Cumplió Sí</th>
+                      <th className="casillero">Cumplió No</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {g.pedidos.map((t, i) => (
+                    {g.tareas.map(({ numero, pedido: t }) => (
                       <tr key={t.id}>
-                        <td className="num">{i + 1}</td>
-                        {columnas.map((c) => {
+                        <td className="num">{numero}</td>
+                        {COLUMNAS_HOJA.map((c) => {
+                          const antes = c.antes?.(t) ?? null;
+                          const marca = c.marca(t);
                           const debajo = c.secundario?.(t) ?? null;
-                          const marca = c.marca?.(t) ?? null;
+                          const notas = c.notas?.(t) ?? null;
                           return (
                             <td key={c.titulo}>
+                              {antes && <span className="origen-orden">{antes}, </span>}
                               {c.esDireccion ? (
                                 <Direccion texto={c.principal(t)} />
                               ) : (
@@ -242,17 +292,24 @@ export default async function PaginaOrden({
                               )}
                               {marca && <div className="marca-orden">{marca}</div>}
                               {debajo && <div className="sub-fila">{debajo}</div>}
+                              {notas && <div className="notas-orden">{notas}</div>}
                             </td>
                           );
                         })}
+                        <td className="casillero" />
+                        <td className="casillero" />
                       </tr>
                     ))}
                   </tbody>
                 </table>
               </div>
+              <p className="solo-imprimir sub-fila">Marcar en los casilleros: Sí (✓) No (✗)</p>
             </section>
           );
         })}
+        <p className="solo-imprimir sub-fila">
+          {REFERENCIAS.map(([sigla, que]) => `${sigla}: ${que}`).join(" · ")}
+        </p>
       </main>
     </Armazon>
   );
