@@ -13,6 +13,7 @@
     "@migue/dominio": "workspace:*",
     "@supabase/ssr": "^0.12.4",
     "@supabase/supabase-js": "^2.112.3",
+    "fflate": "^0.8.3",
     "leaflet": "^1.9.4",
     "next": "^16.3.2",
     "react": "^19.2.8",

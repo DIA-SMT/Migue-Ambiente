@@ -1,6 +1,6 @@
 /**
- * La orden del día: los retiros que entran en el recorrido de cada zona un día
- * dado, para pasárselos a la cuadrilla en una planilla o en papel.
+ * La orden del día: las tareas que tiene que hacer la cuadrilla un día dado,
+ * para pasárselas en Word, en papel o en una planilla.
  *
  * POR QUÉ EXISTE. Desde la 045 cada retiro guarda su zona y el día en que
  * entra en la orden, pero el panel sólo los mostraba de a uno, en la ficha.
@@ -8,28 +8,44 @@
  * El pedido llegó en diciembre de 2026: «un documento con los pedidos por
  * zona».
  *
- * Lo que vive acá es puro —sin base ni React— para que la pantalla, la
+ * EL MODELO ES LA ORDEN DE SERVICIO DEL ÁREA, que llegó el 28/12/2026: una
+ * lista numerada de corrido con el servicio, la ubicación y dos casilleros,
+ * «Cumplió: Sí / No», que la cuadrilla marca a mano. `COLUMNAS_HOJA` la sigue,
+ * y de ahí salen la pantalla, la hoja impresa y el Word (`ordenWord.ts`).
+ *
+ * QUÉ ENTRA, según lo que definió el área el 29/12/2026:
+ *   · los retiros, el día que les calculó el bot y, si no se hicieron, en las
+ *     órdenes siguientes, marcados como atrasados;
+ *   · TODOS los basurales, volcaderos y faltas de recolección pendientes, en
+ *     todas las órdenes hasta que alguien los marque como resueltos. No tienen
+ *     día asignado, y si entraran una sola vez, el que no se hizo ese día se
+ *     perdería.
+ * No entran el barrido ni la limpieza de cestos: el bot no los toma, y el área
+ * decidió no avanzar con eso por ahora. Tampoco quien arroja basura, que es una
+ * multa y no una tarea de la cuadrilla.
+ *
+ * Lo que vive acá es puro —sin base ni React— para que la pantalla, el Word, la
  * planilla y las pruebas usen los mismos pedidos, en el mismo orden y leídos
- * con las mismas funciones. Si la pantalla y el CSV armaran sus filas cada uno
- * por su lado, la cuadrilla podría tener en la mano una lista distinta de la
- * que ve el área.
+ * con las mismas funciones. Si cada uno armara sus filas por su lado, la
+ * cuadrilla podría tener en la mano una lista distinta de la que ve el área.
  *
- * LAS COLUMNAS SON PROVISORIAS. El área todavía no mandó el modelo de su orden
- * de servicio (ver db/README.md, pendientes). Hasta entonces van los datos que
- * el pedido ya guarda y que sirven para ir a buscarlo: dónde, qué, cuánto y a
- * quién preguntar. Cuando llegue el modelo, se cambian `COLUMNAS` (la
- * planilla) y `COLUMNAS_HOJA` (lo que se imprime) y nada más.
- *
- * No va el teléfono: el pedido no guarda uno. En WhatsApp el identificador del
- * chat es el número, pero en Telegram y en el chat web no, y una columna que a
- * veces es un teléfono y a veces un código confunde más de lo que ayuda.
+ * NO VA EL TELÉFONO, aunque el modelo lo lleva: el área lo define más adelante
+ * (ver db/README.md, pendientes). El pedido no guarda uno; en WhatsApp el
+ * identificador del chat es el número, pero en Telegram y en el chat web no, y
+ * una columna que a veces es un teléfono y a veces un código confunde más de lo
+ * que ayuda.
  */
 import { estaCerrado, loQueSeVe, type Ticket } from "./tipos.ts";
 
 /** El tipo de ticket que tiene día de la orden: el retiro no habitual. */
 export const TIPO_RETIRO = "Pedido No Habitual";
 
-/** Valor del filtro de zona para los retiros que el bot no pudo ubicar. */
+/** Los que no tienen día de la orden: van en todas, mientras estén pendientes. */
+export const TIPO_BASURAL = "Basural o Volcadero";
+export const TIPO_FALTA = "Falta de Recolección";
+export const TIPOS_PENDIENTES = [TIPO_BASURAL, TIPO_FALTA] as const;
+
+/** Valor del filtro de zona para los pedidos que el bot no pudo ubicar. */
 export const SIN_ZONA = "sin_zona";
 
 export const CANALES = ["telegram", "whatsapp", "web"] as const;
@@ -48,8 +64,19 @@ export interface FiltroOrden {
   readonly zona: string | null;
   /** Un canal, o null para todos. Qué canales entran lo tiene que decidir el área. */
   readonly canal: CanalOrden | null;
-  /** Con false, sólo los En Proceso: lo que la cuadrilla todavía tiene que ir a buscar. */
+  /**
+   * Con false, sólo los En Proceso: lo que la cuadrilla todavía tiene que ir a
+   * buscar. Con true se suman los retiros de ese día ya resueltos o derivados;
+   * los basurales y las faltas van siempre pendientes, porque no tienen día y
+   * «todos» sería la historia completa.
+   */
   readonly todos: boolean;
+  /**
+   * El «Nº» de la orden de servicio, o null. La numeración la lleva el área y el
+   * panel no la conoce: se escribe acá para que salga en todas las hojas, y si
+   * no se escribe queda el renglón para completarlo a mano.
+   */
+  readonly numero: string | null;
 }
 
 /**
@@ -59,6 +86,14 @@ export interface FiltroOrden {
  */
 export function hoyEnTucuman(ahora: Date = new Date()): string {
   return new Date(ahora.getTime() - 3 * 3_600_000).toISOString().slice(0, 10);
+}
+
+/**
+ * El instante en que termina un día en Tucumán. Un aviso que entró después no
+ * estaba en la orden de ese día, aunque se la mire una semana más tarde.
+ */
+export function finDelDia(dia: string): Date {
+  return new Date(Date.parse(`${dia}T03:00:00Z`) + 86_400_000);
 }
 
 const DIA_ISO = /^\d{4}-\d{2}-\d{2}$/;
@@ -79,22 +114,31 @@ export function leerFiltro(
   const dia = uno(params["dia"]);
   const zona = uno(params["zona"]);
   const canal = uno(params["canal"]);
+  // Sale impreso en un documento oficial: sólo lo que puede tener un número de orden.
+  const numero = uno(params["numero"])?.replace(/[^\p{L}\p{N} ./-]/gu, "").trim().slice(0, 20);
   return {
     dia: dia !== null && DIA_ISO.test(dia) && !Number.isNaN(Date.parse(dia)) ? dia : hoy,
     zona: zona === null ? null : zona.slice(0, 60),
     canal: (CANALES as readonly string[]).includes(canal ?? "") ? (canal as CanalOrden) : null,
     todos: uno(params["todos"]) === "1",
+    numero: numero || null,
   };
 }
 
-/** Los parámetros de vuelta a la URL, para la planilla y los enlaces de días. */
+/** Los parámetros de vuelta a la URL, para las descargas y los enlaces de días. */
 export function aParametros(f: FiltroOrden): string {
   const p = new URLSearchParams({ dia: f.dia });
   if (f.zona !== null) p.set("zona", f.zona);
   if (f.canal !== null) p.set("canal", f.canal);
   if (f.todos) p.set("todos", "1");
+  if (f.numero !== null) p.set("numero", f.numero);
   return p.toString();
 }
+
+const MES = [
+  "enero", "febrero", "marzo", "abril", "mayo", "junio",
+  "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre",
+];
 
 const DIA_SEMANA = ["domingo", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado"];
 
@@ -103,6 +147,12 @@ export function diaCorto(iso: string): string {
   const [a, m, d] = iso.split("-").map(Number) as [number, number, number];
   const dia = DIA_SEMANA[new Date(Date.UTC(a, m - 1, d, 12)).getUTCDay()];
   return `${dia} ${String(d).padStart(2, "0")}/${String(m).padStart(2, "0")}`;
+}
+
+/** «martes 22 de diciembre de 2026», para el título del documento. */
+export function diaLargo(iso: string): string {
+  const [a, m, d] = iso.split("-").map(Number) as [number, number, number];
+  return `${diaCorto(iso).split(" ")[0]} ${d} de ${MES[m - 1]} de ${a}`;
 }
 
 /**
@@ -131,17 +181,49 @@ const VEREDICTO_LEGIBLE: Record<string, string> = {
 };
 
 /**
- * ¿Entra en la orden con este filtro? Lo mismo para las dos listas —la del día
- * y la de sin zona— y para la pantalla y la planilla.
+ * ¿Entra este RETIRO en la orden con este filtro? Lo mismo para las dos listas
+ * —la del día y la de sin zona— y para la pantalla, el Word y la planilla.
  */
 export function entraEnLaOrden(t: Ticket, f: FiltroOrden): boolean {
   if (t.ticket_type !== TIPO_RETIRO) return false;
   if (f.canal !== null && t.channel !== f.canal) return false;
-  // «Derivado» no está cerrado para la bandeja —sigue esperando algo—, pero no
-  // lo va a buscar esta cuadrilla. Por eso el criterio es «En Proceso» y no
-  // `!estaCerrado`.
-  if (!f.todos && (t.status !== "En Proceso" || estaCerrado(t))) return false;
+  if (!f.todos && !estaPendiente(t)) return false;
   return true;
+}
+
+/** ¿Entra este basural, volcadero o falta de recolección? Sólo si sigue pendiente. */
+export function entraComoPendiente(t: Ticket, f: FiltroOrden): boolean {
+  if (!(TIPOS_PENDIENTES as readonly string[]).includes(t.ticket_type)) return false;
+  if (f.canal !== null && t.channel !== f.canal) return false;
+  if (new Date(t.created_at) >= finDelDia(f.dia)) return false;
+  return estaPendiente(t);
+}
+
+/**
+ * Hasta qué día, sin contarlo, un retiro cuenta como atrasado en una orden.
+ *
+ * No es sólo «antes del día de la orden»: el martes se arma la del miércoles, y
+ * a esa hora los retiros del martes todavía se están haciendo. Si entraran,
+ * mañana iría a buscarlos otra cuadrilla. Atrasado es el de un día que ya pasó.
+ */
+export function corteDeAtrasados(dia: string, hoy: string): string {
+  return dia < hoy ? dia : hoy;
+}
+
+/** ¿Es un retiro de un día anterior que sigue sin hacerse? */
+export function entraComoAtrasado(t: Ticket, f: FiltroOrden): boolean {
+  if (t.ticket_type !== TIPO_RETIRO) return false;
+  if (f.canal !== null && t.channel !== f.canal) return false;
+  return !!t.pickup_date && t.pickup_date < f.dia && estaPendiente(t);
+}
+
+/**
+ * «Derivado» no está cerrado para la bandeja —sigue esperando algo—, pero no lo
+ * va a buscar esta cuadrilla. Por eso el criterio es «En Proceso» y no
+ * `!estaCerrado`.
+ */
+function estaPendiente(t: Ticket): boolean {
+  return t.status === "En Proceso" && !estaCerrado(t);
 }
 
 /** Un grupo de la orden: una zona, o los que no tienen. */
@@ -161,28 +243,46 @@ function compararParaRecorrido(a: Ticket, b: Ticket): number {
   return (a.address ?? "").localeCompare(b.address ?? "", "es", { numeric: true });
 }
 
+/** Lo que se leyó de la base para armar la orden (`app/orden/consulta.ts`). */
+export interface ListasDeLaOrden {
+  /** Los retiros del día elegido. */
+  readonly delDia: readonly Ticket[];
+  /** Los retiros de días que ya pasaron y siguen sin hacerse. */
+  readonly atrasados: readonly Ticket[];
+  /** Los retiros sin zona, que por eso tampoco tienen día. */
+  readonly sinZona: readonly Ticket[];
+  /** Los basurales, volcaderos y faltas de recolección sin resolver. */
+  readonly pendientes: readonly Ticket[];
+}
+
 /**
  * Arma los grupos: una por zona, en el orden en que vienen las zonas, y al
- * final «sin zona».
+ * final «sin zona». Dentro de cada zona, los retiros y los pendientes van
+ * mezclados por barrio y dirección: a la cuadrilla le sirve la cuadra, no el
+ * tipo de tarea.
  *
- * Un pedido del día con una zona que ya no existe en Reglas (la renombraron)
- * no se pierde: forma su propio grupo con el nombre que tenía.
+ * Un pedido con una zona que ya no existe en Reglas (la renombraron) no se
+ * pierde: forma su propio grupo con el nombre que tenía.
  *
- * `sinZona` va aparte porque no tiene día: el bot no supo dónde caía —una
- * esquina, un pin impreciso, una dirección que el mapa no encontró— y por lo
- * tanto tampoco le dijo un día. Alguien del área tiene que ubicarlos a mano, y
- * por eso salen en todas las órdenes hasta que alguien los mueva.
+ * Los `sinZona` van aparte porque no tienen día: el bot no supo dónde caían
+ * —una esquina, un pin impreciso, una dirección que el mapa no encontró— y por
+ * lo tanto tampoco les dijo un día. Alguien del área tiene que ubicarlos a mano,
+ * y por eso salen en todas las órdenes hasta que alguien los mueva.
  */
 export function agruparOrden(
-  delDia: readonly Ticket[],
-  sinZona: readonly Ticket[],
+  listas: ListasDeLaOrden,
   nombresDeZonas: readonly string[],
   f: FiltroOrden,
 ): GrupoOrden[] {
   const grupos: GrupoOrden[] = [];
+  const pendientes = listas.pendientes.filter((t) => entraComoPendiente(t, f));
 
   if (f.zona !== SIN_ZONA) {
-    const propios = delDia.filter((t) => entraEnLaOrden(t, f) && t.pickup_date === f.dia);
+    const propios = [
+      ...listas.delDia.filter((t) => entraEnLaOrden(t, f) && t.pickup_date === f.dia),
+      ...listas.atrasados.filter((t) => entraComoAtrasado(t, f)),
+      ...pendientes,
+    ];
     const zonas = [...nombresDeZonas];
     for (const t of propios) {
       if (t.zone && !zonas.includes(t.zone)) zonas.push(t.zone);
@@ -195,8 +295,8 @@ export function agruparOrden(
   }
 
   if (f.zona === null || f.zona === SIN_ZONA) {
-    const pedidos = sinZona
-      .filter((t) => entraEnLaOrden(t, f) && !t.zone)
+    const pedidos = [...listas.sinZona.filter((t) => entraEnLaOrden(t, f)), ...pendientes]
+      .filter((t) => !t.zone)
       // Los más viejos primero: son los que más esperan que alguien los ubique.
       .sort((a, b) => a.created_at.localeCompare(b.created_at));
     if (pedidos.length > 0) grupos.push({ zona: null, pedidos });
@@ -205,12 +305,80 @@ export function agruparOrden(
   return grupos;
 }
 
+/** Cómo se titula un grupo en la pantalla, en el papel y en el Word. */
+export function tituloDeGrupo(g: GrupoOrden): string {
+  if (g.zona === null) return "Sin zona";
+  return /^zona\b/i.test(g.zona) ? g.zona : `Zona ${g.zona}`;
+}
+
+/** Una tarea con su número en la orden. */
+export interface Tarea {
+  readonly numero: string;
+  readonly pedido: Ticket;
+}
+
+/**
+ * Las tareas numeradas DE CORRIDO en toda la orden, como en el modelo del área:
+ * «la 34» tiene que ser una sola, aunque cada zona vaya en su hoja.
+ */
+export function numerar(grupos: readonly GrupoOrden[]): (GrupoOrden & { readonly tareas: readonly Tarea[] })[] {
+  let n = 0;
+  return grupos.map((g) => ({
+    ...g,
+    tareas: g.pedidos.map((pedido) => ({ numero: String(++n).padStart(2, "0"), pedido })),
+  }));
+}
+
 // Cada dato, una vez. La planilla y la hoja los combinan distinto, pero leen
 // lo mismo: si la hoja dijera «retiro parcial» y la planilla no, la cuadrilla
 // y el área estarían mirando pedidos distintos.
 
 /** Los primeros ocho caracteres: alcanzan para encontrarlo en el buscador de «Pedidos y reclamos». */
 const codigo = (t: Ticket) => t.id.slice(0, 8);
+
+/** De qué es la tarea. Es lo que se cuenta en el resumen de la orden. */
+export type ClaseDeTarea = "rnh" | "basural" | "volcadero" | "basural_o_volcadero" | "falta";
+
+/** El orden es el del resumen. */
+export const CLASE_LEGIBLE: Readonly<Record<ClaseDeTarea, string>> = {
+  rnh: "RNH",
+  falta: "Falta de recolección",
+  basural: "Basural",
+  volcadero: "Volcadero",
+  // La visión no pudo decir cuál de los dos es, o el vecino no mandó foto.
+  basural_o_volcadero: "Basural o volcadero",
+};
+
+export function claseDeTarea(t: Ticket): ClaseDeTarea {
+  if (t.ticket_type === TIPO_FALTA) return "falta";
+  if (t.ticket_type !== TIPO_BASURAL) return "rnh";
+  return t.waste_type === "basural" || t.waste_type === "volcadero" ? t.waste_type : "basural_o_volcadero";
+}
+
+/** Cuántas tareas hay de cada clase, sin las que no tienen ninguna. */
+export function resumirOrden(
+  grupos: readonly GrupoOrden[],
+): { readonly clase: ClaseDeTarea; readonly cantidad: number }[] {
+  const clases = grupos.flatMap((g) => g.pedidos.map(claseDeTarea));
+  return (Object.keys(CLASE_LEGIBLE) as ClaseDeTarea[])
+    .map((clase) => ({ clase, cantidad: clases.filter((c) => c === clase).length }))
+    .filter((r) => r.cantidad > 0);
+}
+/**
+ * El servicio, con las palabras del modelo: «RNH escombros · 3 bolsas»,
+ * «Volcadero», «Falta de recolección · hace 3 días».
+ */
+function servicio(t: Ticket): string {
+  const clase = claseDeTarea(t);
+  if (clase === "rnh") {
+    // «RNH otro» no dice nada: el tipo sin nombre queda como RNH a secas.
+    const que = t.waste_type === "otro" ? null : residuo(t)?.toLowerCase();
+    return [["RNH", que].filter(Boolean).join(" "), t.quantity].filter(Boolean).join(" · ");
+  }
+  const dias = clase === "falta" ? t.days_without_service : null;
+  return dias ? `${CLASE_LEGIBLE.falta} · hace ${dias} día${dias === 1 ? "" : "s"}` : CLASE_LEGIBLE[clase];
+}
+
 const residuo = (t: Ticket) => (t.waste_type ? (RESIDUO_LEGIBLE[t.waste_type] ?? t.waste_type) : null);
 const parcial = (t: Ticket) => (t.partial_pickup || t.exceeds_limit ? "sí, excede el límite" : null);
 const canal = (t: Ticket) => (t.channel ? (CANAL_LEGIBLE[t.channel as CanalOrden] ?? t.channel) : null);
@@ -260,8 +428,10 @@ export const COLUMNAS: readonly Columna[] = [
   { titulo: "Revisar la dirección", valor: sinVerificar },
   { titulo: "Dirección corregida", valor: (t) => direccionCorregida(t)?.cuando ?? null },
   { titulo: "Dirección anterior", valor: (t) => t.previous_address ?? null },
+  { titulo: "Servicio", valor: (t) => CLASE_LEGIBLE[claseDeTarea(t)] },
   { titulo: "Residuo", valor: residuo },
   { titulo: "Cantidad", valor: (t) => t.quantity },
+  { titulo: "Días sin servicio", valor: (t) => t.days_without_service },
   { titulo: "Retiro parcial", valor: parcial },
   { titulo: "Vecino", valor: (t) => t.user_name },
   { titulo: "Canal", valor: canal },
@@ -279,50 +449,90 @@ export const COLUMNAS: readonly Columna[] = [
 ];
 
 /**
- * Una columna de la hoja —la pantalla y lo que se imprime—: un dato principal
- * y, debajo, otro que lo completa.
+ * Las notas, como entran en un renglón de papel: sin lo que ya dice la marca del
+ * retiro parcial y sin el relato entero del vecino, que puede tener 600
+ * caracteres. Completas están en la ficha y en la planilla.
+ */
+const TOPE_NOTAS = 160;
+function notasCortas(t: Ticket): string | null {
+  const limpias = (t.notes ?? "").replace(/^Retiro parcial:[^.]*\.\s*/, "").replace(/\s+/g, " ").trim();
+  if (limpias === "") return null;
+  return limpias.length <= TOPE_NOTAS ? limpias : `${limpias.slice(0, TOPE_NOTAS - 1).trimEnd()}…`;
+}
+
+/** Por dónde entró, con la abreviatura del modelo: «Wsp, España 1881». */
+const CANAL_EN_LA_HOJA: Record<CanalOrden, string> = { whatsapp: "Wsp", telegram: "Telegram", web: "Chat web" };
+const origen = (t: Ticket) => (t.channel ? (CANAL_EN_LA_HOJA[t.channel as CanalOrden] ?? t.channel) : null);
+
+/**
+ * Las siglas del pie, las cuatro del modelo. A.C. y CMA no salen del bot, pero
+ * el área completa el Word con las tareas que le llegan por esos lados.
+ */
+export const REFERENCIAS: readonly (readonly [string, string])[] = [
+  ["RNH", "residuos no habituales"],
+  ["Wsp", "WhatsApp"],
+  ["A.C.", "Atención Ciudadana"],
+  ["CMA", "Centro de Monitoreo Ambiental"],
+];
+
+/**
+ * Una columna de la hoja: un dato principal y, debajo, lo que lo completa.
  *
- * La hoja junta de a dos lo que la planilla separa: con una columna por dato
- * eran diecisiete, y en una A4 apaisada quedaban tan angostas que una
- * dirección ocupaba cuatro renglones. Lo que sobra en papel —la zona y el día,
- * que van en el título del grupo; las coordenadas; cuándo entró— queda sólo en
- * la planilla.
+ * Son las dos del modelo; el número y los casilleros de «Cumplió» no salen del
+ * pedido y los dibuja cada uno. Lo que el modelo no lleva —el nombre del vecino,
+ * la foto, el vencimiento— queda en la planilla: es un papel que anda en la
+ * calle, y no hace falta que diga quién lo pidió. Lo que sí va aunque el modelo
+ * no lo tenga es lo que cambia la salida: que la dirección esté sin verificar o
+ * corregida, que haya más de lo que entra, y las notas.
  */
 export interface ColumnaHoja {
   readonly titulo: string;
+  /** Va adelante del principal, en gris: por dónde entró. */
+  readonly antes?: (t: Ticket) => string | null;
   readonly principal: (t: Ticket) => string | null;
+  /**
+   * Lo que hay que ver antes de salir: va en negrita, también en el papel. Recibe
+   * el día de la orden porque «atrasado» depende de cuál se está mirando.
+   */
+  readonly marca: (t: Ticket, dia: string) => string | null;
   readonly secundario?: (t: Ticket) => string | null;
-  /** Lo que hay que ver antes de salir: va en negrita, también en el papel. */
-  readonly marca?: (t: Ticket) => string | null;
+  /** En su propio renglón: pegadas al código y al barrio, nadie las lee. */
+  readonly notas?: (t: Ticket) => string | null;
   /** El dato principal es una dirección, que puede traer el enlace de un mapa. */
   readonly esDireccion?: boolean;
-  /** Sólo cuando se piden también los cerrados: si no, dice «En Proceso» en todas las filas. */
-  readonly soloConTodos?: boolean;
 }
 
+const juntar = (partes: readonly (string | null | undefined)[]) => partes.filter(Boolean).join(" · ") || null;
+
 export const COLUMNAS_HOJA: readonly ColumnaHoja[] = [
-  { titulo: "Código", principal: codigo },
   {
-    titulo: "Dirección",
-    principal: (t) => t.address,
+    titulo: "Deficiencia detectada: servicio",
+    principal: servicio,
+    marca: (t, dia) =>
+      juntar([
+        t.pickup_date && t.pickup_date < dia ? `atrasado: era para el ${diaCorto(t.pickup_date)}` : null,
+        t.status !== "En Proceso" ? t.status.toLowerCase() : null,
+        parcial(t) ? "retiro parcial: excede el límite" : null,
+        // Puede encontrar más de lo que entra, o escombro suelto (049).
+        t.photo_mismatch,
+      ]),
+  },
+  {
+    titulo: "Ubicación de la falta de servicio",
+    antes: origen,
+    principal: (t) => t.address || "Sin ubicación",
+    marca: (t) => juntar([sinVerificar(t), corregida(t)]),
     secundario: (t) =>
-      [t.neighborhood, t.district != null ? `distrito ${t.district}` : null].filter(Boolean).join(" · ") || null,
-    marca: (t) => [sinVerificar(t), corregida(t)].filter(Boolean).join(" · ") || null,
+      juntar([
+        t.neighborhood,
+        t.district != null ? `distrito ${t.district}` : null,
+        `entró el ${fechaYHora(t.created_at).slice(0, 5)}`,
+        // Con el código se vuelve del papel al pedido, para marcarlo resuelto.
+        `cód. ${codigo(t)}`,
+      ]),
+    notas: notasCortas,
     esDireccion: true,
   },
-  {
-    titulo: "Qué",
-    principal: (t) => [residuo(t), t.quantity].filter(Boolean).join(" · ") || null,
-    secundario: (t) => (parcial(t) ? "excede el límite: retiro parcial" : null),
-  },
-  { titulo: "Vecino", principal: (t) => t.user_name, secundario: canal },
-  { titulo: "Foto", principal: foto, secundario: (t) => loQueSeVe(t) },
-  // Va también en papel: es lo que la cuadrilla tiene que saber antes de
-  // llegar —que puede encontrar más de lo que entra, o escombro suelto—.
-  { titulo: "La foto no coincide", principal: (t) => t.photo_mismatch ?? null },
-  { titulo: "Vence", principal: (t) => fechaYHora(t.sla_deadline) || null },
-  { titulo: "Estado", principal: (t) => t.status, soloConTodos: true },
-  { titulo: "Notas", principal: (t) => t.notes },
 ];
 
 /**
@@ -360,8 +570,8 @@ export function planillaCsv(grupos: readonly GrupoOrden[]): string {
   return `\uFEFF${[encabezado, ...filas].join("\r\n")}\r\n`;
 }
 
-/** «orden-2026-12-22-zona-norte.csv»: que se entienda qué es sin abrirlo. */
-export function nombreDePlanilla(f: FiltroOrden): string {
+/** «orden-2026-12-22-zona-norte.docx»: que se entienda qué es sin abrirlo. */
+export function nombreDeArchivo(f: FiltroOrden, extension: "csv" | "docx"): string {
   const zona =
     f.zona === null
       ? "todas"
@@ -373,10 +583,10 @@ export function nombreDePlanilla(f: FiltroOrden): string {
             .toLowerCase()
             .replace(/[^a-z0-9]+/g, "-")
             .replace(/^-|-$/g, "") || "zona";
-  return `orden-${f.dia}-${zona}${f.canal ? `-${f.canal}` : ""}.csv`;
+  return `orden-${f.dia}-${zona}${f.canal ? `-${f.canal}` : ""}.${extension}`;
 }
 
-/** Los días que tienen pedidos en curso, con cuántos por zona: para saltar a uno. */
+/** Los días que tienen retiros en curso, con cuántos por zona: para saltar a uno. */
 export interface DiaConPedidos {
   readonly dia: string;
   readonly porZona: readonly { readonly zona: string; readonly cantidad: number }[];
