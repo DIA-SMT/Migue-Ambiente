@@ -43,7 +43,7 @@ const CASOS: ReadonlyArray<readonly [string, readonly Intencion[]]> = [
   ["cuantas bolsas de escombros retiran gratis?", ["consulta_libre"]],
 
   // Fuera de alcance
-  ["cuanto sale renovar el registro de conducir", ["no_entendido", "consulta_libre"]],
+  ["cuanto sale renovar el registro de conducir", ["fuera_de_alcance"]],
   ["asdkjhasd qwe", ["no_entendido"]],
 
   // Ambiguo de verdad: puede leerse como consulta o como pedido de coordinación.
@@ -109,6 +109,7 @@ describe(
         "consulta_libre",
         "saludo",
         "despedida",
+        "fuera_de_alcance",
         "no_entendido",
       ];
       for (const mensaje of ["reciclar", "?", "el arbol", "aiuda"]) {

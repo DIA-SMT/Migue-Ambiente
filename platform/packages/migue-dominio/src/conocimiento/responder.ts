@@ -98,7 +98,9 @@ async function expandirConsulta(
   try {
     const r = await chat({
       modelo,
-      maxTokens: 120,
+      // Sin razonar: son doce palabras sueltas, y hay un vecino esperando detrás.
+      maxTokens: 300,
+      razonamiento: "ninguno",
       temperatura: 0,
       timeoutMs: 8_000,
       // Menos reintentos que en la síntesis: si la expansión demora, conviene
@@ -176,8 +178,8 @@ export async function responderConsulta(
     };
   }
 
-  const modeloRouter = leerConfig(catalogo, "modelo_router", "openai/gpt-4o-mini");
-  const modeloRespuesta = leerConfig(catalogo, "modelo_respuesta", "anthropic/claude-haiku-4.5");
+  const modeloRouter = leerConfig(catalogo, "modelo_router", "anthropic/claude-haiku-5.5");
+  const modeloRespuesta = leerConfig(catalogo, "modelo_respuesta", "anthropic/claude-sonnet-5.6");
   const umbral = Number(leerConfig(catalogo, "umbral_confianza", 0.55));
   const maxFragmentos = Number(leerConfig(catalogo, "max_fragmentos_contexto", 8));
   const expansionActiva = leerConfig(catalogo, "expansion_consulta_activa", true) === true;
@@ -235,7 +237,12 @@ export async function responderConsulta(
   try {
     const r = await chat({
       modelo: modeloRespuesta,
-      maxTokens: 600,
+      // El cupo incluye lo que razona. Con «bajo», claude-sonnet-5.6 usó como
+      // mucho 388 en la medición del 29/12/2026; el margen es para las consultas
+      // con más material, porque una respuesta cortada le llega al vecino como
+      // «no tengo esa información».
+      maxTokens: 2000,
+      razonamiento: "bajo",
       // 0.3 y no 0.2: la fidelidad al contexto la garantiza la REGLA ABSOLUTA
       // del prompt, no la temperatura, y el pelín de soltura es lo que pide el
       // estilo nuevo. El router y la expansión siguen en 0: ahí no hay tono.

@@ -274,7 +274,7 @@ export async function evaluarFoto(
   llamar: typeof chat = chat,
 ): Promise<VeredictoFoto> {
   const modelo = String(
-    leerConfig(catalogo, "modelo_vision", "anthropic/claude-haiku-4.5"),
+    leerConfig(catalogo, "modelo_vision", "anthropic/claude-haiku-5.5"),
   ).trim();
   if (modelo === "") return VEREDICTO_NO_EVALUADO;
   if (imagen.datos.length === 0 || imagen.datos.length > MAX_BYTES) {
@@ -301,9 +301,13 @@ export async function evaluarFoto(
     const r = await llamar({
       modelo,
       mensajes,
-      // El retiro pide dos datos más; sin este margen, una respuesta cortada
-      // es un JSON roto y el veredicto entero queda `no_evaluada`.
-      maxTokens: contexto.flujo === "retiro_no_habitual" ? 260 : 200,
+      // Con margen: una respuesta cortada es un JSON roto y el veredicto entero
+      // queda `no_evaluada`. La más larga de la medición usó 135.
+      maxTokens: 500,
+      // Sin razonar, y no por ahorrar: en la medición del 29/12/2026, con fotos
+      // inventadas, claude-haiku-5.5 acertó 42 de 42 así y 37 de 42 razonando
+      // poco, tardando el doble.
+      razonamiento: "ninguno",
       temperatura: 0,
       json: true,
       // Hay un vecino esperando en el chat y el fallback es inocuo: un timeout

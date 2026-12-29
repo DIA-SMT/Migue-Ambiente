@@ -24,10 +24,43 @@ export interface MensajeChat {
   readonly content: string | readonly ParteDeMensaje[];
 }
 
+/**
+ * Cuánto piensa el modelo antes de contestar.
+ *
+ * Los modelos de 2026 razonan por defecto, y lo que razonan sale del MISMO cupo
+ * que la respuesta (`maxTokens`). Con un cupo chico lo gastan entero pensando y
+ * devuelven un texto vacío o un JSON cortado, sin ningún error. Medido el
+ * 29/12/2026 al pasar a claude-haiku-5.5 sin fijar esto: el router no clasificó
+ * 22 de 53 mensajes con su cupo de 80, y la visión no evaluó 26 de 42 fotos.
+ * Por eso cada tarea dice cuánto razona, en vez de quedar atada a lo que traiga
+ * el modelo que alguien elija desde el panel.
+ *
+ * A un modelo que no razona no le cambia nada: lo ignora.
+ */
+export type Razonamiento = "ninguno" | "bajo";
+
+const ESFUERZO: Readonly<Record<Razonamiento, string>> = { ninguno: "none", bajo: "low" };
+
+/**
+ * El cupo mínimo cuando se pidió no razonar y el modelo razona igual. Lo más que
+ * gastó claude-sonnet-5.6 en una foto, con razonamiento bajo, fueron 657.
+ */
+const CUPO_SI_RAZONA_SIEMPRE = 1500;
+
+/**
+ * Modelos que rechazaron «ninguno» desde que arrancó el proceso, para no pagar
+ * el rechazo en cada mensaje. En memoria alcanza: si se pierde, se aprende de
+ * nuevo con una llamada.
+ */
+const razonanSiempre = new Set<string>();
+
 export interface OpcionesChat {
   readonly modelo: string;
   readonly mensajes: readonly MensajeChat[];
+  /** Tope de lo que escribe el modelo, INCLUIDO lo que razona. */
   readonly maxTokens?: number;
+  /** Sin esto, el modelo razona lo que traiga por defecto. */
+  readonly razonamiento?: Razonamiento;
   readonly temperatura?: number;
   /** Pide que la respuesta sea un objeto JSON. Lo usa el router de intención. */
   readonly json?: boolean;
@@ -84,6 +117,34 @@ function clave(): string {
 const esperar = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 export async function chat(opciones: OpcionesChat): Promise<RespuestaChat> {
+  if (opciones.razonamiento !== "ninguno") return conReintentos(opciones);
+  if (razonanSiempre.has(opciones.modelo)) return conReintentos(razonandoPoco(opciones));
+
+  // Hay modelos que no dejan apagar el razonamiento y contestan 400
+  // (claude-sonnet-5.6, gemini-3.8-flash). El modelo se elige desde el panel, así
+  // que sin este segundo intento bastaría con cargar uno de esos para que
+  // fallaran todas las fotos sin que nadie se entere. Se mira el código y no el
+  // texto del error, que es de OpenRouter y puede cambiar: si el 400 era por otra
+  // cosa, el segundo intento falla igual y sale ese error.
+  try {
+    return await conReintentos(opciones);
+  } catch (error) {
+    if (!(error instanceof ErrorDeIA) || error.estado !== 400) throw error;
+    const respuesta = await conReintentos(razonandoPoco(opciones));
+    razonanSiempre.add(opciones.modelo);
+    return respuesta;
+  }
+}
+
+function razonandoPoco(opciones: OpcionesChat): OpcionesChat {
+  return {
+    ...opciones,
+    razonamiento: "bajo",
+    maxTokens: Math.max(opciones.maxTokens ?? 0, CUPO_SI_RAZONA_SIEMPRE),
+  };
+}
+
+async function conReintentos(opciones: OpcionesChat): Promise<RespuestaChat> {
   const timeoutMs = opciones.timeoutMs ?? TIMEOUT_POR_DEFECTO_MS;
   const maxReintentos = opciones.reintentos ?? REINTENTOS_POR_DEFECTO;
 
@@ -133,8 +194,12 @@ async function unaLlamada(opciones: OpcionesChat, timeoutMs: number): Promise<Re
         max_tokens: opciones.maxTokens ?? 700,
         // 0.2 y no 0: algo de variación evita respuestas acartonadas, pero
         // sigue siendo bajo porque acá no queremos creatividad sino fidelidad
-        // al contexto.
+        // al contexto. Los modelos nuevos ya no la aceptan, y OpenRouter no se
+        // la pasa: se sigue mandando para los que sí.
         temperature: opciones.temperatura ?? 0.2,
+        ...(opciones.razonamiento
+          ? { reasoning: { effort: ESFUERZO[opciones.razonamiento] } }
+          : {}),
         ...(opciones.json ? { response_format: { type: "json_object" } } : {}),
         // Pide el costo real de la llamada en la respuesta, en vez de estimarlo
         // desde una tabla de precios que se desactualiza.

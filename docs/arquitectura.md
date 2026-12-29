@@ -225,6 +225,15 @@ de [`nucleo/_puertos.ts`](../platform/packages/migue-dominio/src/nucleo/_puertos
   pedido de hablar con una persona) y, si no alcanza, le pregunta al modelo de
   `modelo_router`. Con la intención y la
   confianza, `decidir()` elige qué hacer.
+- **Cuánto razona cada modelo lo fija el código, no el panel.** Los modelos de
+  2026 razonan antes de contestar y lo descuentan del mismo cupo que la
+  respuesta: con un cupo chico devuelven un texto vacío, sin error. Por eso cada
+  tarea declara su razonamiento y su cupo
+  ([`ia/cliente.ts`](../platform/packages/migue-dominio/src/ia/cliente.ts)):
+  poco para clasificar y redactar, nada para ampliar la búsqueda y mirar fotos.
+  A un modelo que no deja apagarlo se le pide poco. Así se puede cambiar de
+  modelo sin tocar el código, aunque conviene medirlo antes con
+  [`medir-clasificador.mjs`](../platform/packages/migue-dominio/herramientas/medir-clasificador.mjs).
 - **El conocimiento** ([`conocimiento/`](../platform/packages/migue-dominio/src/conocimiento))
   busca con la función `buscar_conocimiento` de la base (texto completo en
   español sin tildes, más tolerancia a errores de tipeo) en una escala de
@@ -377,7 +386,8 @@ Hay dos momentos distintos, y conviene no confundirlos:
    tabla), [`vision.ts`](../platform/bots/migue-ambiente/src/vision.ts) baja los
    bytes del canal y se los pasa al modelo de `modelo_vision`. El veredicto queda
    en el ticket. Nunca bloquea: si algo falla, el veredicto es `no_evaluada` y el
-   trámite sigue. Vaciar `modelo_vision` en el panel apaga la visión.
+   trámite sigue. Vaciar `modelo_vision` apaga la visión; se hace en
+   Supabase, porque el panel lo muestra de sólo lectura.
    En el retiro, la misma llamada estima además cuánto se ve (bolsas, metros
    cúbicos o unidades) y si está embolsado, suelto o mixto. Al cerrar el
    trámite, [`reglas/fotoYDeclarado.ts`](../platform/packages/migue-dominio/src/reglas/fotoYDeclarado.ts)

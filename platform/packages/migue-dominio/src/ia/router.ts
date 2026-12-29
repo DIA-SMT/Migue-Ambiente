@@ -379,12 +379,17 @@ export async function clasificar(
     return { ...base, intencion: atajo, confianza: 1, porAtajo: true };
   }
 
-  const modelo = leerConfig(catalogo, "modelo_router", "openai/gpt-4o-mini");
+  const modelo = leerConfig(catalogo, "modelo_router", "anthropic/claude-haiku-5.5");
 
   try {
     const r = await chat({
       modelo,
-      maxTokens: 80,
+      // Razonar poco y no nada: en la medición del 29/12/2026, claude-haiku-5.5
+      // acertó 159 de 159 así y 153 de 159 sin razonar, porque dudaba de más en
+      // frases como «pasaron y me dejaron la bolsa». El cupo es para lo que
+      // piensa; la respuesta son veinte tokens.
+      maxTokens: 1000,
+      razonamiento: "bajo",
       temperatura: 0,
       // Más corto que la síntesis: si el router demora, todo lo demás se
       // retrasa detrás de él.
