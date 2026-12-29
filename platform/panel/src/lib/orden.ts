@@ -14,7 +14,8 @@
  * y de ahí salen la pantalla, la hoja impresa y el Word (`ordenWord.ts`).
  *
  * QUÉ ENTRA, según lo que definió el área el 29/12/2026:
- *   · los retiros, el día que les calculó el bot;
+ *   · los retiros, el día que les calculó el bot y, si no se hicieron, en las
+ *     órdenes siguientes, marcados como atrasados;
  *   · TODOS los basurales, volcaderos y faltas de recolección pendientes, en
  *     todas las órdenes hasta que alguien los marque como resueltos. No tienen
  *     día asignado, y si entraran una sola vez, el que no se hizo ese día se
@@ -199,6 +200,24 @@ export function entraComoPendiente(t: Ticket, f: FiltroOrden): boolean {
 }
 
 /**
+ * Hasta qué día, sin contarlo, un retiro cuenta como atrasado en una orden.
+ *
+ * No es sólo «antes del día de la orden»: el martes se arma la del miércoles, y
+ * a esa hora los retiros del martes todavía se están haciendo. Si entraran,
+ * mañana iría a buscarlos otra cuadrilla. Atrasado es el de un día que ya pasó.
+ */
+export function corteDeAtrasados(dia: string, hoy: string): string {
+  return dia < hoy ? dia : hoy;
+}
+
+/** ¿Es un retiro de un día anterior que sigue sin hacerse? */
+export function entraComoAtrasado(t: Ticket, f: FiltroOrden): boolean {
+  if (t.ticket_type !== TIPO_RETIRO) return false;
+  if (f.canal !== null && t.channel !== f.canal) return false;
+  return !!t.pickup_date && t.pickup_date < f.dia && estaPendiente(t);
+}
+
+/**
  * «Derivado» no está cerrado para la bandeja —sigue esperando algo—, pero no lo
  * va a buscar esta cuadrilla. Por eso el criterio es «En Proceso» y no
  * `!estaCerrado`.
@@ -228,6 +247,8 @@ function compararParaRecorrido(a: Ticket, b: Ticket): number {
 export interface ListasDeLaOrden {
   /** Los retiros del día elegido. */
   readonly delDia: readonly Ticket[];
+  /** Los retiros de días que ya pasaron y siguen sin hacerse. */
+  readonly atrasados: readonly Ticket[];
   /** Los retiros sin zona, que por eso tampoco tienen día. */
   readonly sinZona: readonly Ticket[];
   /** Los basurales, volcaderos y faltas de recolección sin resolver. */
@@ -259,6 +280,7 @@ export function agruparOrden(
   if (f.zona !== SIN_ZONA) {
     const propios = [
       ...listas.delDia.filter((t) => entraEnLaOrden(t, f) && t.pickup_date === f.dia),
+      ...listas.atrasados.filter((t) => entraComoAtrasado(t, f)),
       ...pendientes,
     ];
     const zonas = [...nombresDeZonas];
@@ -468,8 +490,11 @@ export interface ColumnaHoja {
   /** Va adelante del principal, en gris: por dónde entró. */
   readonly antes?: (t: Ticket) => string | null;
   readonly principal: (t: Ticket) => string | null;
-  /** Lo que hay que ver antes de salir: va en negrita, también en el papel. */
-  readonly marca: (t: Ticket) => string | null;
+  /**
+   * Lo que hay que ver antes de salir: va en negrita, también en el papel. Recibe
+   * el día de la orden porque «atrasado» depende de cuál se está mirando.
+   */
+  readonly marca: (t: Ticket, dia: string) => string | null;
   readonly secundario?: (t: Ticket) => string | null;
   /** En su propio renglón: pegadas al código y al barrio, nadie las lee. */
   readonly notas?: (t: Ticket) => string | null;
@@ -483,8 +508,9 @@ export const COLUMNAS_HOJA: readonly ColumnaHoja[] = [
   {
     titulo: "Deficiencia detectada: servicio",
     principal: servicio,
-    marca: (t) =>
+    marca: (t, dia) =>
       juntar([
+        t.pickup_date && t.pickup_date < dia ? `atrasado: era para el ${diaCorto(t.pickup_date)}` : null,
         t.status !== "En Proceso" ? t.status.toLowerCase() : null,
         parcial(t) ? "retiro parcial: excede el límite" : null,
         // Puede encontrar más de lo que entra, o escombro suelto (049).

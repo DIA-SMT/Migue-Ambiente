@@ -644,7 +644,7 @@ paquete.
 | | Pedidos de asesor | `/alertas` | Vecinos que pidieron hablar con una persona, y retiros que decide un asesor, con todos los datos. Desde la ficha se le contesta y se ve si la respuesta le llegó |
 | | Pedidos y reclamos | `/casos` | Tickets y solicitudes, con la foto y su veredicto, si la foto no coincide con lo declarado, la zona, el barrio, el distrito, el día de la orden, si la dirección se corrigió o quedó sin verificar en el mapa, y lo que contestó el vecino al vencer el plazo. Se filtra por zona |
 | | Avisos sin evidencia | `/avisos` | Alguien que tira basura, sin una foto que sirva de prueba. Se ve la foto, si hay, y se pasa a reclamo o se descarta |
-| | Orden del día | `/orden` | Los retiros de un día por zona, más todos los basurales, volcaderos y faltas de recolección pendientes, para bajar en Word con el formato de la orden de servicio del área, en planilla (CSV) o imprimir |
+| | Orden del día | `/orden` | Los retiros de un día por zona, más los atrasados y todos los basurales, volcaderos y faltas de recolección pendientes, para bajar en Word con el formato de la orden de servicio del área, en planilla (CSV) o imprimir |
 | | Mapa de zonas | `/zonas` | Las zonas Norte y Sur con sus días, los barrios y distritos de CIMBA y los pedidos en curso que tienen punto |
 | | Métricas | `/metricas` | A cuánta gente atendió, cómo resolvió, qué documentos usó, costo y velocidad |
 | Administración | Personal | `/personal` | Quién entra al panel |
@@ -674,6 +674,11 @@ Proceso, en todas las órdenes y sin tope de antigüedad: lo definió el área e
 se hizo ese día se perdería. Salen de la orden cuando alguien los marca como
 resueltos en Pedidos y reclamos. No entran quien arroja basura, que es una multa,
 ni el barrido y los cestos, que el bot no toma.
+
+Un **retiro que no se hizo** el día que le tocaba también sigue saliendo, marcado
+«atrasado» con el día que era, hasta que se resuelve (mismo día, misma razón).
+Atrasado es el de un día que ya pasó: al armar hoy la orden de mañana, los de hoy
+no entran, porque todavía se están haciendo.
 
 La pantalla, la hoja impresa, el Word y la planilla leen los mismos datos con las
 mismas funciones ([`lib/orden.ts`](../platform/panel/src/lib/orden.ts)):

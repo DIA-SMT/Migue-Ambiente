@@ -337,7 +337,7 @@ function direccion(texto: string, l: Letra, enlaces: Enlaces): string {
   );
 }
 
-function filaDeTarea({ numero, pedido }: Tarea, enlaces: Enlaces): string {
+function filaDeTarea({ numero, pedido }: Tarea, dia: string, enlaces: Enlaces): string {
   const abajo = [LINEA, 4] as const;
   const caja = { top: [GRIS, 6], left: [GRIS, 6], bottom: [GRIS, 6], right: [GRIS, 6] } as const;
   const normal: Letra = { t: 10, color: TINTA };
@@ -345,7 +345,7 @@ function filaDeTarea({ numero, pedido }: Tarea, enlaces: Enlaces): string {
   const datos = COLUMNAS_HOJA.map((c, i) => {
     const antes = c.antes?.(pedido) ?? null;
     const principal = c.principal(pedido) ?? "";
-    const marca = c.marca(pedido);
+    const marca = c.marca(pedido, dia);
     const secundario = c.secundario?.(pedido) ?? null;
     const notas = c.notas?.(pedido) ?? null;
     const contenido =
@@ -423,7 +423,7 @@ function documento(grupos: readonly GrupoOrden[], f: FiltroOrden, enlaces: Enlac
               despues: 100,
             })
           : "") +
-        tabla(COLUMNAS, titulos() + g.tareas.map((t) => filaDeTarea(t, enlaces)).join(""), { alto: 50, lado: 100 }) +
+        tabla(COLUMNAS, titulos() + g.tareas.map((t) => filaDeTarea(t, f.dia, enlaces)).join(""), { alto: 50, lado: 100 }) +
         // Después de cada zona y no una vez al final: cada cuadrilla lleva su hoja.
         COMO_MARCAR,
     )

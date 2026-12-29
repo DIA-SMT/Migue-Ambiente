@@ -44,8 +44,8 @@ function claveDelDia(iso: string): string {
 
 /**
  * La orden del día: los retiros de cada zona un día dado, más todos los
- * basurales, volcaderos y faltas de recolección pendientes, para bajar en Word
- * o en planilla, o imprimir, y dárselos a la cuadrilla.
+ * retiros atrasados, basurales, volcaderos y faltas de recolección pendientes,
+ * para bajar en Word o en planilla, o imprimir, y dárselos a la cuadrilla.
  *
  * La pidió el área en diciembre de 2026. Hasta entonces la zona y el día de
  * cada pedido se veían sólo en su ficha, y armar la orden era abrir los
@@ -103,9 +103,9 @@ export default async function PaginaOrden({
           </h1>
         </div>
         <p className="bajada no-imprimir">
-          Los retiros que entran en el recorrido de cada zona el día elegido, y todos los
-          basurales, volcaderos y faltas de recolección pendientes, que siguen saliendo hasta que
-          se marcan como resueltos en Pedidos y reclamos. Al final van los que no tienen zona: el
+          Los retiros que entran en el recorrido de cada zona el día elegido, los atrasados, y
+          todos los basurales, volcaderos y faltas de recolección pendientes. Siguen saliendo
+          hasta que se marcan como resueltos en Pedidos y reclamos. Al final van los que no tienen zona: el
           bot no supo dónde caían y hay que ubicarlos a mano.
         </p>
         <p className="solo-imprimir sub-fila">
@@ -232,12 +232,12 @@ export default async function PaginaOrden({
           const zona = g.zona ? zonaPorNombre.get(g.zona) : undefined;
           // Si el día elegido no es de carga para la zona, se avisa: o Reglas
           // cambió después de que el bot calculó el día, o alguien miró otro día.
-          // Sólo si hay retiros: los pendientes no tienen día y salen siempre.
+          // Sólo si hay retiros de ese día: los atrasados y los pendientes salen siempre.
           const fueraDeDia =
             zona !== undefined &&
             zona.dias.length > 0 &&
             !zona.dias.includes(claveDelDia(filtro.dia)) &&
-            g.pedidos.some((t) => t.ticket_type === TIPO_RETIRO);
+            g.pedidos.some((t) => t.ticket_type === TIPO_RETIRO && t.pickup_date === filtro.dia);
           return (
             <section key={g.zona ?? SIN_ZONA} className="grupo-orden">
               <h2>
@@ -279,7 +279,7 @@ export default async function PaginaOrden({
                         <td className="num">{numero}</td>
                         {COLUMNAS_HOJA.map((c) => {
                           const antes = c.antes?.(t) ?? null;
-                          const marca = c.marca(t);
+                          const marca = c.marca(t, filtro.dia);
                           const debajo = c.secundario?.(t) ?? null;
                           const notas = c.notas?.(t) ?? null;
                           return (

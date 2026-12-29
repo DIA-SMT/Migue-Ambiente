@@ -12,10 +12,12 @@ import {
   agruparOrden,
   COLUMNAS,
   COLUMNAS_HOJA,
+  corteDeAtrasados,
   diaCorto,
   diaLargo,
   diasConPedidos,
   direccionCorregida,
+  entraComoAtrasado,
   entraComoPendiente,
   entraEnLaOrden,
   hoyEnTucuman,
@@ -50,9 +52,9 @@ function tk(parcial: Partial<Ticket> = {}): Ticket {
 const TODO: FiltroOrden = { dia: "2026-12-22", zona: null, canal: null, todos: false, numero: null };
 
 /** Todo lo que dice una fila de la hoja, en una sola línea. */
-function enLaHoja(t: Ticket): string {
+function enLaHoja(t: Ticket, dia = "2026-12-22"): string {
   return COLUMNAS_HOJA.flatMap((c) => [
-    c.antes?.(t), c.principal(t), c.marca(t), c.secundario?.(t), c.notas?.(t),
+    c.antes?.(t), c.principal(t), c.marca(t, dia), c.secundario?.(t), c.notas?.(t),
   ]).filter(Boolean).join(" | ");
 }
 
@@ -161,6 +163,47 @@ describe("entraComoPendiente", () => {
   });
 });
 
+describe("los retiros atrasados", () => {
+  const TARDE = { ...TODO, dia: "2026-12-24" };
+
+  // Lo definió el área el 29/12/2026: si no se hizo, sigue saliendo.
+  it("el que no se hizo sigue saliendo en las órdenes siguientes, y dice de qué día era", () => {
+    const t = tk({ pickup_date: "2026-12-22" });
+    assert.equal(entraComoAtrasado(t, TARDE), true);
+    assert.match(enLaHoja(t, TARDE.dia), /atrasado: era para el martes 22\/12/);
+    assert.doesNotMatch(enLaHoja(t, "2026-12-22"), /atrasado/, "en la orden de su día no está atrasado");
+  });
+
+  it("el que se hizo o se derivó no vuelve, ni pidiendo también los cerrados", () => {
+    const conCerrados = { ...TARDE, todos: true };
+    assert.equal(entraComoAtrasado(tk({ status: "Resuelto" }), conCerrados), false);
+    assert.equal(entraComoAtrasado(tk({ status: "Derivado" }), conCerrados), false);
+    assert.equal(entraComoAtrasado(tk({ resolved_at: "2026-12-23T10:00:00Z" }), conCerrados), false);
+  });
+
+  it("ni el de un día posterior, ni el que no tiene día, ni un basural", () => {
+    assert.equal(entraComoAtrasado(tk({ pickup_date: "2026-12-26" }), TARDE), false);
+    assert.equal(entraComoAtrasado(tk({ pickup_date: null }), TARDE), false);
+    assert.equal(entraComoAtrasado(tk({ ticket_type: "Basural o Volcadero" }), TARDE), false);
+  });
+
+  // El martes se arma la orden del miércoles: los del martes se están haciendo.
+  it("al armar la orden de mañana, los de hoy todavía no están atrasados", () => {
+    assert.equal(corteDeAtrasados("2026-12-23", "2026-12-22"), "2026-12-22");
+    assert.equal(corteDeAtrasados("2026-12-22", "2026-12-22"), "2026-12-22");
+    assert.equal(corteDeAtrasados("2026-12-20", "2026-12-22"), "2026-12-20");
+  });
+
+  it("van en su zona, una sola vez, y respetan la zona elegida", () => {
+    const viejo = tk({ zone: "Norte", pickup_date: "2026-12-22", neighborhood: "A" });
+    const nuevo = tk({ zone: "Norte", pickup_date: "2026-12-24", neighborhood: "B" });
+    const listas = { delDia: [nuevo], atrasados: [viejo], sinZona: [], pendientes: [] };
+    assert.deepEqual(agruparOrden(listas, ["Norte", "Sur"], TARDE).map((g) => g.pedidos), [[viejo, nuevo]]);
+    assert.deepEqual(agruparOrden(listas, ["Norte", "Sur"], { ...TARDE, zona: "Sur" }), []);
+    assert.deepEqual(agruparOrden(listas, ["Norte", "Sur"], { ...TARDE, zona: SIN_ZONA }), []);
+  });
+});
+
 describe("agruparOrden", () => {
   const norte1 = tk({ zone: "Norte", neighborhood: "Villa Luján", address: "Calle B 200" });
   const norte2 = tk({ zone: "Norte", neighborhood: "Barrio Norte", address: "Calle A 900" });
@@ -170,7 +213,7 @@ describe("agruparOrden", () => {
   const sinZonaVieja = tk({ zone: null, pickup_date: null, created_at: "2026-12-10T10:00:00Z" });
 
   it("una zona por grupo, en el orden de Reglas, y «sin zona» al final", () => {
-    const g = agruparOrden({ delDia: [norte1, norte2, sur, otroDia], sinZona: [sinZona, sinZonaVieja], pendientes: [] }, ["Norte", "Sur"], TODO);
+    const g = agruparOrden({ delDia: [norte1, norte2, sur, otroDia], atrasados: [], sinZona: [sinZona, sinZonaVieja], pendientes: [] }, ["Norte", "Sur"], TODO);
     assert.deepEqual(g.map((x) => x.zona), ["Norte", "Sur", null]);
     // Por barrio y después por dirección, para que salga parecido a un recorrido.
     assert.deepEqual(g[0]!.pedidos.map((t) => t.id), [norte2.id, norte1.id]);
@@ -181,12 +224,12 @@ describe("agruparOrden", () => {
   });
 
   it("con una zona elegida, sólo esa y sin el grupo de sin zona", () => {
-    const g = agruparOrden({ delDia: [norte1, sur], sinZona: [sinZona], pendientes: [] }, ["Norte", "Sur"], { ...TODO, zona: "Sur" });
+    const g = agruparOrden({ delDia: [norte1, sur], atrasados: [], sinZona: [sinZona], pendientes: [] }, ["Norte", "Sur"], { ...TODO, zona: "Sur" });
     assert.deepEqual(g.map((x) => x.zona), ["Sur"]);
   });
 
   it("con «sin zona» elegido, sólo esos", () => {
-    const g = agruparOrden({ delDia: [norte1, sur], sinZona: [sinZona], pendientes: [] }, ["Norte", "Sur"], { ...TODO, zona: SIN_ZONA });
+    const g = agruparOrden({ delDia: [norte1, sur], atrasados: [], sinZona: [sinZona], pendientes: [] }, ["Norte", "Sur"], { ...TODO, zona: SIN_ZONA });
     assert.deepEqual(g.map((x) => x.zona), [null]);
   });
 
@@ -194,7 +237,7 @@ describe("agruparOrden", () => {
   // el nombre viejo. No pueden desaparecer de la orden por eso.
   it("un pedido con una zona que ya no está en Reglas no se pierde", () => {
     const viejo = tk({ zone: "Centro" });
-    const g = agruparOrden({ delDia: [norte1, viejo], sinZona: [], pendientes: [] }, ["Norte", "Sur"], TODO);
+    const g = agruparOrden({ delDia: [norte1, viejo], atrasados: [], sinZona: [], pendientes: [] }, ["Norte", "Sur"], TODO);
     assert.deepEqual(g.map((x) => x.zona), ["Norte", "Centro"]);
   });
 
@@ -202,7 +245,7 @@ describe("agruparOrden", () => {
     const volcadero = tk({ ticket_type: "Basural o Volcadero", pickup_date: null, zone: "Norte", neighborhood: "Barrio Norte", address: "Calle A 1000" });
     const falta = tk({ ticket_type: "Falta de Recolección", pickup_date: null, zone: "Sur" });
     const perdido = tk({ ticket_type: "Basural o Volcadero", pickup_date: null, zone: null });
-    const listas = { delDia: [norte1, norte2], sinZona: [], pendientes: [volcadero, falta, perdido] };
+    const listas = { delDia: [norte1, norte2], atrasados: [], sinZona: [], pendientes: [volcadero, falta, perdido] };
 
     const g = agruparOrden(listas, ["Norte", "Sur"], TODO);
     assert.deepEqual(g.map((x) => x.pedidos.map((t) => t.id)), [
@@ -217,7 +260,7 @@ describe("agruparOrden", () => {
   });
 
   it("no arma grupos vacíos", () => {
-    assert.deepEqual(agruparOrden({ delDia: [], sinZona: [], pendientes: [] }, ["Norte", "Sur"], TODO), []);
+    assert.deepEqual(agruparOrden({ delDia: [], atrasados: [], sinZona: [], pendientes: [] }, ["Norte", "Sur"], TODO), []);
   });
 });
 
@@ -408,13 +451,13 @@ describe("la dirección que hay que mirar antes de salir (052)", () => {
   });
 
   it("la hoja la marca, sin el enlace del mapa, que en una línea de papel no entra", () => {
-    assert.equal(direccion.marca(corregido), "corregida el 23/12 a las 10:40, antes: Calle Inventada 523");
-    assert.equal(direccion.marca(tk()), null);
+    assert.equal(direccion.marca(corregido, TODO.dia), "corregida el 23/12 a las 10:40, antes: Calle Inventada 523");
+    assert.equal(direccion.marca(tk(), TODO.dia), null);
   });
 
   it("la que el mapa no encontró sale marcada en la hoja y en la planilla", () => {
     const t = tk({ address_unverified: true });
-    assert.equal(direccion.marca(t), "sin verificar en el mapa");
+    assert.equal(direccion.marca(t, TODO.dia), "sin verificar en el mapa");
     assert.ok(planillaCsv([{ zona: null, pedidos: [t] }]).includes(";sin verificar en el mapa;"));
   });
 

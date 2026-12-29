@@ -6,10 +6,12 @@
  * un Server Component y dos Route Handlers. Lee con el cliente de la sesión, así
  * que lo que devuelve lo decide RLS como en el resto del panel.
  *
- * Cuatro consultas, y no una con `or`:
+ * Cinco consultas, y no una con `or`:
  *   · los retiros del día elegido, por `pickup_date` y no por fecha de
  *     creación: la bandeja de casos trae los últimos 200 y con eso una orden
  *     grande podía quedar cortada sin que nadie lo notara;
+ *   · los retiros de días que ya pasaron y siguen En Proceso, sin tope de
+ *     antigüedad: el área pidió que sigan saliendo hasta que se hagan;
  *   · los retiros sin zona de los últimos 30 días, que no tienen día;
  *   · los basurales, volcaderos y faltas de recolección pendientes, sin tope de
  *     antigüedad: el área definió que van todos (29/12/2026). Sacar los viejos
@@ -18,6 +20,7 @@
  */
 import { clienteServidor } from "@/lib/supabase-servidor";
 import {
+  corteDeAtrasados,
   finDelDia,
   SIN_ZONA,
   TIPO_RETIRO,
@@ -69,6 +72,17 @@ export async function leerOrden(f: FiltroOrden, hoy: string): Promise<LecturaOrd
   if (f.zona !== null && f.zona !== SIN_ZONA) delDia = delDia.eq("zone", f.zona);
   if (f.canal !== null) delDia = delDia.eq("channel", f.canal);
 
+  let atrasados = supabase
+    .from("tickets")
+    .select("*", { count: "exact" })
+    .eq("ticket_type", TIPO_RETIRO)
+    .eq("status", "En Proceso")
+    .lt("pickup_date", corteDeAtrasados(f.dia, hoy))
+    // Los sin zona ya vienen en su propia lista: así ninguno sale dos veces.
+    .not("zone", "is", null);
+  if (f.zona !== null && f.zona !== SIN_ZONA) atrasados = atrasados.eq("zone", f.zona);
+  if (f.canal !== null) atrasados = atrasados.eq("channel", f.canal);
+
   const desde = new Date(Date.now() - DIAS_SIN_ZONA * 86_400_000).toISOString();
   let sinZona = supabase
     .from("tickets")
@@ -100,14 +114,15 @@ export async function leerOrden(f: FiltroOrden, hoy: string): Promise<LecturaOrd
 
   const pideSinZona = f.zona === null || f.zona === SIN_ZONA;
   const nada = Promise.resolve({ data: [], error: null, count: 0 });
-  const [d, s, a, p] = await Promise.all([
+  const [d, v, s, a, p] = await Promise.all([
     f.zona === SIN_ZONA ? nada : delDia.order("created_at").limit(TECHO),
+    f.zona === SIN_ZONA ? nada : atrasados.order("created_at").limit(TECHO),
     pideSinZona ? sinZona.order("created_at").limit(TECHO) : nada,
     pendientes.order("created_at").limit(TECHO),
     proximos.limit(TECHO),
   ]);
 
-  const errores = [errorZ, d.error, s.error, a.error, p.error];
+  const errores = [errorZ, d.error, v.error, s.error, a.error, p.error];
   const error = errores.some(faltaLa045)
     ? "La base todavía no tiene la zona ni el día de la orden de cada pedido: falta aplicar la migración 045."
     : (errores.find((e) => e !== null)?.message ?? null);
@@ -122,6 +137,7 @@ export async function leerOrden(f: FiltroOrden, hoy: string): Promise<LecturaOrd
         horaSacar: (z["hora_sacar"] ?? null) as string | null,
       })),
     delDia: (d.data ?? []) as Ticket[],
+    atrasados: (v.data ?? []) as Ticket[],
     sinZona: (s.data ?? []) as Ticket[],
     pendientes: (a.data ?? []) as Ticket[],
     proximos: (p.data ?? []) as Pick<Ticket, "pickup_date" | "zone">[],
@@ -129,6 +145,6 @@ export async function leerOrden(f: FiltroOrden, hoy: string): Promise<LecturaOrd
     // Contra el total que cuenta la base y no contra TECHO: Supabase tiene su
     // propio máximo de filas por consulta, que puede ser más bajo que el nuestro,
     // y corta sin dar error.
-    cortada: [d, s, a].some((r) => (r.count ?? 0) > (r.data?.length ?? 0)),
+    cortada: [d, v, s, a].some((r) => (r.count ?? 0) > (r.data?.length ?? 0)),
   };
 }
