@@ -18,9 +18,10 @@ en el código. No reemplaza a los README de cada carpeta: les dice dónde entrar
 > contra datos inventados; la entrega por Telegram, sólo con las pruebas. La
 > orden de servicio en Word y los pendientes en la orden del día se verificaron
 > el 29/12/2026 con las pruebas, el panel en un navegador contra datos
-> inventados y el archivo contra el esquema de Word; no se abrió en Word. Si
-> cambiás algo de lo que se cuenta acá —un proceso, un canal, una tabla, el
-> orden de resolución—, actualizá esta página en el mismo PR.
+> inventados y el archivo contra el esquema de Word; el 30/12/2026, ya en
+> producción, se bajó una orden del panel y se abrió bien en Word. Si cambiás
+> algo de lo que se cuenta acá —un proceso, un canal, una tabla, el orden de
+> resolución—, actualizá esta página en el mismo PR.
 
 ---
 
