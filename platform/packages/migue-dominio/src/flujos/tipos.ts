@@ -229,7 +229,8 @@ export interface DatosAlertaAsesor {
   /**
    * Teléfono de contacto. En Telegram es siempre null —el canal no lo da y
    * DECIDIMOS no pedírselo al vecino: se lo contesta por el chat—. El campo
-   * queda porque en WhatsApp el número viene con el mensaje.
+   * queda porque en WhatsApp el número viene con el mensaje, salvo que el vecino
+   * lo tenga oculto.
    */
   readonly telefono: string | null;
   /** Con qué palabras pidió el asesor, para dar contexto al responder. */

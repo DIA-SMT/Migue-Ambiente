@@ -155,11 +155,12 @@ export function normalizarMensaje(mensaje: MensajeCrudo): MensajeEntrante | null
 
   return {
     canal: "whatsapp",
-    // En WhatsApp el identificador del canal ES el teléfono: por eso acá
-    // `telefono` viene lleno, a diferencia de Telegram (null a propósito).
+    // En WhatsApp el identificador del canal casi siempre ES el teléfono. Si el
+    // vecino lo tiene oculto, el identificador es otro y `telefono` queda en
+    // null, como en Telegram: no se le pide ni se frena nada por eso.
     canalUsuarioId: mensaje.de,
     nombreUsuario: mensaje.nombre,
-    telefono: mensaje.de,
+    telefono: mensaje.telefono,
     texto: traduccion.texto,
     media: traduccion.media,
     seleccion: traduccion.seleccion,

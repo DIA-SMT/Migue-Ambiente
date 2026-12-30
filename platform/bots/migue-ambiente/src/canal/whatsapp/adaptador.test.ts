@@ -11,6 +11,7 @@ function mensajeDeTexto(id: string, texto: string, de = "5493810000001"): Mensaj
   return {
     id,
     de,
+    telefono: de,
     tipo: "text",
     nombre: "Ana",
     timestamp: "1787000000",
@@ -130,6 +131,7 @@ describe("el bucle del adaptador", () => {
       entrega({
         id: "wamid.5",
         de: "5493810000001",
+        telefono: "5493810000001",
         tipo: "reaction",
         nombre: null,
         timestamp: "",

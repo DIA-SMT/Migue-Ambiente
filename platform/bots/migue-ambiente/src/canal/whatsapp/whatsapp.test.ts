@@ -147,6 +147,7 @@ describe("abrirEntrega", () => {
     assert.deepEqual(e.mensajes[0], {
       id: "wamid.UNO",
       de: "5493810000001",
+      telefono: "5493810000001",
       tipo: "text",
       // El nombre sale del contacts[] que coincide con el from.
       nombre: "Ana",
