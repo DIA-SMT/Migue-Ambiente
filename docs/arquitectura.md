@@ -19,9 +19,11 @@ en el código. No reemplaza a los README de cada carpeta: les dice dónde entrar
 > orden de servicio en Word y los pendientes en la orden del día se verificaron
 > el 29/12/2026 con las pruebas, el panel en un navegador contra datos
 > inventados y el archivo contra el esquema de Word; el 30/12/2026, ya en
-> producción, se bajó una orden del panel y se abrió bien en Word. Si cambiás
-> algo de lo que se cuenta acá —un proceso, un canal, una tabla, el orden de
-> resolución—, actualizá esta página en el mismo PR.
+> producción, se bajó una orden del panel y se abrió bien en Word. Lo del
+> número oculto en WhatsApp se verificó el mismo día con las pruebas y contra la
+> guía de Meta, no con un WhatsApp real: el canal todavía no está encendido. Si
+> cambiás algo de lo que se cuenta acá —un proceso, un canal, una tabla, el
+> orden de resolución—, actualizá esta página en el mismo PR.
 
 ---
 
@@ -118,6 +120,17 @@ lista completa está en [`.env.example`](../.env.example)):
 Un canal que **invita** deja de conversar: a todo lo que el vecino escriba le
 contesta con un botón que abre el chat web, con un enlace sólo suyo
 ([`canal/invitacion.ts`](../platform/bots/migue-ambiente/src/canal/invitacion.ts)).
+
+**En WhatsApp el vecino puede ocultar su número.** Si usa un nombre de usuario y
+nunca nos escribió con el número a la vista, Meta no lo manda: llega un
+identificador («AR.1349…»), que es lo que se guarda como usuario del canal, y el
+teléfono queda vacío. Se le contesta igual, pero Meta pide ese identificador en
+otro campo: lo resuelve `cuerpoDeEnvio`
+([`whatsapp/cliente.ts`](../platform/bots/migue-ambiente/src/canal/whatsapp/cliente.ts)),
+así la encuesta de cierre también le llega. Si más adelante el número aparece,
+para Migue es otro vecino y la charla empieza de nuevo. La
+[guía de Meta](https://developers.facebook.com/documentation/business-messaging/whatsapp/business-scoped-user-ids/)
+dice cuándo manda el número y cuándo no.
 
 **El geocodificador no necesita credencial.** Para saber en qué zona cae una
 dirección escrita, el bot le pregunta a Nominatim, el buscador de
@@ -569,7 +582,10 @@ sequenceDiagram
   al volver a entrar desde el mismo navegador. Por eso ahí se le ofrece dejar un
   mail: el bot no manda mails, le escribe el asesor.
 - **WhatsApp, todavía no.** La base rechaza la respuesta. Ahí el asesor tiene el
-  número.
+  número, salvo que el vecino lo tenga oculto: a ése hoy no hay cómo
+  contestarle. No pasa si WhatsApp sólo invita al chat web, porque el pedido de
+  asesor entra por el chat. Si WhatsApp va a conversar, hay que resolverlo antes
+  de encenderlo.
 - **No es una charla con el asesor.** Si el vecino contesta, le responde Migue
   como a cualquier mensaje, y lo que dijo queda en Interacciones.
 - **Contestar no cierra el pedido.** Son dos cosas distintas: se puede pedir un
@@ -699,7 +715,9 @@ mismas funciones ([`lib/orden.ts`](../platform/panel/src/lib/orden.ts)):
   tareas numeradas de corrido, el servicio, la ubicación y los casilleros de
   «Cumplió», que se marcan a mano. Es Word y no PDF porque el área le suma las
   tareas que no llegan por el bot. No llevan el nombre del vecino, porque el papel
-  anda en la calle, ni su teléfono, que el área todavía no definió.
+  anda en la calle. Tampoco llevan su teléfono: el 30/12/2026 se decidió que va,
+  y falta construirlo (ver
+  [los pendientes](../db/README.md#pendientes-de-definición-de-ambiente)).
 - **La planilla** trae un dato por columna para filtrar en Excel, incluido lo que
   en el papel sobra.
 

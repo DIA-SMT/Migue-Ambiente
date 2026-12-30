@@ -40,10 +40,24 @@ const log = createLogger("whatsapp");
 export interface MensajeCrudo {
   /** El `wamid`. Es lo que hay que guardar para no procesarlo dos veces. */
   readonly id: string;
+  /**
+   * Quién escribió, y a quién se le contesta: el teléfono o, si el vecino lo
+   * tiene oculto, su identificador de Meta (`from_user_id`, «AR.1349…»).
+   */
   readonly de: string;
+  /**
+   * El número, o null si no llegó.
+   *
+   * WhatsApp deja usar un nombre de usuario en lugar del número. A quien lo hace
+   * y nunca habló con nosotros, Meta no le manda el `from`: antes ese mensaje se
+   * tomaba por uno sin remitente y el vecino no recibía ninguna respuesta. Va
+   * aparte de `de` para que nadie lea el identificador como un teléfono.
+   */
+  readonly telefono: string | null;
   readonly tipo: string;
   /**
-   * El `profile.name` del `contacts[]` cuyo `wa_id` coincide con `de`.
+   * El `profile.name` del `contacts[]` del mismo vecino: el que coincide en
+   * `wa_id` o, con el número oculto, en `user_id`.
    *
    * Se aparea ACÁ y no en el normalizador porque los contactos viajan al lado
    * de los mensajes, dentro del mismo `value` — afuera de este recorrido ya no
@@ -106,9 +120,10 @@ export function abrirEntrega(cuerpo: unknown): Entrega {
       const nombres = new Map<string, string>();
       for (const contacto of comoLista(valor["contacts"])) {
         const c = comoObjeto(contacto);
-        const waId = comoTexto(c["wa_id"]);
         const nombre = comoTexto(comoObjeto(c["profile"])["name"]);
-        if (waId !== "" && nombre !== "") nombres.set(waId, nombre);
+        for (const quien of [comoTexto(c["wa_id"]), comoTexto(c["user_id"])]) {
+          if (quien !== "" && nombre !== "") nombres.set(quien, nombre);
+        }
       }
 
       for (const mensaje of comoLista(valor["messages"])) {
@@ -117,10 +132,12 @@ export function abrirEntrega(cuerpo: unknown): Entrega {
         // Sin id no hay forma de deduplicar, y sin deduplicar es preferible
         // ignorarlo a arriesgar un ticket repetido.
         if (id === "") continue;
-        const de = comoTexto(m["from"]);
+        const telefono = comoTexto(m["from"]);
+        const de = telefono || comoTexto(m["from_user_id"]);
         mensajes.push({
           id,
           de,
+          telefono: telefono || null,
           tipo: comoTexto(m["type"]) || "desconocido",
           nombre: nombres.get(de) ?? null,
           timestamp: comoTexto(m["timestamp"]),

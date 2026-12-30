@@ -86,7 +86,11 @@ export interface MediaEntrante {
 
 export interface MensajeEntrante {
   readonly canal: Canal;
-  /** Identificador del usuario en ese canal: chat id, o teléfono en WhatsApp. */
+  /**
+   * Identificador del usuario en ese canal: chat id, o teléfono en WhatsApp. Si
+   * el vecino oculta su número, el identificador que le da Meta: el teléfono se
+   * lee siempre de `telefono`, nunca de acá.
+   */
   readonly canalUsuarioId: string;
   readonly nombreUsuario?: string | null;
   readonly telefono?: string | null;

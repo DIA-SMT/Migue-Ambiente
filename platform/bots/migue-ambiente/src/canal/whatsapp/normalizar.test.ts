@@ -8,6 +8,7 @@ function crudo(tipo: string, cuerpo: Record<string, unknown> = {}): MensajeCrudo
   return {
     id: "wamid.PRUEBA",
     de: "5493810000001",
+    telefono: "5493810000001",
     tipo,
     nombre: "Ana",
     timestamp: "1787000000",
@@ -127,7 +128,8 @@ describe("lo que no merece turno", () => {
   });
 
   it("sin remitente no hay a quién contestarle", () => {
-    assert.equal(normalizarMensaje({ ...crudo("text", { text: { body: "x" } }), de: "" }), null);
+    const sinNadie = { ...crudo("text", { text: { body: "x" } }), de: "", telefono: null };
+    assert.equal(normalizarMensaje(sinNadie), null);
   });
 
   it("un tipo desconocido normaliza vacío: el menú es mejor que el silencio", () => {

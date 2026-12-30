@@ -12,7 +12,7 @@ import type { MensajeCrudo } from "./webhook.ts";
 
 function texto(id: string, de = "5493810000001"): MensajeCrudo {
   return {
-    id, de, tipo: "text", nombre: "Ana", timestamp: "1787000000",
+    id, de, telefono: de, tipo: "text", nombre: "Ana", timestamp: "1787000000",
     crudo: { id, from: de, type: "text", text: { body: "hola" } },
   };
 }

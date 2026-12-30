@@ -64,6 +64,13 @@ export function errorDeMeta(estado: number, cuerpo: unknown): ErrorDeWhatsApp {
 }
 
 /**
+ * El identificador que Meta usa por quien tiene el número oculto: dos letras del
+ * país, un punto y el resto («AR.1349…»). Un teléfono son sólo dígitos, así que
+ * no se confunden.
+ */
+const FORMA_DE_ID_DE_META = /^[A-Z]{2}\./;
+
+/**
  * El cuerpo del POST /messages para un envío. PURO y exportado para probarlo:
  * es la única parte con forma de wire, y equivocarla se paga en producción.
  */
@@ -71,7 +78,10 @@ export function cuerpoDeEnvio(destinatario: string, envio: EnvioWhatsApp): Recor
   const base = {
     messaging_product: "whatsapp",
     recipient_type: "individual",
-    to: destinatario,
+    // Meta pide el teléfono en `to` y su identificador en `recipient`. Se decide
+    // acá, y no en quien llama, porque la encuesta de cierre también escribe por
+    // WhatsApp y sólo tiene guardado con quién hablaba.
+    ...(FORMA_DE_ID_DE_META.test(destinatario) ? { recipient: destinatario } : { to: destinatario }),
   };
 
   switch (envio.tipo) {
